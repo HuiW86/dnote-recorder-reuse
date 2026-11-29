@@ -78,7 +78,7 @@ private struct DeviceContent: View {
         .motion(Motion.standard, reduced: .instant, value: model.switchesFailed)
         .motion(Motion.tap, value: model.pending)
         .task(id: model.isConnected) { await model.load() }
-        .modifier(DeviceToast(toast: $model.toast, forwardsToTabs: isTab))
+        .modifier(DeviceToast(toast: $model.toast, deviceId: model.deviceId, forwardsToTabs: isTab))
         .alert("名称", isPresented: $renaming) {
             TextField("录音卡名称", text: $newName)
             Button("取消", role: .cancel) {}
@@ -320,6 +320,8 @@ private struct LevelPicker: View {
 /// pushed onto a stack shows them itself.
 private struct DeviceToast: ViewModifier {
     @Binding var toast: Toast?
+    /// The card the toasts are about: after switching cards, the last card's toasts are not shown.
+    let deviceId: UUID
     let forwardsToTabs: Bool
     @Environment(\.tabToast) private var tabToast
 
@@ -327,7 +329,7 @@ private struct DeviceToast: ViewModifier {
         if forwardsToTabs, let tabToast {
             content.onChange(of: toast?.id) { _, _ in
                 guard let current = toast else { return }
-                tabToast.wrappedValue = current
+                tabToast(current, deviceId)
                 toast = nil
             }
         } else {
