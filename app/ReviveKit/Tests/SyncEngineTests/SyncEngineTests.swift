@@ -34,6 +34,37 @@ private let fastTiming = CardService.Timing(request: .seconds(30), listFiles: .s
 private let testOptions = SyncEngine.Options(retryDelays: [.seconds(60), .seconds(60), .seconds(60)],
                                              recordingStoppedDelay: .milliseconds(10), spaceMargin: 0)
 
+/// Stands in for the retry timer's sleep (`Hooks.retryWait`): a scheduled retry waits here until
+/// the test releases it, so retry tests never race the clock.
+@MainActor
+final class RetryGate {
+    /// The delays asked for, in order.
+    private(set) var delays: [Duration] = []
+    /// Retry timers waiting now; a cancelled one leaves at once.
+    private(set) var waiting = 0
+    private var round = 0
+
+    func wait(_ delay: Duration) async throws {
+        delays.append(delay)
+        let mine = round
+        waiting += 1
+        defer { waiting -= 1 }
+        // Task.sleep throws on cancellation, as the real timer's does.
+        while round == mine { try await Task.sleep(for: .milliseconds(2)) }
+    }
+
+    /// Lets every retry waiting now fire. The timer's task starts on its own, after the pass
+    /// that schedules it: wait for `waiting` first, or the release comes before the wait and
+    /// is lost.
+    func release() { round += 1 }
+
+    var hooks: SyncEngine.Hooks {
+        var hooks = SyncEngine.Hooks()
+        hooks.retryWait = { [unowned self] in try await self.wait($0) }
+        return hooks
+    }
+}
+
 /// Polls until `condition` holds; fails the test after `timeout`. Generous for the same reason
 /// as `fastTiming`; a condition that holds returns at once.
 @MainActor
@@ -207,29 +238,26 @@ struct SyncEngineTests {
     }
 
     @Test func absentFailedFileDoesNotCauseEmptyRetryLoop() async throws {
-        var options = testOptions
-        options.retryDelays = [.milliseconds(150), .milliseconds(150), .milliseconds(150)]
-        let h = try await Harness(files: [.init(name: "a.opus", content: encrypted)], options: options,
+        let gate = RetryGate()
+        let h = try await Harness(files: [.init(name: "a.opus", content: encrypted)], hooks: gate.hooks,
                                   faults: [.chunkStatus(index: 1, status: 0x40)])
         #expect(try h.items.first?.state == .failed)
+        await waitUntil("retry scheduled") { gate.waiting == 1 }
         h.card.files.removeAll()
         // Let the already scheduled retry discover the missing file.
+        gate.release()
         await waitUntil("missing file no longer counted") { h.engine.failures.retryable == 0 }
         await h.engine.idle()
-        let lists = h.card.sentRequests.filter { $0.command == .listFiles }.count
-        try await Task.sleep(for: .milliseconds(650))
-        await h.engine.idle()
-        #expect(h.card.sentRequests.filter { $0.command == .listFiles }.count == lists)
+        #expect(gate.waiting == 0 && gate.delays.count == 1)  // no retry scheduled for a file not there
         #expect(try h.items.first?.attempts == 1)
         #expect(h.deletes.isEmpty)
         h.checkNoForbiddenWrites()
     }
 
     @Test func removedFailedFileReturningCanBeSynced() async throws {
-        var options = testOptions
-        options.retryDelays = [.milliseconds(200), .milliseconds(200), .milliseconds(200)]
+        let gate = RetryGate()  // never released: only the manual passes run
         let file = FakeCard.StoredFile(name: "a.opus", content: encrypted)
-        let h = try await Harness(files: [file], options: options, faults: [.chunkStatus(index: 1, status: 0x40)])
+        let h = try await Harness(files: [file], hooks: gate.hooks, faults: [.chunkStatus(index: 1, status: 0x40)])
         h.card.files.removeAll()
         await h.engine.syncNow()
         #expect(h.engine.failures.retryable == 0)
@@ -243,31 +271,31 @@ struct SyncEngineTests {
     }
 
     @Test func replacedSizeDoesNotKeepOldFailureRetrying() async throws {
-        var options = testOptions
-        options.retryDelays = [.milliseconds(150), .milliseconds(150), .milliseconds(150)]
-        let h = try await Harness(files: [.init(name: "a.opus", content: encrypted)], options: options,
+        let gate = RetryGate()
+        let h = try await Harness(files: [.init(name: "a.opus", content: encrypted)], hooks: gate.hooks,
                                   faults: [.chunkStatus(index: 1, status: 0x40)])
+        await waitUntil("retry scheduled") { gate.waiting == 1 }
         h.card.faults = []
         h.card.files = [.init(name: "a.opus", content: plainOpus(frames: 10, seed: 0))]
         await h.engine.syncNow()
-        let lists = h.card.sentRequests.filter { $0.command == .listFiles }.count
-        try await Task.sleep(for: .milliseconds(650))
-        await h.engine.idle()
-        #expect(h.card.sentRequests.filter { $0.command == .listFiles }.count == lists)
+        // The pass cancelled the old file's retry and scheduled none.
+        await waitUntil("old retry cancelled") { gate.waiting == 0 }
+        #expect(gate.delays.count == 1)
         #expect(try h.recordings.count == 1)
         #expect(h.deletes.isEmpty)
         h.checkNoForbiddenWrites()
     }
 
     @Test func manualPassCancelsObsoleteRetryTimer() async throws {
-        var options = testOptions
-        options.retryDelays = [.milliseconds(250), .milliseconds(250), .milliseconds(250)]
-        let h = try await Harness(files: [.init(name: "a.opus", content: encrypted)], options: options,
+        let gate = RetryGate()
+        let h = try await Harness(files: [.init(name: "a.opus", content: encrypted)], hooks: gate.hooks,
                                   faults: [.chunkStatus(index: 1, status: 0x40)])
+        await waitUntil("retry scheduled") { gate.waiting == 1 }
         h.card.faults = []
         await h.engine.syncNow()
+        await waitUntil("obsolete retry cancelled") { gate.waiting == 0 }
         let lists = h.card.sentRequests.filter { $0.command == .listFiles }.count
-        try await Task.sleep(for: .milliseconds(650))
+        gate.release()  // nothing is waiting: no pass may follow
         await h.engine.idle()
         #expect(h.card.sentRequests.filter { $0.command == .listFiles }.count == lists)
         #expect(try h.recordings.count == 1)
@@ -275,24 +303,22 @@ struct SyncEngineTests {
     }
 
     @Test func failedManualListDoesNotLoseScheduledRetry() async throws {
-        // The manual list times out long before the retry is due, so the manual pass has failed
-        // and returned before the retry fires, however slow the machine running the tests. (A
-        // retry due in 500 ms against a 2 s timeout raced the test's own setup under load.)
-        var options = testOptions
-        options.retryDelays = [.seconds(3), .seconds(3), .seconds(3)]
-        let h = try await Harness(files: [.init(name: "a.opus", content: encrypted)], options: options,
+        // The retry fires only when the test releases it: after the manual pass has failed.
+        let gate = RetryGate()
+        let h = try await Harness(files: [.init(name: "a.opus", content: encrypted)], hooks: gate.hooks,
                                   faults: [.chunkStatus(index: 1, status: 0x40)])
         #expect(try h.items.first?.state == .failed)
+        await waitUntil("retry scheduled") { gate.waiting == 1 }
         let before = h.card.sentRequests.filter { $0.command == .listFiles }.count
         h.service.timing.listFiles = .milliseconds(300)
         h.card.faults = [.noResponse(.listFiles)]
         await h.engine.syncNow()
         #expect(h.card.sentRequests.filter { $0.command == .listFiles }.count > before)
         #expect(try h.items.first?.state == .failed)  // the manual pass got no list and did nothing
-        // The timed-out request has been dropped; only the retry still scheduled can store it now,
-        // with the usual list timeout (300 ms would race a loaded machine again).
+        #expect(gate.waiting == 1)  // and left the scheduled retry in place
         h.card.faults = []
         h.service.timing.listFiles = fastTiming.listFiles
+        gate.release()
         try await waitUntil("scheduled retry stored recording") { try h.items.first?.state == .stored }
         #expect(try h.recordings.count == 1)
         #expect(h.deletes.isEmpty)
@@ -830,11 +856,13 @@ struct SyncEngineTests {
 
     /// prd.md §4.3: a failed transfer is retried by the timer.
     @Test func transferFailureIsRetried() async throws {
-        var options = testOptions
-        options.retryDelays = [.milliseconds(20), .milliseconds(20), .milliseconds(20)]
-        let h = try await Harness(files: [.init(name: "a.opus", content: encrypted)], options: options,
+        let gate = RetryGate()
+        let h = try await Harness(files: [.init(name: "a.opus", content: encrypted)], hooks: gate.hooks,
                                   faults: [.chunkStatus(index: 2, status: 0x40)])
         #expect(try h.items.first?.attempts == 1)
+        await waitUntil("retry scheduled") { gate.waiting == 1 }
+        #expect(gate.delays == [testOptions.retryDelays[0]])  // the first retry's delay
+        gate.release()
         try await waitUntil("stored after retry") { try h.items.first?.state == .stored }
         await h.engine.idle()
         #expect(try h.recordings.count == 1)
