@@ -83,13 +83,13 @@ struct KnowledgeView: View {
         .paperBackground()
         // The answer opening under the question, its sources arriving, 停止 turning into
         // 清除回答. Search results are not animated: they change with every key typed.
-        .motion(Motion.standard, value: questions.isAsking)
-        .motion(Motion.standard, value: questions.answer?.id)
-        .motion(Motion.standard, value: questions.answer?.text.isEmpty)
-        .motion(Motion.standard, value: questions.answer?.sources.count)
-        .motion(Motion.standard, value: questions.answer?.isStreaming)
+        .motion(Motion.standard, reduced: .instant, value: questions.isAsking)
+        .motion(Motion.standard, reduced: .instant, value: questions.answer?.id)
+        .motion(Motion.standard, reduced: .instant, value: questions.answer?.text.isEmpty)
+        .motion(Motion.standard, reduced: .instant, value: questions.answer?.sources.count)
+        .motion(Motion.standard, reduced: .instant, value: questions.answer?.isStreaming)
         .navigationBarTitleDisplayMode(.inline)
-        .toast($questions.toast)
+        // Its toasts show in MainContent's top stack, under 留着 / 不要.
         .searchable(text: $query, prompt: "搜索标题、文字稿、纪要")
         .onChange(of: query) { _, text in model.search(text) }
         // The library changed (a sync, a delete): refresh what the search shows.
@@ -157,7 +157,7 @@ extension KnowledgeView {
                             }
                         }
                     }
-                    Button(answer.isStreaming ? "停止" : "清除回答") { withMotion(Motion.standard) { questions.clear() } }
+                    Button(answer.isStreaming ? "停止" : "清除回答") { withMotion(Motion.standard, reduced: .instant) { questions.clear() } }
                         .font(.subheadline)
                         .contentTransition(.opacity)
                 }

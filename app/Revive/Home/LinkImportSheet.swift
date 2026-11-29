@@ -23,7 +23,7 @@ struct LinkImportSheet: View {
             // Reading → choosing → downloading → saving: each step replaces the last in place.
             // Keyed on the step, not on the bytes received, so the list is not re-animated on
             // every progress tick; the bar itself glides.
-            .motion(Motion.standard, value: step)
+            .motion(Motion.standard, reduced: .instant, value: step)
             .navigationTitle("从链接导入")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -131,7 +131,7 @@ struct LinkImportSheet: View {
                     Text(episode.title).font(.body.weight(.medium)).foregroundStyle(Theme.ink).lineLimit(2)
                     if let fraction = model.progressFraction {
                         ProgressView(value: fraction)
-                            .motion(Motion.standard, value: fraction)
+                            .motion(Motion.standard, reduced: .instant, value: fraction)
                     } else {
                         ProgressView().frame(maxWidth: .infinity, alignment: .leading)
                     }

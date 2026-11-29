@@ -103,15 +103,15 @@ struct OverviewView: View {
         .paperBackground()
         // A ticked todo leaves (and comes back on 撤销), the sync card and banners come and go,
         // new recordings arrive: each slides into place instead of jumping.
-        .motion(Motion.standard, value: overview.visibleTodos.map(\.id))
-        .motion(Motion.standard, value: model.syncCard)
-        .motion(Motion.standard, value: model.session.bluetoothProblem)
-        .motion(Motion.standard, value: hasAttention)
-        .motion(Motion.standard, value: model.recordings.prefix(recentCount).map(\.id))
+        .motion(Motion.standard, reduced: .instant, value: overview.visibleTodos.map(\.id))
+        .motion(Motion.standard, reduced: .instant, value: model.syncCard)
+        .motion(Motion.standard, reduced: .instant, value: model.session.bluetoothProblem)
+        .motion(Motion.standard, reduced: .instant, value: hasAttention)
+        .motion(Motion.standard, reduced: .instant, value: model.recordings.prefix(recentCount).map(\.id))
         .navigationBarTitleDisplayMode(.inline)
         // As on 录音: pulling down syncs, or connects again after 断开连接.
         .refreshable { await model.refresh() }
-        .toast($overview.toast) { overview.undoComplete() }
+        // Its toasts show in MainContent's top stack, under 留着 / 不要.
     }
 
     private var hasAttention: Bool {

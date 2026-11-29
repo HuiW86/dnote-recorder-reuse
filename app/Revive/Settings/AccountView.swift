@@ -67,8 +67,8 @@ private struct SignInView: View {
         .listStyle(.insetGrouped)
         .paperBackground()
         // An error appearing or clearing, and the spinner beside the button, move in place.
-        .motion(Motion.standard, value: model.errorText)
-        .motion(Motion.standard, value: model.isBusy)
+        .motion(Motion.standard, reduced: .instant, value: model.errorText)
+        .motion(Motion.standard, reduced: .instant, value: model.isBusy)
         .disabled(model.isBusy)
     }
 
@@ -231,8 +231,8 @@ private struct SignedInView: View {
         .listStyle(.insetGrouped)
         .paperBackground()
         // An error appearing or clearing, and the spinner beside the button, move in place.
-        .motion(Motion.standard, value: model.errorText)
-        .motion(Motion.standard, value: model.isBusy)
+        .motion(Motion.standard, reduced: .instant, value: model.errorText)
+        .motion(Motion.standard, reduced: .instant, value: model.isBusy)
         .disabled(model.isBusy)
         .confirmationDialog("注销账号？", isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("注销账号", role: .destructive) { Task { await model.deleteAccount() } }

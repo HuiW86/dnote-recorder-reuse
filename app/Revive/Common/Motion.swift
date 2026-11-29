@@ -34,9 +34,13 @@ enum Motion {
     /// How far a pressed control sinks.
     static let pressedScale: CGFloat = 0.94
 
-    /// `animation`, or a plain cross-fade when the user asked for less motion.
-    static func resolved(_ animation: Animation, reduceMotion: Bool) -> Animation {
-        reduceMotion ? reducedFade : animation
+    /// `animation`, or what `reduced` asks for when the user asked for less motion.
+    static func resolved(_ animation: Animation, reduceMotion: Bool, reduced: MotionReduced = .fade) -> Animation? {
+        guard reduceMotion else { return animation }
+        switch reduced {
+        case .fade: return reducedFade
+        case .instant: return nil
+        }
     }
 
     /// The system's Reduce Motion setting, for code outside a view (`withMotion`).
@@ -49,12 +53,22 @@ enum Motion {
     }
 }
 
+/// What a change does when Reduce Motion is on.
+enum MotionReduced {
+    /// Cross-fades in place: a status, an icon, a card coming or going.
+    case fade
+    /// Lands at once: a change that moves other things (rows below a growing or vanishing
+    /// row, a progress bar's edge). Interpolating it would still slide them.
+    case instant
+}
+
 /// `withAnimation` through a Motion token, honouring Reduce Motion. The only way views start an
 /// explicit animation.
 @MainActor
 @discardableResult
-func withMotion<Result>(_ animation: Animation, _ body: () throws -> Result) rethrows -> Result {
-    try withAnimation(Motion.resolved(animation, reduceMotion: Motion.systemReducesMotion), body)
+func withMotion<Result>(_ animation: Animation, reduced: MotionReduced = .fade,
+                        _ body: () throws -> Result) rethrows -> Result {
+    try withAnimation(Motion.resolved(animation, reduceMotion: Motion.systemReducesMotion, reduced: reduced), body)
 }
 
 /// Where an appearing view comes from. Each case says something about the change; with Reduce
@@ -83,11 +97,14 @@ enum MotionEntrance {
 
 private struct MotionAnimation<Value: Equatable>: ViewModifier {
     let animation: Animation
+    let reduced: MotionReduced
     let value: Value
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        content.animation(Motion.resolved(animation, reduceMotion: reduceMotion), value: value)
+        // nil, under Reduce Motion with .instant, also overrides an animation the change
+        // inherited from a parent's transaction.
+        content.animation(Motion.resolved(animation, reduceMotion: reduceMotion, reduced: reduced), value: value)
     }
 }
 
@@ -156,9 +173,10 @@ extension View {
         modifier(MotionNod(value: value, down: down))
     }
 
-    /// `.animation(_:value:)` through a Motion token, honouring Reduce Motion.
-    func motion<Value: Equatable>(_ animation: Animation, value: Value) -> some View {
-        modifier(MotionAnimation(animation: animation, value: value))
+    /// `.animation(_:value:)` through a Motion token, honouring Reduce Motion. A list or form
+    /// whose rows shift with `value` passes `reduced: .instant`.
+    func motion<Value: Equatable>(_ animation: Animation, reduced: MotionReduced = .fade, value: Value) -> some View {
+        modifier(MotionAnimation(animation: animation, reduced: reduced, value: value))
     }
 
     /// `.transition(_:)` from the app's entrances, honouring Reduce Motion.

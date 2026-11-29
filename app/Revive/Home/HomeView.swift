@@ -118,7 +118,7 @@ struct RecordingsView: View {
                 guard case .done = model.syncCard else { return }
                 try? await Task.sleep(for: .seconds(3))
                 // The card folds into the check beside the title: the same news, kept small.
-                withMotion(Motion.standard) { doneCollapsed = true }
+                withMotion(Motion.standard, reduced: .instant) { doneCollapsed = true }
             }
     }
 
@@ -213,9 +213,9 @@ struct RecordingsView: View {
         .paperBackground()
         // What changes by itself at the top of the list: the sync card growing, shrinking and
         // going, the recording card and the Bluetooth banner. Not the filters (see the chips).
-        .motion(Motion.standard, value: model.syncCard)
-        .motion(Motion.standard, value: model.status == .recording || model.status == .paused)
-        .motion(Motion.standard, value: model.session.bluetoothProblem)
+        .motion(Motion.standard, reduced: .instant, value: model.syncCard)
+        .motion(Motion.standard, reduced: .instant, value: model.status == .recording || model.status == .paused)
+        .motion(Motion.standard, reduced: .instant, value: model.session.bluetoothProblem)
     }
 
     private var header: some View {

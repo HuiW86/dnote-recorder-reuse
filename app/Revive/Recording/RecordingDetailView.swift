@@ -308,14 +308,14 @@ private struct RecordingDetailContent: View {
             // the text, the summary or the button, and the rows below move down to make room.
             // List animates only the rows on screen, so a long transcript costs no more. The
             // pane picker is not here: switching panes is instant, like any segmented control.
-            .motion(Motion.standard, value: model.isTranscribing)
-            .motion(Motion.standard, value: model.isSummarizing)
-            .motion(Motion.standard, value: model.isPolishing)
-            .motion(Motion.standard, value: model.isAsking)
-            .motion(Motion.standard, value: model.isListingWords)
-            .motion(Motion.standard, value: model.summary)
-            .motion(Motion.standard, value: model.loopingIndex)
-            .motion(Motion.standard, value: model.marks.count)
+            .motion(Motion.standard, reduced: .instant, value: model.isTranscribing)
+            .motion(Motion.standard, reduced: .instant, value: model.isSummarizing)
+            .motion(Motion.standard, reduced: .instant, value: model.isPolishing)
+            .motion(Motion.standard, reduced: .instant, value: model.isAsking)
+            .motion(Motion.standard, reduced: .instant, value: model.isListingWords)
+            .motion(Motion.standard, reduced: .instant, value: model.summary)
+            .motion(Motion.standard, reduced: .instant, value: model.loopingIndex)
+            .motion(Motion.standard, reduced: .instant, value: model.marks.count)
             .onChange(of: playingLine) { _, line in
                 // Follow the line being played; with Reduce Motion on, the page does not move (#89).
                 guard let line, !reduceMotion, currentPane == .transcript else { return }
@@ -905,7 +905,7 @@ private struct WordListSheet: View {
             .scrollContentBackground(.hidden)
             .background(Theme.paper)
             // A higher level takes the easier words out; the ones left close up.
-            .motion(Motion.standard, value: minimum)
+            .motion(Motion.standard, reduced: .instant, value: minimum)
             .navigationTitle("生词")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
