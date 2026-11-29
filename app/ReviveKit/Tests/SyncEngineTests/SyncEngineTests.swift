@@ -275,21 +275,22 @@ struct SyncEngineTests {
     }
 
     @Test func failedManualListDoesNotLoseScheduledRetry() async throws {
+        // The manual list times out long before the retry is due, so the manual pass has failed
+        // and returned before the retry fires, however slow the machine running the tests. (A
+        // retry due in 500 ms against a 2 s timeout raced the test's own setup under load.)
         var options = testOptions
-        options.retryDelays = [.milliseconds(500), .milliseconds(500), .milliseconds(500)]
+        options.retryDelays = [.seconds(3), .seconds(3), .seconds(3)]
         let h = try await Harness(files: [.init(name: "a.opus", content: encrypted)], options: options,
                                   faults: [.chunkStatus(index: 1, status: 0x40)])
         #expect(try h.items.first?.state == .failed)
         let before = h.card.sentRequests.filter { $0.command == .listFiles }.count
-        h.service.timing.listFiles = .seconds(2)
+        h.service.timing.listFiles = .milliseconds(300)
         h.card.faults = [.noResponse(.listFiles)]
-        let manual = Task { await h.engine.syncNow() }
-        await waitUntil("manual list was sent") {
-            h.card.sentRequests.filter { $0.command == .listFiles }.count > before
-        }
-        // The timed-out request has already been dropped; the scheduled retry can now succeed.
+        await h.engine.syncNow()
+        #expect(h.card.sentRequests.filter { $0.command == .listFiles }.count > before)
+        #expect(try h.items.first?.state == .failed)  // the manual pass got no list and did nothing
+        // The timed-out request has been dropped; only the retry still scheduled can store it now.
         h.card.faults = []
-        await manual.value
         try await waitUntil("scheduled retry stored recording") { try h.items.first?.state == .stored }
         #expect(try h.recordings.count == 1)
         #expect(h.deletes.isEmpty)
