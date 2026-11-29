@@ -746,6 +746,11 @@ struct RecordingLibraryTests {
         #expect(todos.map(\.text) == ["d", "a", "c"])
         #expect(todos.map(\.index) == [0, 0, 2])
         #expect(Set(todos.map(\.id)).count == 3)
+        // A regenerated summary with another todo at the same index is a different row (#157).
+        try summarize(new, at: 1_000, todos: [SummaryTodo(text: "d2")])
+        let regenerated = try #require(try lib.openTodos().first { $0.recording.id == new })
+        #expect(regenerated.index == 0 && regenerated.id != todos[0].id)
+        try summarize(new, at: 800, todos: [SummaryTodo(text: "d")])
         #expect(try lib.recordingIdsWithOpenTodos() == [old, new])
         #expect(try lib.recentSummaries().map(\.recording.id) == [old, new])
         #expect(try lib.recentSummaries(limit: 1).map(\.recording.id) == [old])

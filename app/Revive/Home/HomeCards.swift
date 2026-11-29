@@ -41,7 +41,7 @@ struct DeviceChip: View {
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
-            // With no card the words "添加录音卡" lead to the 录音卡 tab and its add button.
+            // With no card the words "添加录音卡" start adding one (MainContent.addCard).
             .accessibilityElement(children: .combine)
             .accessibilityLabel(accessibilityText)
             // Nothing to switch between without a card; the words already add one.
