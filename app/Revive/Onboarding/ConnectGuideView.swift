@@ -33,7 +33,6 @@ struct ConnectGuideView: View {
 /// Outline of a card with its record button and a blinking white light.
 private struct CardSketch: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var lit = true
 
     var body: some View {
         ZStack {
@@ -41,13 +40,13 @@ private struct CardSketch: View {
             RoundedRectangle(cornerRadius: 18)
                 .stroke(Theme.ink, lineWidth: 2)
             VStack(spacing: 16) {
-                // The card's white indicator light, drawn in white on purpose.
-                Circle()
-                    .fill(.white)
-                    .overlay(Circle().stroke(Theme.inkMuted, lineWidth: 1))
-                    .frame(width: 10, height: 10)
-                    .shadow(color: .white, radius: lit ? 6 : 0)
-                    .opacity(lit ? 1 : 0.25)
+                // Swapping views, not reading the setting once on appear: turning Reduce Motion
+                // on while the page is open removes the blinking light and its endless animation.
+                if reduceMotion {
+                    CardLight(lit: true)
+                } else {
+                    BlinkingCardLight()
+                }
                 Circle()
                     .stroke(Theme.accent, lineWidth: 3)
                     .frame(width: 44, height: 44)
@@ -57,9 +56,29 @@ private struct CardSketch: View {
                     .foregroundStyle(Theme.inkMuted)
             }
         }
-        .onAppear {
-            guard !reduceMotion else { return }
-            withMotion(Motion.blink) { lit = false }
-        }
+    }
+}
+
+/// The card's white indicator light, drawn in white on purpose.
+private struct CardLight: View {
+    let lit: Bool
+
+    var body: some View {
+        Circle()
+            .fill(.white)
+            .overlay(Circle().stroke(Theme.inkMuted, lineWidth: 1))
+            .frame(width: 10, height: 10)
+            .shadow(color: .white, radius: lit ? 6 : 0)
+            .opacity(lit ? 1 : 0.25)
+    }
+}
+
+/// The light blinking about once a second, as the card does while it waits to be connected.
+private struct BlinkingCardLight: View {
+    @State private var lit = true
+
+    var body: some View {
+        CardLight(lit: lit)
+            .onAppear { withMotion(Motion.blink) { lit = false } }
     }
 }

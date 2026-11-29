@@ -487,12 +487,36 @@ public struct OpenTodo: Equatable, Sendable, Identifiable {
     public var index: Int
     public var text: String
 
-    public var id: String { "\(recording.id.uuidString)#\(index)" }
+    /// The text is part of the identity: after the summary is regenerated, a different todo at
+    /// the same index is a new row and must not inherit the old row's ticked state.
+    public var id: String { "\(recording.id.uuidString)#\(index)#\(text)" }
 
     public init(recording: Recording, index: Int, text: String) {
         self.recording = recording
         self.index = index
         self.text = text
+    }
+}
+
+/// The home list (product-spec.md P05) with what its rows and filter chips read, in one
+/// transaction: views filter and count in memory instead of querying per row (#157).
+public struct RecordingList: Equatable, Sendable {
+    /// Not in 最近删除, newest first.
+    public var recordings: [Recording]
+    /// Marks within each recording's length, by the same rules as `playbackMarks(for:)`; a
+    /// recording without marks is absent.
+    public var markCounts: [UUID: Int]
+    public var transcribed: Set<UUID>
+    /// Recordings whose summary has a todo not yet ticked (the 有待办 filter).
+    public var withOpenTodos: Set<UUID>
+
+    public static let empty = RecordingList(recordings: [], markCounts: [:], transcribed: [], withOpenTodos: [])
+
+    public init(recordings: [Recording], markCounts: [UUID: Int], transcribed: Set<UUID>, withOpenTodos: Set<UUID>) {
+        self.recordings = recordings
+        self.markCounts = markCounts
+        self.transcribed = transcribed
+        self.withOpenTodos = withOpenTodos
     }
 }
 

@@ -168,6 +168,12 @@ struct RecordingsView: View {
                 if model.filteredRecordings.isEmpty {
                     ContentUnavailableView {
                         Label("没有符合条件的录音", systemImage: "line.3.horizontal.decrease.circle")
+                    } description: {
+                        // Says which chips are on: they narrow the list together, and one may be
+                        // scrolled out of sight.
+                        if let summary = model.activeFilterSummary {
+                            Text("同时满足：\(summary)")
+                        }
                     } actions: {
                         Button("显示全部录音") { model.showAll() }
                     }
