@@ -289,8 +289,10 @@ struct SyncEngineTests {
         await h.engine.syncNow()
         #expect(h.card.sentRequests.filter { $0.command == .listFiles }.count > before)
         #expect(try h.items.first?.state == .failed)  // the manual pass got no list and did nothing
-        // The timed-out request has been dropped; only the retry still scheduled can store it now.
+        // The timed-out request has been dropped; only the retry still scheduled can store it now,
+        // with the usual list timeout (300 ms would race a loaded machine again).
         h.card.faults = []
+        h.service.timing.listFiles = fastTiming.listFiles
         try await waitUntil("scheduled retry stored recording") { try h.items.first?.state == .stored }
         #expect(try h.recordings.count == 1)
         #expect(h.deletes.isEmpty)
