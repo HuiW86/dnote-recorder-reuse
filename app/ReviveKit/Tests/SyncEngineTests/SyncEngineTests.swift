@@ -119,6 +119,7 @@ private final class Harness {
 
     /// A new engine on the same database and files, as after the app was killed.
     func restart(options: SyncEngine.Options = testOptions) throws {
+        try library.recoverAfterLaunch()  // what the app does when it opens the library
         engine = try SyncEngine(source: CardSyncSource(service), library: library, options: options, freeSpace: { [freeSpace] in freeSpace })
     }
 
@@ -898,6 +899,19 @@ struct SyncEngineTests {
         #expect(h.deletes.count == deletesBefore)
         #expect(h.card.files.map(\.name) == ["b.opus"])
         h.checkNoForbiddenWrites()
+    }
+
+    /// #166: an engine created after launch (先不连卡, the Mac's 连接录音卡) must not clean up the
+    /// library: an import may have moved its audio in without having stored its row yet.
+    @Test func creatingAnEngineLeavesAnImportInProgressAlone() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("sync-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let library = RecordingLibrary(database: try AppDatabase.inMemory(), store: try AudioStore(root: root))
+        let importing = try library.store.storeAudio(Data("OggS".utf8), id: UUID())  // no row yet
+        _ = try SyncEngine(source: CardSyncSource(CardService(link: FakeCard(), bondStore: InMemoryBondStore(),
+                                                               timing: fastTiming)),
+                           library: library, options: testOptions)
+        #expect(FileManager.default.fileExists(atPath: library.store.url(forAudioPath: importing).path))
     }
 
     /// #165: the Mac copies a card bonded to the iPhone and never deletes from it, whatever

@@ -128,7 +128,10 @@ public final class SyncEngine {
     @ObservationIgnored private var passCard: UUID?
     @ObservationIgnored private var passDeletesAfterSync = false
 
-    /// Recovers from a previous crash before anything else touches the library (prd.md §4.3).
+    /// The app runs `library.recoverAfterLaunch()` (prd.md §4.3) once, when it opens the library and
+    /// before anything can import: an engine may be created later (先不连卡, the Mac's 连接录音卡),
+    /// while an import has moved its audio in but not yet stored its row, and recovering then
+    /// would delete that audio as an orphan (#166).
     public init(source: any SyncSource, library: RecordingLibrary, options: Options = Options(),
                 freeSpace: (() -> Int64)? = nil, now: @escaping () -> Date = Date.init) throws {
         self.source = source
@@ -136,7 +139,6 @@ public final class SyncEngine {
         self.options = options
         self.freeSpace = freeSpace ?? { library.store.availableCapacity() }
         self.now = now
-        try library.recoverAfterLaunch()
         if let build = options.appBuild {
             let reset = try library.retryFailures(SyncFailure.decryptFailed.rawValue, notFailedIn: build)
             if reset > 0 { log.notice("retrying \(reset) undecryptable file(s) in build \(build, privacy: .public)") }

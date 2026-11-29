@@ -95,6 +95,8 @@ final class AppEnvironment {
             #if DEBUG
             if LaunchOptions.demoLibrary { DemoLibrary.seedIfEmpty(opened) }
             #endif
+            // Here, before anything can import: not when the Bluetooth stack starts later (#166).
+            try opened.recoverAfterLaunch()
             library = opened
             libraryError = nil
         } catch {

@@ -35,6 +35,8 @@ public final class CardCopyModel {
     public private(set) var errorText: String?
     /// The user chose 断开: no automatic connect until they connect again.
     public private(set) var userDisconnected = false
+    /// The card the connect sheet is connecting to, until it answers or the user cancels.
+    public private(set) var choosing: UUID?
 
     public init(link: any CardLink, library: RecordingLibrary, preferences: Preferences,
                 timing: CardService.Timing = CardService.Timing(),
@@ -51,7 +53,8 @@ public final class CardCopyModel {
         card = preferences.currentDeviceId.flatMap { try? library.device(id: $0) }
         // Each pass stamps the card's row (battery, space, peripheral): keep it, and remember it.
         engine.onDeviceSaved = { [weak self] device in
-            guard let self else { return }
+            // A connect the user cancelled must not become the card opened at next launch.
+            guard let self, !self.userDisconnected else { return }
             self.card = device
             self.preferences.currentDeviceId = device.id
         }
@@ -93,7 +96,13 @@ public final class CardCopyModel {
             return "同步没有完成，点「立即同步」再试"
         case .idle:
             if engine.isRunning { return "正在查看卡上的录音" }
-            if engine.failures.retryable > 0 { return "\(engine.failures.retryable) 条没同步成功，稍后自动重试" }
+            let failures = engine.failures
+            if failures.retryable > 0 {
+                return failures.autoRetrying > 0
+                    ? "\(failures.retryable) 条没同步成功，稍后自动重试"
+                    : "\(failures.retryable) 条没同步成功，点「立即同步」再试"
+            }
+            if failures.undecryptable > 0 { return "\(failures.undecryptable) 条录音无法解密，已保留在卡上" }
             return "卡上的录音都已同步到这台 Mac"
         }
     }
@@ -116,11 +125,25 @@ public final class CardCopyModel {
         errorText = nil
         // 换一张卡: drop the card on the link (or the pending connect) first.
         if linkState == .connected || linkState == .connecting { service.disconnect() }
+        choosing = candidate.id
         do {
             try await service.connect(candidate.id)
         } catch {
-            errorText = Self.text(for: error)
+            // A cancelled connect fails too; say nothing about it.
+            if choosing == candidate.id {
+                choosing = nil
+                errorText = Self.text(for: error)
+            }
         }
+    }
+
+    /// 取消 in the connect sheet: the connect it started stops, and if the card has already
+    /// answered, nothing is copied from it and it is not remembered.
+    public func cancelConnect() {
+        guard choosing != nil else { return }
+        choosing = nil
+        userDisconnected = true
+        service.disconnect()
     }
 
     /// Waits for the remembered card and connects when it shows up (at launch, after Bluetooth is
@@ -172,6 +195,8 @@ public final class CardCopyModel {
             // The first 0x80 after connecting names the card: only then may a pass run, as on
             // the iPhone (CardSession.identify).
             if !isConnected, linkState == .connected {
+                guard !userDisconnected else { return }  // cancelled while the card was answering
+                choosing = nil
                 isConnected = true
                 errorText = nil
                 engine.requestSync(.connection)

@@ -35,6 +35,8 @@ final class MacEnvironment {
                 .appendingPathComponent("library", isDirectory: true)
             let opened = RecordingLibrary(database: try AppDatabase.onDisk(directory: root),
                                           store: try AudioStore(root: root))
+            // Here, before anything can import: not when 连接录音卡 starts the card later (#166).
+            try opened.recoverAfterLaunch()
             library = opened
             libraryError = nil
             player = RecordingPlayer(library: opened)

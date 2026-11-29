@@ -65,6 +65,25 @@ struct CardCopyTests {
         Self.expectUntouched(card, bond: nil, files: 1)
     }
 
+    /// 取消 while the card is still answering: nothing is copied and the card is not remembered.
+    @Test func cancellingTheConnectCopiesNothing() async throws {
+        let card = FakeCard(files: [Self.file("20261101090000.opus", 0x08)], paired: true)
+        card.faults = [.delayReply(.deviceInfo, milliseconds: 1_000)]
+        let model = try model(card)
+        model.startScan()
+        await waitUntil("card found") { !model.candidates.isEmpty }
+        let candidate = try #require(model.candidates.first)
+        let connecting = Task { await model.connect(candidate) }
+        await waitUntil("on the link") { model.linkState == .connected }
+        model.cancelConnect()
+        await connecting.value
+        try await Task.sleep(for: .milliseconds(1_500))  // past the delayed 0x80
+        #expect(!model.isConnected && model.choosing == nil && model.errorText == nil)
+        #expect(try library.recordings().isEmpty)
+        #expect(preferences.currentDeviceId == nil)
+        #expect(!card.sentRequests.contains { $0.command == .listFiles })
+    }
+
     /// Next launch: the remembered card is connected when it shows up, and its new recording
     /// copied. After 断开 it is not, until the user connects again.
     @Test func remembersTheCardAndConnectsWhenSeenAgain() async throws {

@@ -136,7 +136,7 @@ struct CardConnectSheet: View {
                         }
                         Spacer()
                         Button("连接") { Task { await model.connect(candidate) } }
-                            .disabled(model.linkState == .connecting)
+                            .disabled(model.choosing != nil)
                     }
                     .padding(.vertical, 2)
                 }
@@ -147,7 +147,10 @@ struct CardConnectSheet: View {
             }
             HStack {
                 Spacer()
-                Button("取消", role: .cancel) { dismiss() }
+                Button("取消", role: .cancel) {
+                    model.cancelConnect()
+                    dismiss()
+                }
                     .keyboardShortcut(.cancelAction)
             }
         }
@@ -156,7 +159,11 @@ struct CardConnectSheet: View {
         .motion(Motion.standard, reduced: .instant, value: model.candidates.map(\.id))
         .motion(Motion.standard, value: model.errorText)
         .onAppear { model.startScan() }
-        .onDisappear { if model.isScanning { model.stopScan() } }
+        .onDisappear {
+            if model.isScanning { model.stopScan() }
+            // Esc or closing the sheet cancels too; a card already connected stays.
+            if !model.isConnected { model.cancelConnect() }
+        }
         .onChange(of: model.isConnected) { _, connected in
             if connected { dismiss() }
         }
