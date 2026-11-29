@@ -487,7 +487,9 @@ public struct OpenTodo: Equatable, Sendable, Identifiable {
     public var index: Int
     public var text: String
 
-    public var id: String { "\(recording.id.uuidString)#\(index)" }
+    /// The text is part of the identity: after the summary is regenerated, a different todo at
+    /// the same index is a new row and must not inherit the old row's ticked state.
+    public var id: String { "\(recording.id.uuidString)#\(index)#\(text)" }
 
     public init(recording: Recording, index: Int, text: String) {
         self.recording = recording

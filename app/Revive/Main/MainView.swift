@@ -246,7 +246,7 @@ private struct MainContent: View {
             }
         case .recordings:
             RecordingsView(model: model, env: env, showsSwitcher: $showsSwitcher, showsStage: $showsStage,
-                           openCard: { tab = .card })
+                           openCard: { if model.currentDevice == nil { addCard() } else { tab = .card } })
         case .knowledge:
             KnowledgeView(model: model, overview: overview, questions: questions, env: env)
         case .card:
@@ -280,7 +280,14 @@ private struct MainContent: View {
 
     /// "添加录音卡" with no card: through P01 for 先不连卡 (no Bluetooth stack yet), otherwise
     /// P02 → P03 in the 录音卡 tab.
+    /// Every "添加录音卡" on the tabs comes here, so none of them can leave a phone recording
+    /// behind: adding the first card leaves the tabs for pairing, and with them the way back to a
+    /// collapsed phone recording and its 停止.
     private func addCard() {
+        if let phone = env.phoneRecorder, phone.state != .idle || phone.isSaving {
+            model.toast = Toast("正在用这部手机录音，录完再添加录音卡")
+            return
+        }
         if env.isCardless {
             env.addFirstCard()
         } else {

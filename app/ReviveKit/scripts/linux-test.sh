@@ -18,14 +18,17 @@ here="$(cd "$(dirname "$0")" && pwd)"
 kit="$(cd "$here/.." && pwd)"
 work="$kit/.build-linux/pkg"
 toolchain_version="6.2"
-toolchain_dir="${XDG_CACHE_HOME:-$HOME/.cache}/swift-$toolchain_version-linux"
+# swift.org names its arm64 builds with an -aarch64 suffix; x86-64 builds have none.
+arch_suffix=""
+[[ "$(uname -m)" == "aarch64" ]] && arch_suffix="-aarch64"
+toolchain_dir="${XDG_CACHE_HOME:-$HOME/.cache}/swift-$toolchain_version-linux$arch_suffix"
 
 if [[ "${1:-}" == "--install" ]]; then
   shift
   if [[ ! -x "$toolchain_dir/usr/bin/swift" ]]; then
     . /etc/os-release
-    platform="ubuntu${VERSION_ID//./}"
-    name="swift-$toolchain_version-RELEASE-ubuntu$VERSION_ID"
+    platform="ubuntu${VERSION_ID//./}$arch_suffix"
+    name="swift-$toolchain_version-RELEASE-ubuntu$VERSION_ID$arch_suffix"
     url="https://download.swift.org/swift-$toolchain_version-release/$platform/swift-$toolchain_version-RELEASE/$name.tar.gz"
     echo "linux-test: downloading $url"
     mkdir -p "$toolchain_dir"
