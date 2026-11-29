@@ -119,7 +119,9 @@ private final class Harness {
 
     /// A new engine on the same database and files, as after the app was killed.
     func restart(options: SyncEngine.Options = testOptions) throws {
-        try library.recoverAfterLaunch()  // what the app does when it opens the library
+        // What the app does when it opens the library, here as a launch past the orphan grace
+        // period (#166): a crash's leftover audio within it is removed one launch later.
+        try library.recoverAfterLaunch(now: Date().addingTimeInterval(RecordingLibrary.orphanGrace + 60))
         engine = try SyncEngine(source: CardSyncSource(service), library: library, options: options, freeSpace: { [freeSpace] in freeSpace })
     }
 

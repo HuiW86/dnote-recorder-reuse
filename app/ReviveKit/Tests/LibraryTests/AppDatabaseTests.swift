@@ -846,7 +846,7 @@ struct RecordingLibraryTests {
 
         let orphan = lib.store.url(forAudioPath: "audio/\(UUID().uuidString).m4a")
         try Data("x".utf8).write(to: orphan)
-        try lib.recoverAfterLaunch()
+        try lib.recoverAfterLaunch(now: Date().addingTimeInterval(RecordingLibrary.orphanGrace + 60))
         #expect(!FileManager.default.fileExists(atPath: orphan.path))
         #expect(FileManager.default.fileExists(atPath: audio.path))
     }
@@ -1009,7 +1009,11 @@ struct RecordingLibraryTests {
         let unfinished = keptDecoded.deletingLastPathComponent().appendingPathComponent("\(UUID().uuidString).part")
         for url in [keptDecoded, orphanDecoded, unfinished] { try Data("pcm".utf8).write(to: url) }
 
+        // A fresh orphan may be an import still running in another process (#166): left alone.
         try lib.recoverAfterLaunch()
+        #expect(FileManager.default.fileExists(atPath: lib.store.url(forAudioPath: orphan).path))
+        // A launch past the grace period removes it.
+        try lib.recoverAfterLaunch(now: Date().addingTimeInterval(RecordingLibrary.orphanGrace + 60))
         #expect(FileManager.default.fileExists(atPath: keptDecoded.path))
         #expect(!FileManager.default.fileExists(atPath: orphanDecoded.path))
         #expect(!FileManager.default.fileExists(atPath: unfinished.path))
