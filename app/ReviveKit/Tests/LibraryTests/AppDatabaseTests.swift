@@ -988,6 +988,20 @@ struct RecordingLibraryTests {
         #expect(try lib.database.writer.read { try ServerRecordingLink.fetchCount($0) } == 0)
     }
 
+    /// #166: a file moved in by an import keeps its source's date; the store marks it new, so a
+    /// launch while another process imports it does not take it for an old orphan.
+    @Test func importedAudioIsNewToLaunchRecovery() throws {
+        let (lib, root) = try makeLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = FileManager.default.temporaryDirectory.appendingPathComponent("old-\(UUID().uuidString).m4a")
+        try Data("m4a".utf8).write(to: source)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_000_000)],
+                                              ofItemAtPath: source.path)
+        let path = try lib.store.importAudio(from: source, id: UUID())  // moved in, row not stored yet
+        try lib.recoverAfterLaunch()
+        #expect(FileManager.default.fileExists(atPath: lib.store.url(forAudioPath: path).path))
+    }
+
     @Test func recoveryResetsDownloadsAndRemovesOrphans() throws {
         let (lib, root) = try makeLibrary()
         defer { try? FileManager.default.removeItem(at: root) }

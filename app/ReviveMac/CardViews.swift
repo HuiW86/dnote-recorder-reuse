@@ -19,8 +19,12 @@ struct CardStatusBar: View {
                         .font(.headline)
                     Spacer()
                     Button("连接录音卡…") {
-                        env.startCards()
-                        connecting = true
+                        if env.startCards() != nil {
+                            connecting = true
+                        } else {
+                            // Launch recovery could not run yet (the revive command holds the library).
+                            env.browser?.toast = Toast("录音库正被别的程序使用，稍后再点一次「连接录音卡」")
+                        }
                     }
                 }
                 Text("把卡上的录音复制到这台 Mac。不会删卡上的录音，也不影响 iPhone。")

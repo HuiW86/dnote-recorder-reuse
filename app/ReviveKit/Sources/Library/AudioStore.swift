@@ -99,6 +99,9 @@ public struct AudioStore: Sendable {
         let final = audioDir.appendingPathComponent(name)
         try? FileManager.default.removeItem(at: final)
         try FileManager.default.moveItem(at: source, to: final)
+        // A move keeps the source's date; launch recovery spares an orphan by its date (#166), so
+        // the file must look as new as it is here until its row is stored.
+        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: final.path)
         return "audio/\(name)"
     }
 

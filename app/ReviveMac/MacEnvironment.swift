@@ -21,6 +21,9 @@ final class MacEnvironment {
     /// The card this Mac copies (#165); nil until the user connects one, so the Bluetooth
     /// prompt only appears after 连接录音卡. Once a card is remembered it starts at launch.
     private(set) var cards: CardCopyModel?
+    /// Launch recovery ran (`recoverAfterLaunch`); until it has, no card syncs: partial
+    /// downloads from before a crash are not trusted.
+    @ObservationIgnored private var libraryRecovered = false
     #if DEBUG
     /// Frames to and from the card, redacted, in ~/Documents/card-debug.log (Mac evidence, #165).
     let debugLog = DebugLog()
@@ -35,8 +38,10 @@ final class MacEnvironment {
                 .appendingPathComponent("library", isDirectory: true)
             let opened = RecordingLibrary(database: try AppDatabase.onDisk(directory: root),
                                           store: try AudioStore(root: root))
-            // Here, before anything can import: not when 连接录音卡 starts the card later (#166).
-            try opened.recoverAfterLaunch()
+            // Here, at launch: not when 连接录音卡 starts the card later (#166). The revive command
+            // may hold the database for a moment, so a failure leaves the library open and is
+            // retried before the card syncs (`startCards`).
+            libraryRecovered = (try? opened.recoverAfterLaunch()) != nil
             library = opened
             libraryError = nil
             player = RecordingPlayer(library: opened)
@@ -54,6 +59,8 @@ final class MacEnvironment {
     func startCards() -> CardCopyModel? {
         if let cards { return cards }
         guard let library else { return nil }
+        if !libraryRecovered { libraryRecovered = (try? library.recoverAfterLaunch()) != nil }
+        guard libraryRecovered else { return nil }
         #if DEBUG
         let link: any CardLink = TappedLink(BluetoothCardLink(), log: debugLog)
         #else
