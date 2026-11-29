@@ -900,6 +900,31 @@ struct SyncEngineTests {
         h.checkNoForbiddenWrites()
     }
 
+    /// #165: the Mac copies a card bonded to the iPhone and never deletes from it, whatever
+    /// "同步后删除" or a discard asks, and never writes a bond or a key.
+    @Test func downloadsOnlyCopiesACardBondedElsewhereAndNeverDeletes() async throws {
+        var options = testOptions
+        options.deleteAfterSync = true
+        options.downloadsOnly = true
+        let h = try await Harness(files: [.init(name: "a.opus", content: encrypted)], options: options)
+        #expect(try h.items.first?.state == .stored)
+        h.card.bondId = Data(repeating: 0x77, count: 16)  // the iPhone's bond, not this device's
+        h.card.files.append(.init(name: "b.opus", content: plainOpus(frames: 5, seed: 3)))
+        let deviceId = try #require(try h.items.first?.deviceId)
+        try h.library.requestDiscard(deviceId: deviceId, cardFileName: "a.opus")
+        await h.engine.syncNow()
+        #expect(h.engine.status == .idle)
+        #expect(try h.recordings.count == 2)
+        // The discard leaves a.opus waiting to be deleted by the device that owns the card.
+        #expect(try h.items.first { $0.cardFileName == "b.opus" }?.state == .stored)
+        #expect(try !h.items.contains { $0.state == .deletedOnCard })
+        #expect(h.deletes.isEmpty)
+        #expect(h.card.files.map(\.name) == ["a.opus", "b.opus"])
+        let written = Set(h.card.writtenFrames.map { $0[$0.startIndex + 1] })
+        #expect(written.isDisjoint(with: [0x91, 0xA0, 0xA2]))  // no delete, bond or key
+        h.checkNoForbiddenWrites()
+    }
+
     /// #38: a card that refuses every download stops the pass without spending attempts.
     @Test func refusedDownloadStopsPassWithoutAttempts() async throws {
         let h = try await Harness(files: [.init(name: "a.opus", content: encrypted),
