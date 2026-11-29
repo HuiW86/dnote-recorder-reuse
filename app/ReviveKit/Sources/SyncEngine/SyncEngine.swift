@@ -62,6 +62,10 @@ public final class SyncEngine {
         /// Runs after the OGG file is in place and before the transaction commits.
         public var beforeCommit: (@MainActor () async -> Void)?
         public var afterCommit: (@MainActor (SyncItem) -> Void)?
+        /// Replaces the retry timer's sleep, so a test decides when a scheduled retry fires
+        /// instead of racing the clock. It must throw when cancelled, as `Task.sleep` does: a
+        /// pass that replaces the timer cancels the old wait.
+        public var retryWait: (@MainActor (Duration) async throws -> Void)?
 
         public init() {}
     }
@@ -542,8 +546,9 @@ public final class SyncEngine {
         let retryable = items.filter { listed.contains(Key($0)) && retriesLeft($0) }
         guard let attempts = retryable.map(\.attempts).min(), let card = passCard else { return }
         let delay = options.retryDelays[attempts - 1]
+        let wait = hooks.retryWait ?? { try await Task.sleep(for: $0) }
         retryTimer = Task { [weak self] in
-            do { try await Task.sleep(for: delay) } catch { return }
+            do { try await wait(delay) } catch { return }
             guard !Task.isCancelled, let self else { return }
             self.retryTimer = nil
             guard self.source.isConnected, self.source.connectionId == card else { return }
