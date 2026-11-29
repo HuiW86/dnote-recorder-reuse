@@ -91,7 +91,7 @@ private struct PairingContent: View {
         .listStyle(.insetGrouped)
         .paperBackground()
         // A card found joins the list instead of appearing in it.
-        .motion(Motion.standard, value: model.candidates.map(\.id))
+        .motion(Motion.standard, reduced: .instant, value: model.candidates.map(\.id))
     }
 
     private var notFound: some View {

@@ -64,8 +64,8 @@ struct MainView: View {
 
 private struct MainContent: View {
     @Bindable var model: HomeModel
-    let overview: OverviewModel
-    let questions: LibraryQuestionModel
+    @Bindable var overview: OverviewModel
+    @Bindable var questions: LibraryQuestionModel
     let env: AppEnvironment
     @State private var tab: MainTab = LaunchOptions.startTab ?? .overview
     @State private var paths: [MainTab: [Route]] = [:]
@@ -105,20 +105,27 @@ private struct MainContent: View {
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .overlay(alignment: .top) {
-            // "留着 / 不要" floats over every tab (features.md X10).
-            if let finished = model.justRecorded, !showsStage {
-                KeepOrDiscardCard(finished: finished, keep: { model.keepJustRecorded() },
-                                  discard: { model.discardJustRecorded() })
-                    .shadow(color: Theme.shadow, radius: 12, y: 4)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 4)
-                    .motionTransition(.top)
+            // One stack for everything that floats over the tabs, so nothing covers anything:
+            // "留着 / 不要" (features.md X10) on top, toasts under it. A toast leaving then never
+            // moves the card's buttons under the finger.
+            VStack(spacing: 8) {
+                if let finished = model.justRecorded, !showsStage {
+                    KeepOrDiscardCard(finished: finished, keep: { model.keepJustRecorded() },
+                                      discard: { model.discardJustRecorded() })
+                        .shadow(color: Theme.shadow, radius: 12, y: 4)
+                        .padding(.horizontal, 16)
+                        .motionTransition(.top)
+                }
+                ToastBanner(toast: $model.toast) { model.undoDelete() }
+                // 总览 and 知识库 toasts show only on their own tab.
+                if tab == .overview { ToastBanner(toast: $overview.toast) { overview.undoComplete() } }
+                if tab == .knowledge { ToastBanner(toast: $questions.toast) }
             }
+            .padding(.top, 4)
+            .motion(Motion.overlay, value: model.justRecorded)
+            // Closing the recording page brings 留着 / 不要 in too, not only a new recording.
+            .motion(Motion.overlay, value: showsStage)
         }
-        .motion(Motion.overlay, value: model.justRecorded)
-        // Closing the recording page brings 留着 / 不要 in too, not only a new recording.
-        .motion(Motion.overlay, value: showsStage)
-        .toast($model.toast) { model.undoDelete() }
         .fullScreenCover(isPresented: $showsStage) {
             RecordingStage(model: model) { showsStage = false }
         }

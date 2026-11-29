@@ -73,9 +73,9 @@ private struct DeviceContent: View {
         .paperBackground()
         // Connecting, the settings arriving, 降噪 revealing its level, a value being sent: each
         // grows or fades in place. Toggles animate themselves.
-        .motion(Motion.standard, value: model.isConnected)
-        .motion(Motion.standard, value: model.switches)
-        .motion(Motion.standard, value: model.switchesFailed)
+        .motion(Motion.standard, reduced: .instant, value: model.isConnected)
+        .motion(Motion.standard, reduced: .instant, value: model.switches)
+        .motion(Motion.standard, reduced: .instant, value: model.switchesFailed)
         .motion(Motion.tap, value: model.pending)
         .task(id: model.isConnected) { await model.load() }
         .toast($model.toast)
