@@ -260,6 +260,22 @@ public struct SummaryTodo: Codable, Equatable, Sendable {
     }
 }
 
+extension Summary {
+    /// The `todos` column on its own, as GRDB stores it (JSON text), for reads that need nothing
+    /// else of the summary.
+    static func decodeTodos(_ value: DatabaseValue) throws -> [SummaryTodo] {
+        let data: Data
+        if let text = String.fromDatabaseValue(value) {
+            data = Data(text.utf8)
+        } else if let blob = Data.fromDatabaseValue(value) {
+            data = blob
+        } else {
+            return []
+        }
+        return try JSONDecoder().decode([SummaryTodo].self, from: data)
+    }
+}
+
 /// One topic of a summary's outline (features.md G1 大纲, also drawn as 思维导图), in the order
 /// the recording took it up.
 public struct OutlineItem: Codable, Equatable, Sendable {

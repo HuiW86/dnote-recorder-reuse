@@ -14,10 +14,21 @@ extension View {
     }
 }
 
+/// Clears `toast` once it has been up for its time: 2 s, or 5 s with an action ("撤销"). A newer
+/// toast is left alone. Cancelled (the caller left the screen), it leaves the toast in place.
+@MainActor
+func expireToast(_ toast: Binding<Toast?>) async {
+    guard let current = toast.wrappedValue else { return }
+    guard (try? await Task.sleep(for: .seconds(current.action == nil ? 2 : 5))) != nil else { return }
+    if toast.wrappedValue?.id == current.id { toast.wrappedValue = nil }
+}
+
 /// One toast, for `.toast(_:onAction:)` or a stack of floating cards. Empty while `toast` is nil;
-/// it times itself out and animates its own coming and going.
+/// it animates its own coming and going and, unless its owner keeps the time (`timesOut` false),
+/// times itself out.
 struct ToastBanner: View {
     @Binding var toast: Toast?
+    var timesOut = true
     var onAction: (() -> Void)?
 
     var body: some View {
@@ -42,15 +53,18 @@ struct ToastBanner: View {
                 .id(current.id)
                 .task(id: current.id) {
                     UIAccessibility.post(notification: .announcement, argument: current.text)
-                    // Leaving the view (another tab) cancels the wait; the toast then stays for
-                    // when the view comes back instead of being cleared, and with it 撤销.
-                    guard (try? await Task.sleep(for: .seconds(current.action == nil ? 2 : 5))) != nil else { return }
-                    if toast?.id == current.id { toast = nil }
+                    if timesOut { await expireToast($toast) }
                 }
             }
         }
         .motion(Motion.overlay, value: toast?.id)
     }
+}
+
+extension EnvironmentValues {
+    /// Set on the tabs: a page that is a tab's root hands its toasts to MainContent's top stack
+    /// instead of drawing them where 留着 / 不要 floats.
+    @Entry var tabToast: Binding<Toast?>?
 }
 
 /// System share sheet for a file (product-spec.md P06 export).

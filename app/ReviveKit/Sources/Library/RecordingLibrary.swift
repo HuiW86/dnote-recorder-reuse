@@ -191,11 +191,17 @@ public final class RecordingLibrary: Sendable {
             markCounts[id, default: 0] += row["n"] as Int
         }
         let transcribed = Set(try UUID.fetchAll(db, sql: "SELECT recording_id FROM transcript"))
-        let summaries = try Summary.fetchAll(db, sql: """
-            SELECT summary.* FROM summary JOIN recording ON recording.id = summary.recording_id
+        // Only the todos are decoded, not the whole summary: this runs on every library change.
+        var withOpenTodos: Set<UUID> = []
+        let todoRows = try Row.fetchCursor(db, sql: """
+            SELECT summary.recording_id AS id, summary.todos AS todos FROM summary
+            JOIN recording ON recording.id = summary.recording_id
             WHERE recording.trashed_at IS NULL
             """)
-        let withOpenTodos = Set(summaries.filter { $0.todos.contains { !$0.done } }.map(\.recordingId))
+        while let row = try todoRows.next() {
+            let todos = try Summary.decodeTodos(row["todos"])
+            if todos.contains(where: { !$0.done }) { withOpenTodos.insert(row["id"]) }
+        }
         return RecordingList(recordings: recordings, markCounts: markCounts, transcribed: transcribed,
                              withOpenTodos: withOpenTodos)
     }
