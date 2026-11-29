@@ -42,7 +42,9 @@ struct ToastBanner: View {
                 .id(current.id)
                 .task(id: current.id) {
                     UIAccessibility.post(notification: .announcement, argument: current.text)
-                    try? await Task.sleep(for: .seconds(current.action == nil ? 2 : 5))
+                    // Leaving the view (another tab) cancels the wait; the toast then stays for
+                    // when the view comes back instead of being cleared, and with it 撤销.
+                    guard (try? await Task.sleep(for: .seconds(current.action == nil ? 2 : 5))) != nil else { return }
                     if toast?.id == current.id { toast = nil }
                 }
             }

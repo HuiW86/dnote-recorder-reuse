@@ -91,7 +91,7 @@ private struct AssistantSettingsForm: View {
         .formStyle(.grouped)
         // 测试连接's result and the saved note appear in place, as on the iPhone.
         .motion(Motion.standard, reduced: .instant, value: model.testResult)
-        .motion(Motion.standard, value: model.toast?.id)
+        .motion(Motion.standard, reduced: .instant, value: model.toast?.id)
         .motion(Motion.standard, reduced: .instant, value: model.isTesting)
         // As on the iPhone: a filled-in form is kept even without 保存.
         .onDisappear { model.saveOnLeave() }
