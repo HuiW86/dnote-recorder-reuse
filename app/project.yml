@@ -75,6 +75,9 @@ targets:
     sources:
       - ReviveMac
       - Revive/Common/Motion.swift
+      # The card frame log (DEBUG only), as on the iPhone, for Mac evidence (#165).
+      - Revive/Debug/DebugLog.swift
+      - Revive/Debug/TappedLink.swift
     dependencies:
       - package: ReviveKit
         product: ReviveKit
@@ -92,6 +95,8 @@ targets:
         NSHumanReadableCopyright: 闻笺由独立开发者开发，不是录音卡厂商的官方 App。
         # Asked only after the user turns on 本机转写 in 设置 (features.md X9).
         NSSpeechRecognitionUsageDescription: 在这台 Mac 上把录音转成文字，录音不会离开这台 Mac
+        # Asked only when the user connects a card (#165).
+        NSBluetoothAlwaysUsageDescription: 用蓝牙连接录音卡，把卡上的录音复制到这台 Mac
     settings:
       base:
         # No third-party brand names (CLAUDE.md rule 5).

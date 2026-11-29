@@ -1,8 +1,10 @@
 import AppModel
+import CardLink
 import Foundation
 import Library
 import Observation
 import Player
+import SyncEngine
 import Transcription
 
 /// Composition root of the Mac app: the library on this Mac and one player.
@@ -16,6 +18,13 @@ final class MacEnvironment {
     let libraryError: String?
     let player: RecordingPlayer?
     let browser: LibraryBrowserModel?
+    /// The card this Mac copies (#165); nil until the user connects one, so the Bluetooth
+    /// prompt only appears after 连接录音卡. Once a card is remembered it starts at launch.
+    private(set) var cards: CardCopyModel?
+    #if DEBUG
+    /// Frames to and from the card, redacted, in ~/Documents/card-debug.log (Mac evidence, #165).
+    let debugLog = DebugLog()
+    #endif
 
     init() {
         do {
@@ -36,6 +45,28 @@ final class MacEnvironment {
             player = nil
             browser = nil
         }
+    }
+
+    /// Starts Bluetooth and the card model; asks for Bluetooth the first time.
+    @discardableResult
+    func startCards() -> CardCopyModel? {
+        if let cards { return cards }
+        guard let library else { return nil }
+        #if DEBUG
+        let link: any CardLink = TappedLink(BluetoothCardLink(), log: debugLog)
+        #else
+        let link: any CardLink = BluetoothCardLink()
+        #endif
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String
+        cards = try? CardCopyModel(link: link, library: library, preferences: preferences,
+                                   syncOptions: SyncEngine.Options(appBuild: build))
+        return cards
+    }
+
+    /// At launch: a card connected before is waited for without asking again.
+    func startCardsIfRemembered() {
+        guard preferences.currentDeviceId != nil else { return }
+        startCards()
     }
 
     /// 本机转写 when it is on, else the user's service with a transcription model, else nil.

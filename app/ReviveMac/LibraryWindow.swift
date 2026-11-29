@@ -27,10 +27,11 @@ struct LibraryWindow: View {
                         ContentUnavailableView.search(text: model.query)
                     } else {
                         ContentUnavailableView("还没有录音", systemImage: "waveform",
-                                               description: Text("点工具栏的「导入」，或把音频、文字文件拖进窗口。"))
+                                               description: Text("连接录音卡把录音同步过来，或点工具栏的「导入」，也可以把音频、文字文件拖进窗口。"))
                     }
                 }
             }
+            .safeAreaInset(edge: .top, spacing: 0) { CardStatusBar(env: env) }
             .searchable(text: $model.query, placement: .sidebar, prompt: "搜索标题、文字稿、纪要")
             .navigationSplitViewColumnWidth(min: 240, ideal: 300)
             .toolbar {
@@ -45,7 +46,7 @@ struct LibraryWindow: View {
                 RecordingPane(recordingId: id, library: model.library, player: player, env: env).id(id)
             } else {
                 ContentUnavailableView("选一条录音", systemImage: "waveform",
-                                       description: Text("这里只有这台 Mac 上的录音：可以导入音频或文字文件。连接录音卡和同步还没有在 Mac 上验证，之后再加。"))
+                                       description: Text("这里是这台 Mac 上的录音：从录音卡复制过来的，和导入的音频、文字文件。"))
             }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: Self.importTypes,
@@ -72,7 +73,10 @@ struct LibraryWindow: View {
             }
         }
         .motion(Motion.overlay, value: model.toast?.id)
-        .onAppear { model.start() }
+        .onAppear {
+            model.start()
+            env.startCardsIfRemembered()
+        }
     }
 
     /// Audio, plain text and Markdown (features.md E2).

@@ -1,10 +1,15 @@
 #if DEBUG
 import Foundation
 import Observation
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 /// Timestamped log for real-card verification (#38), mirrored to Documents/card-debug.log
 /// so it can be exported into `evidence/`. Callers pass redacted text only (CLAUDE.md rule 4).
+/// Shared with the Mac app (#165), whose log is ~/Documents/card-debug.log in the same format.
 @MainActor
 @Observable
 final class DebugLog {
@@ -21,9 +26,13 @@ final class DebugLog {
     }()
 
     func add(_ message: String) {
+        #if canImport(UIKit)
         let app = UIApplication.shared
         // fg / bg / lock: background and lock-screen behaviour is what the real card run checks.
         let tag = !app.isProtectedDataAvailable ? "lock" : app.applicationState == .active ? "fg" : "bg"
+        #else
+        let tag = NSApplication.shared.isActive ? "fg" : "bg"
+        #endif
         let line = "\(formatter.string(from: Date())) [\(tag)] \(message)"
         lines.append(line)
         if lines.count > 500 { lines.removeFirst(lines.count - 500) }
