@@ -316,8 +316,8 @@ private struct MainContent: View {
         toastArrivals[source] = toastCount
     }
 
-    /// The newest toast this tab may show: the home model's anywhere, the others only on their
-    /// own tab. Two toasts with 撤销 never stand side by side.
+    /// The toast this tab shows: the home model's anywhere, the others only on their own tab;
+    /// one with 撤销 first, then the newest. Two toasts never stand side by side.
     private var shownToast: ToastSource? {
         var visible: [ToastSource] = [.home]
         switch tab {
@@ -326,8 +326,12 @@ private struct MainContent: View {
         case .card: visible.append(.card)
         case .recordings: break
         }
-        return visible.filter { toastBinding($0).wrappedValue != nil }
-            .max { toastArrivals[$0, default: 0] < toastArrivals[$1, default: 0] }
+        // A toast with 撤销 goes before a plain one, so a message never hides an undo still
+        // open; among the same kind, the newest shows.
+        func rank(_ source: ToastSource) -> (Int, Int) {
+            (toastBinding(source).wrappedValue?.action == nil ? 0 : 1, toastArrivals[source, default: 0])
+        }
+        return visible.filter { toastBinding($0).wrappedValue != nil }.max { rank($0) < rank($1) }
     }
 
     private func toastBinding(_ source: ToastSource) -> Binding<Toast?> {
