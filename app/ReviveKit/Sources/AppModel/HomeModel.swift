@@ -110,7 +110,10 @@ public final class HomeModel {
 
     public let session: CardSession
     /// Newest first.
-    public private(set) var recordings: [Recording] = []
+    public var recordings: [Recording] { list.recordings }
+    /// The library's list with mark counts and filter sets, kept current by `observeRecordingList`
+    /// so rows and filters never query the database while drawing (#157).
+    private var list = RecordingList.empty
     /// The library could not be read (product-spec.md §4.3 P05 error state).
     public private(set) var loadError: String?
     /// The recording command waiting for the card's reply; other controls are disabled meanwhile.
@@ -145,10 +148,10 @@ public final class HomeModel {
     /// Starts watching the library and asks for the current card to reconnect.
     public func start() {
         if observation == nil {
-            observation = session.library.observeRecordings(
+            observation = session.library.observeRecordingList(
                 onError: { [weak self] in self?.loadError = String(describing: $0) },
                 onChange: { [weak self] in
-                    self?.recordings = $0
+                    self?.list = $0
                     self?.loadError = nil
                 })
         }
@@ -530,6 +533,16 @@ public final class HomeModel {
     /// The source chip that is selected, if any (features.md D1c 按来源筛选); also on top of `filter`.
     public var sourceFilter: Recording.Source?
 
+    /// The chips that are on, in chip order, for the empty filtered list ("星标 · 手机录音 · 会议");
+    /// nil when none is (#157). The three groups narrow the list together.
+    public var activeFilterSummary: String? {
+        var parts: [String] = []
+        if filter != .all { parts.append(filter.title) }
+        if let sourceFilter { parts.append(RecordingText.sourceName(sourceFilter)) }
+        if let folderFilter, let folder = folders.first(where: { $0.id == folderFilter }) { parts.append(folder.name) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     /// Sources to offer as chips: only when the list holds more than one, card first.
     public var sources: [Recording.Source] {
         let present = Set(recordings.map(\.source))
@@ -574,14 +587,11 @@ public final class HomeModel {
         case .starred:
             return recordings.filter(\.isStarred)
         case .withTodos:
-            let ids = (try? session.library.recordingIdsWithOpenTodos()) ?? []
-            return recordings.filter { ids.contains($0.id) }
+            return recordings.filter { list.withOpenTodos.contains($0.id) }
         case .marked:
-            let ids = (try? session.library.recordingIdsWithMarks()) ?? []
-            return recordings.filter { ids.contains($0.id) }
+            return recordings.filter { list.markCounts[$0.id, default: 0] > 0 }
         case .untranscribed:
-            let ids = (try? session.library.recordingIdsWithTranscript()) ?? []
-            return recordings.filter { !ids.contains($0.id) }
+            return recordings.filter { !list.transcribed.contains($0.id) }
         }
     }
 
@@ -616,7 +626,7 @@ public final class HomeModel {
 
     /// Marks of a recording, for the count on its list row (design-spec.md §3 录音行).
     public func markCount(for recording: Recording) -> Int {
-        ((try? session.library.playbackMarks(for: recording)) ?? []).count
+        list.markCounts[recording.id, default: 0]
     }
 
     /// Card name for list rows; only shown when more than one card is paired.

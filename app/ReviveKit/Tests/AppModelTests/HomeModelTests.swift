@@ -528,7 +528,12 @@ struct HomeModelTests {
         try h.library.addMark(deviceId: try #require(marked.deviceId), cardFileName: "20261101090000.opus", offsetMs: 0)
         try h.library.saveTranscript(Transcript(recordingId: transcribed.id, engine: "t", language: "zh-CN",
                                                 segments: [TranscriptSegment(startMs: 0, text: "x")], createdAt: Date()))
-        #expect(model.filteredRecordings.count == 2)
+        // The list follows marks and transcripts through the library observation (#157).
+        await waitUntil("mark and transcript seen") {
+            model.markCount(for: marked) == 1 && model.filteredRecordings.count == 2
+        }
+        model.filter = .untranscribed
+        await waitUntil("transcribed seen") { model.filteredRecordings.map(\.id) == [marked.id] }
         model.filter = .marked
         #expect(model.filteredRecordings.map(\.id) == [marked.id])
         model.filter = .untranscribed
@@ -546,9 +551,9 @@ struct HomeModelTests {
                                           sections: [], todos: [SummaryTodo(text: "a")], tags: [], people: [],
                                           model: "m", createdAt: Date()))
         model.filter = .withTodos
-        #expect(model.filteredRecordings.map(\.id) == [marked.id])
+        await waitUntil("todo seen") { model.filteredRecordings.map(\.id) == [marked.id] }
         try h.library.setTodoDone(recordingId: marked.id, index: 0, text: "a", done: true)
-        #expect(model.filteredRecordings.isEmpty)
+        await waitUntil("todo ticked") { model.filteredRecordings.isEmpty }
         model.filter = .all
         #expect(model.days.map { $0.recordings.count }.reduce(0, +) == 2)
     }
@@ -571,6 +576,7 @@ struct HomeModelTests {
         #expect(model.filteredRecordings.map(\.id) == [phone.id])
         model.filter = .starred
         #expect(model.filteredRecordings.isEmpty)
+        #expect(model.activeFilterSummary == "星标 · 手机录音")  // the empty list says why (#157)
         model.filter = .all
         model.sourceFilter = .card
         #expect(model.filteredRecordings.allSatisfy { $0.source == .card } && model.filteredRecordings.count == 1)
@@ -595,6 +601,7 @@ struct HomeModelTests {
         #expect(model.filteredRecordings.map(\.id) == [inside.id])
         model.filter = .starred
         #expect(model.filteredRecordings.isEmpty)
+        #expect(model.activeFilterSummary == "星标 · 客户")
         model.toggleStar(inside.id)
         await waitUntil("starred in folder") { model.filteredRecordings.map(\.id) == [inside.id] }
 
@@ -602,6 +609,7 @@ struct HomeModelTests {
         model.deleteFolder(folder)
         #expect(model.toast?.text == "已删除文件夹，里面的录音还在")
         #expect(model.folderFilter == nil && model.folders.isEmpty)
+        #expect(model.activeFilterSummary == nil)
         await waitUntil("both listed") { model.filteredRecordings.count == 2 }
     }
 
