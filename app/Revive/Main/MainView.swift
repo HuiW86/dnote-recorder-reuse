@@ -77,8 +77,10 @@ private struct MainContent: View {
     @State private var phoneConsent = false
     /// Toasts of the 录音卡 tab's page, shown in the top stack.
     @State private var cardToast: Toast?
-    /// Which toast arrived last, so the top stack shows that one.
-    @State private var newestToast: ToastSource?
+    /// When each source's current toast arrived (a running count), so the top stack shows the
+    /// newest one the tab may show, even when a hidden tab's toast came after it.
+    @State private var toastArrivals: [ToastSource: Int] = [:]
+    @State private var toastCount = 0
     /// The record key was tapped while the card cannot record.
     @State private var offersPhone = false
     /// A phone recording is starting (microphone permission, storage check): a second tap waits.
@@ -138,10 +140,10 @@ private struct MainContent: View {
         .task(id: overview.toast?.id) { await expireToast($overview.toast) }
         .task(id: questions.toast?.id) { await expireToast($questions.toast) }
         .task(id: cardToast?.id) { await expireToast($cardToast) }
-        .onChange(of: model.toast?.id) { _, id in if id != nil { newestToast = .home } }
-        .onChange(of: overview.toast?.id) { _, id in if id != nil { newestToast = .overview } }
-        .onChange(of: questions.toast?.id) { _, id in if id != nil { newestToast = .knowledge } }
-        .onChange(of: cardToast?.id) { _, id in if id != nil { newestToast = .card } }
+        .onChange(of: model.toast?.id) { _, id in toastArrived(.home, id) }
+        .onChange(of: overview.toast?.id) { _, id in toastArrived(.overview, id) }
+        .onChange(of: questions.toast?.id) { _, id in toastArrived(.knowledge, id) }
+        .onChange(of: cardToast?.id) { _, id in toastArrived(.card, id) }
         // The 录音卡 tab's own page hands its toasts up here (DeviceView, isTab).
         .environment(\.tabToast, $cardToast)
         .fullScreenCover(isPresented: $showsStage) {
@@ -308,6 +310,12 @@ private struct MainContent: View {
     /// Where a toast in the top stack comes from.
     private enum ToastSource { case home, overview, knowledge, card }
 
+    private func toastArrived(_ source: ToastSource, _ id: UUID?) {
+        guard id != nil else { return }
+        toastCount += 1
+        toastArrivals[source] = toastCount
+    }
+
     /// The newest toast this tab may show: the home model's anywhere, the others only on their
     /// own tab. Two toasts with 撤销 never stand side by side.
     private var shownToast: ToastSource? {
@@ -318,9 +326,8 @@ private struct MainContent: View {
         case .card: visible.append(.card)
         case .recordings: break
         }
-        let live = visible.filter { toastBinding($0).wrappedValue != nil }
-        if let newestToast, live.contains(newestToast) { return newestToast }
-        return live.last
+        return visible.filter { toastBinding($0).wrappedValue != nil }
+            .max { toastArrivals[$0, default: 0] < toastArrivals[$1, default: 0] }
     }
 
     private func toastBinding(_ source: ToastSource) -> Binding<Toast?> {
