@@ -77,6 +77,8 @@ private struct MainContent: View {
     @State private var phoneConsent = false
     /// Toasts of the 录音卡 tab's page, shown in the top stack.
     @State private var cardToast: Toast?
+    /// The card `cardToast` is about; it shows only while that card is the current one.
+    @State private var cardToastDevice: UUID?
     /// When each source's current toast arrived (a running count), so the top stack shows the
     /// newest one the tab may show, even when a hidden tab's toast came after it.
     @State private var toastArrivals: [ToastSource: Int] = [:]
@@ -145,7 +147,10 @@ private struct MainContent: View {
         .onChange(of: questions.toast?.id) { _, id in toastArrived(.knowledge, id) }
         .onChange(of: cardToast?.id) { _, id in toastArrived(.card, id) }
         // The 录音卡 tab's own page hands its toasts up here (DeviceView, isTab).
-        .environment(\.tabToast, $cardToast)
+        .environment(\.tabToast, { toast, deviceId in
+            cardToastDevice = deviceId
+            cardToast = toast
+        })
         .fullScreenCover(isPresented: $showsStage) {
             RecordingStage(model: model) { showsStage = false }
         }
@@ -331,7 +336,14 @@ private struct MainContent: View {
         func rank(_ source: ToastSource) -> (Int, Int) {
             (toastBinding(source).wrappedValue?.action == nil ? 0 : 1, toastArrivals[source, default: 0])
         }
-        return visible.filter { toastBinding($0).wrappedValue != nil }.max { rank($0) < rank($1) }
+        return visible.filter(isShowable).max { rank($0) < rank($1) }
+    }
+
+    /// Has a toast that may show: a 录音卡 toast only while its card is still the current one
+    /// (switching cards replaces the page; an error about the last card must not appear on it).
+    private func isShowable(_ source: ToastSource) -> Bool {
+        guard toastBinding(source).wrappedValue != nil else { return false }
+        return source != .card || cardToastDevice == model.currentDevice?.id
     }
 
     private func toastBinding(_ source: ToastSource) -> Binding<Toast?> {

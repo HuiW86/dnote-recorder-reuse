@@ -62,9 +62,9 @@ struct ToastBanner: View {
 }
 
 extension EnvironmentValues {
-    /// Set on the tabs: a page that is a tab's root hands its toasts to MainContent's top stack
-    /// instead of drawing them where 留着 / 不要 floats.
-    @Entry var tabToast: Binding<Toast?>?
+    /// Set on the tabs: the 录音卡 tab's page hands its toasts, with the card they are about, to
+    /// MainContent's top stack instead of drawing them where 留着 / 不要 floats.
+    @Entry var tabToast: (@MainActor (Toast, UUID) -> Void)?
 }
 
 /// System share sheet for a file (product-spec.md P06 export).
