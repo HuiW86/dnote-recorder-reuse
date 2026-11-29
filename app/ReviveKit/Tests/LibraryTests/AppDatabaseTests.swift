@@ -253,6 +253,51 @@ struct RecordingLibraryTests {
         #expect(try lib.marks(for: imported).isEmpty)
     }
 
+    /// #157: the home list snapshot counts marks as playbackMarks(for:) does and carries the
+    /// filter sets, for recordings not in 最近删除 only.
+    @Test func recordingListCarriesCountsAndFilterSets() throws {
+        let (lib, root) = try makeLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let device = try lib.upsertDevice(sn: "S") { $0.name = "card"; $0.firmware = "1.50" }
+        #expect(try lib.addMark(deviceId: device.id, cardFileName: "a.opus", offsetMs: 3_000))
+        #expect(try lib.addMark(deviceId: device.id, cardFileName: "a.opus", offsetMs: 9_000))
+        #expect(try lib.addMark(deviceId: device.id, cardFileName: "a.opus", offsetMs: 60_000))  // past the end
+        let item = try lib.syncItem(deviceId: device.id, name: "a.opus", size: 10)
+        let cardId = UUID()
+        var card = recording(cardId, device: device.id, path: try lib.store.storeAudio(Data("OggS".utf8), id: cardId))
+        card.durationMs = 10_000
+        _ = try lib.commitStored(card, item: item, deleteAfterSync: false)
+
+        func phone(marks: [Int]) throws -> Recording {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("phone-\(UUID().uuidString).m4a")
+            try Data("m4a".utf8).write(to: file)
+            return try lib.addPhoneRecording(file: file, startedAt: Date(), durationMs: 10_000, marksMs: marks)
+        }
+        let marked = try phone(marks: [1_000, 99_000])
+        let plain = try phone(marks: [])
+        let gone = try phone(marks: [2_000])
+        try lib.saveTranscript(Transcript(recordingId: plain.id, engine: "t", language: "zh-CN", segments: [],
+                                          createdAt: Date()))
+        func summarize(_ id: UUID, _ todos: [SummaryTodo]) throws {
+            try lib.saveSummary(Summary(recordingId: id, scene: "meeting", title: "T", summary: "S", sections: [],
+                                        todos: todos, tags: [], people: [], model: "m", createdAt: Date()))
+        }
+        try summarize(marked.id, [SummaryTodo(text: "a", done: true), SummaryTodo(text: "b")])
+        try summarize(plain.id, [SummaryTodo(text: "c", done: true)])
+        try summarize(gone.id, [SummaryTodo(text: "d")])
+        try lib.trashRecording(id: gone.id)
+
+        let list = try lib.recordingList()
+        #expect(Set(list.recordings.map(\.id)) == [cardId, marked.id, plain.id])
+        #expect(list.markCounts == [cardId: 2, marked.id: 1])
+        for recording in list.recordings {
+            #expect(list.markCounts[recording.id, default: 0] == (try lib.playbackMarks(for: recording)).count)
+        }
+        #expect(list.transcribed == [plain.id])
+        #expect(list.withOpenTodos == [marked.id])
+        #expect(list.withOpenTodos == (try lib.recordingIdsWithOpenTodos()))
+    }
+
     /// X10 and D1b: restoring a discarded recording calls the discard off, and the library
     /// knows when the card copy is gone (最近删除 then warns it is the last copy).
     @Test func restoreCancelsDiscardAndCardCopyIsTracked() throws {

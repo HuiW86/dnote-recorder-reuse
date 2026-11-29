@@ -498,6 +498,28 @@ public struct OpenTodo: Equatable, Sendable, Identifiable {
     }
 }
 
+/// The home list (product-spec.md P05) with what its rows and filter chips read, in one
+/// transaction: views filter and count in memory instead of querying per row (#157).
+public struct RecordingList: Equatable, Sendable {
+    /// Not in 最近删除, newest first.
+    public var recordings: [Recording]
+    /// Marks within each recording's length, by the same rules as `playbackMarks(for:)`; a
+    /// recording without marks is absent.
+    public var markCounts: [UUID: Int]
+    public var transcribed: Set<UUID>
+    /// Recordings whose summary has a todo not yet ticked (the 有待办 filter).
+    public var withOpenTodos: Set<UUID>
+
+    public static let empty = RecordingList(recordings: [], markCounts: [:], transcribed: [], withOpenTodos: [])
+
+    public init(recordings: [Recording], markCounts: [UUID: Int], transcribed: Set<UUID>, withOpenTodos: Set<UUID>) {
+        self.recordings = recordings
+        self.markCounts = markCounts
+        self.transcribed = transcribed
+        self.withOpenTodos = withOpenTodos
+    }
+}
+
 /// What 总览 and 知识库 show (#89), read in one transaction.
 public struct LibraryDigest: Equatable, Sendable {
     public var openTodos: [OpenTodo]

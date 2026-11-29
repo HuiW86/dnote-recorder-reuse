@@ -151,6 +151,55 @@ public final class RecordingLibrary: Sendable {
                                                     onError: onError, onChange: onChange))
     }
 
+    /// The home list and what its rows and filters need, now and after every change to
+    /// recordings, marks, transcripts or summaries (#157). Keep the returned observation to keep
+    /// observing.
+    @MainActor
+    public func observeRecordingList(onError: @escaping @MainActor (Error) -> Void,
+                                     onChange: @escaping @MainActor (RecordingList) -> Void) -> LibraryObservation {
+        let observation = ValueObservation.tracking { db in try Self.recordingList(db) }
+        return LibraryObservation(observation.start(in: database.writer, scheduling: .immediate,
+                                                    onError: onError, onChange: onChange))
+    }
+
+    public func recordingList() throws -> RecordingList {
+        try database.writer.read { try Self.recordingList($0) }
+    }
+
+    private static func recordingList(_ db: Database) throws -> RecordingList {
+        let recordings = try Recording.filter(Column("trashed_at") == nil).order(Column("started_at").desc).fetchAll(db)
+        // A card recording counts its card file's marks, any other its phone marks, as
+        // playbackMarks(for:) does.
+        let rows = try Row.fetchAll(db, sql: """
+            SELECT recording.id AS id, COUNT(*) AS n FROM recording
+            JOIN recording_mark ON recording_mark.device_id = recording.device_id
+             AND recording_mark.card_file_name = recording.card_file_name
+             AND recording_mark.offset_ms <= recording.duration_ms
+            WHERE recording.trashed_at IS NULL
+            GROUP BY recording.id
+            UNION ALL
+            SELECT recording.id AS id, COUNT(*) AS n FROM recording
+            JOIN phone_mark ON phone_mark.recording_id = recording.id
+             AND phone_mark.offset_ms <= recording.duration_ms
+            WHERE recording.trashed_at IS NULL
+             AND (recording.device_id IS NULL OR recording.card_file_name IS NULL)
+            GROUP BY recording.id
+            """)
+        var markCounts: [UUID: Int] = [:]
+        for row in rows {
+            let id: UUID = row["id"]
+            markCounts[id, default: 0] += row["n"] as Int
+        }
+        let transcribed = Set(try UUID.fetchAll(db, sql: "SELECT recording_id FROM transcript"))
+        let summaries = try Summary.fetchAll(db, sql: """
+            SELECT summary.* FROM summary JOIN recording ON recording.id = summary.recording_id
+            WHERE recording.trashed_at IS NULL
+            """)
+        let withOpenTodos = Set(summaries.filter { $0.todos.contains { !$0.done } }.map(\.recordingId))
+        return RecordingList(recordings: recordings, markCounts: markCounts, transcribed: transcribed,
+                             withOpenTodos: withOpenTodos)
+    }
+
     // MARK: Rename and trash (features.md X6, D1b)
 
     /// Sets the title; an empty one puts the default back. Returns the stored recording, nil when
