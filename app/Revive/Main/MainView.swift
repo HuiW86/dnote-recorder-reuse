@@ -75,6 +75,12 @@ private struct MainContent: View {
     /// Recording with the phone's microphone (features.md X18).
     @State private var showsPhoneStage = false
     @State private var phoneConsent = false
+    /// Toasts of the 录音卡 tab's page, shown in the top stack.
+    @State private var cardToast: Toast?
+    /// When each source's current toast arrived (a running count), so the top stack shows the
+    /// newest one the tab may show, even when a hidden tab's toast came after it.
+    @State private var toastArrivals: [ToastSource: Int] = [:]
+    @State private var toastCount = 0
     /// The record key was tapped while the card cannot record.
     @State private var offersPhone = false
     /// A phone recording is starting (microphone permission, storage check): a second tap waits.
@@ -116,16 +122,30 @@ private struct MainContent: View {
                         .padding(.horizontal, 16)
                         .motionTransition(.top)
                 }
-                ToastBanner(toast: $model.toast) { model.undoDelete() }
-                // 总览 and 知识库 toasts show only on their own tab.
-                if tab == .overview { ToastBanner(toast: $overview.toast) { overview.undoComplete() } }
-                if tab == .knowledge { ToastBanner(toast: $questions.toast) }
+                // One toast at a time, the newest of those this tab may show, with its own 撤销.
+                let shown = shownToast
+                ToastBanner(toast: shown.map(toastBinding) ?? .constant(nil), timesOut: false,
+                            onAction: shown.flatMap(toastUndo))
             }
             .padding(.top, 4)
-            .motion(Motion.overlay, value: model.justRecorded)
+            // With Reduce Motion on, 留着 / 不要 leaving must not slide the toast under it up:
+            // then the stack lands at once; with no toast below, the card still fades.
+            .motion(Motion.overlay, reduced: shownToast == nil ? .fade : .instant, value: model.justRecorded)
             // Closing the recording page brings 留着 / 不要 in too, not only a new recording.
-            .motion(Motion.overlay, value: showsStage)
+            .motion(Motion.overlay, reduced: shownToast == nil ? .fade : .instant, value: showsStage)
         }
+        // The toasts keep their time here, where switching tabs does not cancel it: an undo
+        // hidden by another tab still ends when it would have.
+        .task(id: model.toast?.id) { await expireToast($model.toast) }
+        .task(id: overview.toast?.id) { await expireToast($overview.toast) }
+        .task(id: questions.toast?.id) { await expireToast($questions.toast) }
+        .task(id: cardToast?.id) { await expireToast($cardToast) }
+        .onChange(of: model.toast?.id) { _, id in toastArrived(.home, id) }
+        .onChange(of: overview.toast?.id) { _, id in toastArrived(.overview, id) }
+        .onChange(of: questions.toast?.id) { _, id in toastArrived(.knowledge, id) }
+        .onChange(of: cardToast?.id) { _, id in toastArrived(.card, id) }
+        // The 录音卡 tab's own page hands its toasts up here (DeviceView, isTab).
+        .environment(\.tabToast, $cardToast)
         .fullScreenCover(isPresented: $showsStage) {
             RecordingStage(model: model) { showsStage = false }
         }
@@ -287,6 +307,50 @@ private struct MainContent: View {
 
     /// "添加录音卡" with no card: through P01 for 先不连卡 (no Bluetooth stack yet), otherwise
     /// P02 → P03 in the 录音卡 tab.
+    /// Where a toast in the top stack comes from.
+    private enum ToastSource { case home, overview, knowledge, card }
+
+    private func toastArrived(_ source: ToastSource, _ id: UUID?) {
+        guard id != nil else { return }
+        toastCount += 1
+        toastArrivals[source] = toastCount
+    }
+
+    /// The toast this tab shows: the home model's anywhere, the others only on their own tab;
+    /// one with 撤销 first, then the newest. Two toasts never stand side by side.
+    private var shownToast: ToastSource? {
+        var visible: [ToastSource] = [.home]
+        switch tab {
+        case .overview: visible.append(.overview)
+        case .knowledge: visible.append(.knowledge)
+        case .card: visible.append(.card)
+        case .recordings: break
+        }
+        // A toast with 撤销 goes before a plain one, so a message never hides an undo still
+        // open; among the same kind, the newest shows.
+        func rank(_ source: ToastSource) -> (Int, Int) {
+            (toastBinding(source).wrappedValue?.action == nil ? 0 : 1, toastArrivals[source, default: 0])
+        }
+        return visible.filter { toastBinding($0).wrappedValue != nil }.max { rank($0) < rank($1) }
+    }
+
+    private func toastBinding(_ source: ToastSource) -> Binding<Toast?> {
+        switch source {
+        case .home: $model.toast
+        case .overview: $overview.toast
+        case .knowledge: $questions.toast
+        case .card: $cardToast
+        }
+    }
+
+    private func toastUndo(_ source: ToastSource) -> (() -> Void)? {
+        switch source {
+        case .home: return { model.undoDelete() }
+        case .overview: return { overview.undoComplete() }
+        case .knowledge, .card: return nil
+        }
+    }
+
     /// Every "添加录音卡" on the tabs comes here, so none of them can leave a phone recording
     /// behind: adding the first card leaves the tabs for pairing, and with them the way back to a
     /// collapsed phone recording and its 停止.

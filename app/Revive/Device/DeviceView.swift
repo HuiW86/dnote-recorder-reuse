@@ -78,7 +78,7 @@ private struct DeviceContent: View {
         .motion(Motion.standard, reduced: .instant, value: model.switchesFailed)
         .motion(Motion.tap, value: model.pending)
         .task(id: model.isConnected) { await model.load() }
-        .toast($model.toast)
+        .modifier(DeviceToast(toast: $model.toast, forwardsToTabs: isTab))
         .alert("名称", isPresented: $renaming) {
             TextField("录音卡名称", text: $newName)
             Button("取消", role: .cancel) {}
@@ -313,5 +313,25 @@ private struct LevelPicker: View {
         .paperBackground()
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// The 录音卡 tab's page hands its toasts to the tabs' top stack, under 留着 / 不要; a device page
+/// pushed onto a stack shows them itself.
+private struct DeviceToast: ViewModifier {
+    @Binding var toast: Toast?
+    let forwardsToTabs: Bool
+    @Environment(\.tabToast) private var tabToast
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if forwardsToTabs, let tabToast {
+            content.onChange(of: toast?.id) { _, _ in
+                guard let current = toast else { return }
+                tabToast.wrappedValue = current
+                toast = nil
+            }
+        } else {
+            content.toast($toast)
+        }
     }
 }
