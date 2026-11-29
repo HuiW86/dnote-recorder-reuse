@@ -53,7 +53,9 @@ final class RetryGate {
         while round == mine { try await Task.sleep(for: .milliseconds(2)) }
     }
 
-    /// Lets every retry waiting now fire.
+    /// Lets every retry waiting now fire. The timer's task starts on its own, after the pass
+    /// that schedules it: wait for `waiting` first, or the release comes before the wait and
+    /// is lost.
     func release() { round += 1 }
 
     var hooks: SyncEngine.Hooks {
@@ -240,7 +242,7 @@ struct SyncEngineTests {
         let h = try await Harness(files: [.init(name: "a.opus", content: encrypted)], hooks: gate.hooks,
                                   faults: [.chunkStatus(index: 1, status: 0x40)])
         #expect(try h.items.first?.state == .failed)
-        #expect(gate.waiting == 1)
+        await waitUntil("retry scheduled") { gate.waiting == 1 }
         h.card.files.removeAll()
         // Let the already scheduled retry discover the missing file.
         gate.release()
@@ -272,7 +274,7 @@ struct SyncEngineTests {
         let gate = RetryGate()
         let h = try await Harness(files: [.init(name: "a.opus", content: encrypted)], hooks: gate.hooks,
                                   faults: [.chunkStatus(index: 1, status: 0x40)])
-        #expect(gate.waiting == 1)
+        await waitUntil("retry scheduled") { gate.waiting == 1 }
         h.card.faults = []
         h.card.files = [.init(name: "a.opus", content: plainOpus(frames: 10, seed: 0))]
         await h.engine.syncNow()
@@ -288,7 +290,7 @@ struct SyncEngineTests {
         let gate = RetryGate()
         let h = try await Harness(files: [.init(name: "a.opus", content: encrypted)], hooks: gate.hooks,
                                   faults: [.chunkStatus(index: 1, status: 0x40)])
-        #expect(gate.waiting == 1)
+        await waitUntil("retry scheduled") { gate.waiting == 1 }
         h.card.faults = []
         await h.engine.syncNow()
         await waitUntil("obsolete retry cancelled") { gate.waiting == 0 }
@@ -306,7 +308,7 @@ struct SyncEngineTests {
         let h = try await Harness(files: [.init(name: "a.opus", content: encrypted)], hooks: gate.hooks,
                                   faults: [.chunkStatus(index: 1, status: 0x40)])
         #expect(try h.items.first?.state == .failed)
-        #expect(gate.waiting == 1)
+        await waitUntil("retry scheduled") { gate.waiting == 1 }
         let before = h.card.sentRequests.filter { $0.command == .listFiles }.count
         h.service.timing.listFiles = .milliseconds(300)
         h.card.faults = [.noResponse(.listFiles)]
@@ -858,6 +860,7 @@ struct SyncEngineTests {
         let h = try await Harness(files: [.init(name: "a.opus", content: encrypted)], hooks: gate.hooks,
                                   faults: [.chunkStatus(index: 2, status: 0x40)])
         #expect(try h.items.first?.attempts == 1)
+        await waitUntil("retry scheduled") { gate.waiting == 1 }
         #expect(gate.delays == [testOptions.retryDelays[0]])  // the first retry's delay
         gate.release()
         try await waitUntil("stored after retry") { try h.items.first?.state == .stored }
