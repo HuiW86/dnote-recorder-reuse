@@ -41,7 +41,7 @@ final class MacEnvironment {
             // Here, at launch: not when 连接录音卡 starts the card later (#166). The revive command
             // may hold the database for a moment, so a failure leaves the library open and is
             // retried before the card syncs (`startCards`).
-            libraryRecovered = (try? opened.recoverAfterLaunch()) != nil
+            libraryRecovered = (try? opened.recoverAfterLaunch(removesOrphans: false)) != nil
             library = opened
             libraryError = nil
             player = RecordingPlayer(library: opened)
@@ -59,7 +59,7 @@ final class MacEnvironment {
     func startCards() -> CardCopyModel? {
         if let cards { return cards }
         guard let library else { return nil }
-        if !libraryRecovered { libraryRecovered = (try? library.recoverAfterLaunch()) != nil }
+        if !libraryRecovered { libraryRecovered = (try? library.recoverAfterLaunch(removesOrphans: false)) != nil }
         guard libraryRecovered else { return nil }
         #if DEBUG
         let link: any CardLink = TappedLink(BluetoothCardLink(), log: debugLog)

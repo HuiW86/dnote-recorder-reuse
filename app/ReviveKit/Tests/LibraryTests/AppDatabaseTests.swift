@@ -1002,6 +1002,16 @@ struct RecordingLibraryTests {
         #expect(FileManager.default.fileExists(atPath: lib.store.url(forAudioPath: path).path))
     }
 
+    /// #166: the Mac never removes audio without a row at launch, however old it is.
+    @Test func macRecoveryKeepsOrphans() throws {
+        let (lib, root) = try makeLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let orphan = try lib.store.storeAudio(Data("OggS".utf8), id: UUID())
+        try lib.recoverAfterLaunch(now: Date().addingTimeInterval(RecordingLibrary.orphanGrace + 60),
+                                   removesOrphans: false)
+        #expect(FileManager.default.fileExists(atPath: lib.store.url(forAudioPath: orphan).path))
+    }
+
     @Test func recoveryResetsDownloadsAndRemovesOrphans() throws {
         let (lib, root) = try makeLibrary()
         defer { try? FileManager.default.removeItem(at: root) }

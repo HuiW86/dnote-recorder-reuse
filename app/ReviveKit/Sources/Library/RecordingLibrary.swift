@@ -20,7 +20,10 @@ public final class RecordingLibrary: Sendable {
     /// After a launch, possibly following a crash: `downloading` goes back to `discovered`,
     /// temporary files are dropped, and audio files with no Recording row older than
     /// `orphanGrace` are removed.
-    public func recoverAfterLaunch(now: Date = Date()) throws {
+    /// `removesOrphans` false (the Mac): leave audio without a row alone. Another process (`revive`,
+    /// including versions that do not mark imports as new) may be storing one, and there is no
+    /// lock shared with it yet (#167); an orphan only costs disk space.
+    public func recoverAfterLaunch(now: Date = Date(), removesOrphans: Bool = true) throws {
         try database.writer.write { db in
             try db.execute(sql: "UPDATE sync_item SET state = ? WHERE state = ?",
                            arguments: [SyncState.discovered.rawValue, SyncState.downloading.rawValue])
@@ -31,7 +34,8 @@ public final class RecordingLibrary: Sendable {
         let cutoff = now.addingTimeInterval(-Self.orphanGrace)
         store.clearTemporary(stagedBefore: cutoff)
         let known = Set(try database.writer.read { try Recording.fetchAll($0) }.map(\.id))
-        for file in store.storedAudioFiles() where !known.contains(file.id) && store.modified(audioPath: file.path) < cutoff {
+        for file in store.storedAudioFiles() where removesOrphans && !known.contains(file.id)
+            && store.modified(audioPath: file.path) < cutoff {
             store.removeAudio(file.path)
         }
         store.removeDecoded(except: known)
