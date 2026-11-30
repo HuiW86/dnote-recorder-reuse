@@ -86,7 +86,7 @@ struct AccountModelTests {
         #expect(stub.body(0) == ["email": "a@example.com", "password": "correct horse"])
         model.code = "654321"
         await model.submitEmail()
-        #expect(stub.body(1) == ["email": "a@example.com", "code": "654321"])
+        #expect(stub.body(1) == ["email": "a@example.com", "code": "654321", "password": "correct horse"])
         #expect(model.user != nil && model.emailStep == .signIn && model.password.isEmpty)
     }
 

@@ -49,6 +49,9 @@ class RegisterIn(EmailIn):
 
 class VerifyIn(EmailIn):
     code: str = Code
+    # The password this phone registered with: whoever knows the address can register it again
+    # before it is verified, so the code alone must not switch on a password set by someone else.
+    password: str = Field(min_length=1, max_length=128)
 
 
 class LoginIn(EmailIn):
@@ -115,6 +118,11 @@ async def email_verify(body: VerifyIn, db: DB, run: Run) -> TokenOut:
     user = await db.scalar(select(User).where(User.email == email))
     if user is None:
         raise AppError(400, "code_invalid", "验证码不对或已失效，请重新获取")
+    if not verify_password(user.password_hash, body.password):
+        # Rolled back, so the code stays unused; registering again sets this phone's password.
+        raise AppError(
+            409, "password_changed", "这个邮箱在别处重新注册过，密码已经变了。请返回，用你的密码重新注册一次"
+        )
     user.email_verified_at = user.email_verified_at or run.clock.now()
     return (await sign_in(db, run, user))[0]
 

@@ -159,8 +159,10 @@ public struct AccountClient: Sendable {
         try await post("/v1/auth/email/resend", ["email": email])
     }
 
-    public func verify(email: String, code: String) async throws -> AccountTokens {
-        try await post("/v1/auth/email/verify", ["email": email, "code": code])
+    /// `password` is the one this phone registered with: the server refuses the code if the
+    /// address was registered again since with another password (`password_changed`, #175).
+    public func verify(email: String, code: String, password: String) async throws -> AccountTokens {
+        try await post("/v1/auth/email/verify", ["email": email, "code": code, "password": password])
     }
 
     public func signIn(email: String, password: String) async throws -> AccountTokens {

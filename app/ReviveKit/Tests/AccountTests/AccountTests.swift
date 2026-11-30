@@ -102,7 +102,7 @@ struct AccountClientTests {
         ])
         let client = AccountClient(baseURL: base, transport: stub)
         _ = try await client.register(email: "a@example.com", password: "correct horse")
-        _ = try await client.verify(email: "a@example.com", code: "654321")
+        _ = try await client.verify(email: "a@example.com", code: "654321", password: "correct horse")
         _ = try await client.resendVerification(email: "a@example.com")
         _ = try await client.signIn(email: "a@example.com", password: "correct horse")
         _ = try await client.sendPasswordReset(email: "a@example.com")

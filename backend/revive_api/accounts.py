@@ -76,6 +76,9 @@ async def issue_code(db: AsyncSession, run: Runtime, target: str, purpose: str, 
     the throttle look the same whether or not the account exists."""
     s = run.settings
     now = run.clock.now()
+    # One code request per target at a time, held to the end of the transaction: two at once
+    # would both read the same last code, pass the throttle and both send.
+    await db.execute(select(func.pg_advisory_xact_lock(func.hashtext(target))))
     last = await db.scalar(
         select(VerificationCode.created_at)
         .where(VerificationCode.target == target, VerificationCode.purpose == purpose)

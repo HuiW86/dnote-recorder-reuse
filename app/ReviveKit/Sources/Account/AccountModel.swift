@@ -224,7 +224,8 @@ public final class AccountModel {
     private func verify() async {
         let address = trimmedEmail
         await run {
-            try await self.adopt(try await self.session.client.verify(email: address, code: self.trimmedCode))
+            try await self.adopt(try await self.session.client.verify(email: address, code: self.trimmedCode,
+                                                                          password: self.password))
         }
     }
 
