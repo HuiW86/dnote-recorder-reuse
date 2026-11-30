@@ -124,6 +124,8 @@ extension KnowledgeView {
     /// Asks, and empties the field once the question is on its way (#153): the answer shows the
     /// question, and the next one starts from an empty field.
     fileprivate func send() {
+        // Another question is still being answered: this one is not sent, so its draft stays.
+        guard !questions.isAsking else { return }
         let asked = question
         questions.ask(asked)
         if questions.isAsking {

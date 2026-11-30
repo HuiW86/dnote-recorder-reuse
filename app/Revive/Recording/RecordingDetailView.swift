@@ -312,6 +312,8 @@ private struct RecordingDetailContent: View {
 
     /// Asks, and empties the field once the question is on its way (#153).
     private func sendQuestion() {
+        // Another question is still being answered: this one is not sent, so its draft stays.
+        guard !model.isAsking else { return }
         let asked = question
         model.ask(asked)
         if model.isAsking {
