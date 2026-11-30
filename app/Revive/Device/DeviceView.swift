@@ -49,13 +49,17 @@ private struct DeviceContent: View {
                     .foregroundStyle(.orange)
                     .surfaceRows()
             }
-            if isTab, !model.isConnected, env.phoneRecorder != nil {
-                Label("录音卡不在身边也能录：点下方红色按钮，选「用这部手机录」。", systemImage: "mic")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.ink)
-                    .surfaceRows()
-            }
+            // What the card is and whether it is here comes first; the phone fallback after it.
             statusCard
+            if isTab, !model.isConnected, env.phoneRecorder != nil {
+                HStack(spacing: 12) {
+                    IconTile(symbol: "mic", tint: .accent)
+                    Text("录音卡不在身边也能录：点下方红色按钮，选「用这部手机录」。")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.ink)
+                }
+                .surfaceRows()
+            }
             general
             if model.isConnected {
                 settings

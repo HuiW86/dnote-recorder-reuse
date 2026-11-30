@@ -898,92 +898,27 @@ private struct PlayerCard: View {
     @State private var backSkips = 0
     @State private var forwardSkips = 0
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         // One compact row (beanpod's player): it floats over the page, so it must not hide a
-        // quarter of it. −15 s, play, +15 s, the scrubber with its times, then the speed.
+        // quarter of it. −15 s, play, +15 s, the scrubber with its times, then the speed. At
+        // accessibility text sizes the scrubber gets a line of its own.
+        let big = typeSize.isAccessibilitySize
+        let layout = big ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 6))
         VStack(spacing: 2) {
-            HStack(spacing: 6) {
-                Button {
-                    backSkips += 1
-                    model.skip(by: -15)
-                } label: {
-                    // The arrow turns the way the time jumps.
-                    Image(systemName: "gobackward.15").font(.body.weight(.medium))
-                        .motionNod(value: backSkips, down: true)
-                        .foregroundStyle(Theme.ink)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("后退 15 秒")
-                Button { model.togglePlay() } label: {
-                    ZStack {
-                        Circle().fill(Theme.accent)
-                        if model.isPreparing {
-                            ProgressView().tint(Theme.onAccent).motionTransition(.fade)
-                        } else {
-                            // Play and pause are one key: the glyph morphs, the key stays put.
-                            Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                                .font(.title3.weight(.semibold))
-                                .foregroundStyle(Theme.onAccent)
-                                .offset(x: model.isPlaying ? 0 : 2)
-                                .motionSymbolReplace()
-                                .motionTransition(.fade)
-                        }
-                    }
-                    .frame(width: 46, height: 46)
-                }
-                .accessibilityLabel(model.isPreparing ? "正在准备播放" : model.isPlaying ? "暂停" : "播放")
-                Button {
-                    forwardSkips += 1
-                    model.skip(by: 15)
-                } label: {
-                    Image(systemName: "goforward.15").font(.body.weight(.medium))
-                        .motionNod(value: forwardSkips, down: true)
-                        .foregroundStyle(Theme.ink)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("前进 15 秒")
-                TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-                    let duration = max(model.duration, 0.01)
-                    let position = scrubbing ?? min(model.currentTime, duration)
-                    VStack(spacing: 0) {
-                        Slider(value: Binding(get: { position }, set: { scrubbing = $0 }), in: 0...duration) { editing in
-                            if !editing, let target = scrubbing {
-                                model.seek(to: target)
-                                scrubbing = nil
-                            }
-                        }
-                        .controlSize(.mini)
-                        .accessibilityLabel("播放进度")
-                        .overlay(alignment: .leading) { markTicks }
-                        HStack {
-                            // Said in words while the audio is being decoded, not only a spinner.
-                            Text(model.isPreparing ? "正在准备播放" : Self.clock(position, hours: duration >= 3600))
-                            Spacer()
-                            // Decoded length is a few ms short of the stored one (Opus pre-skip); round so
-                            // it reads like 时长 instead of dropping a second once loaded.
-                            Text(Self.clock(duration.rounded(), hours: duration >= 3600))
-                        }
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(Theme.inkMuted)
+            layout {
+                HStack(spacing: 6) {
+                    backKey
+                    playKey
+                    forwardKey
+                    if big {
+                        Spacer(minLength: 0)
+                        speedKey
                     }
                 }
-                Button { model.cycleSpeed() } label: {
-                    // One line at any text size: "1.25×" wrapped and made the player taller (#89).
-                    Text(model.speedText)
-                        .font(.footnote.weight(.semibold).monospacedDigit())
-                        .motionNumber()
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .foregroundStyle(Theme.accent)
-                        .padding(.horizontal, 8)
-                        .frame(minWidth: 44, minHeight: 30)
-                        .background(Theme.accentWash, in: Capsule())
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("播放速度 \(model.speedText)")
+                scrubber
+                if !big { speedKey }
             }
             .buttonStyle(.pressable)
             .motion(Motion.tap, value: model.isPlaying)
@@ -992,9 +927,106 @@ private struct PlayerCard: View {
         .motion(Motion.standard, value: model.isPreparing)
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(Theme.surface, in: Capsule())
-        .overlay(Capsule().strokeBorder(Theme.line))
+        // A capsule on one line; a card when it takes two.
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: big ? Theme.Radius.card : 40))
+        .overlay(RoundedRectangle(cornerRadius: big ? Theme.Radius.card : 40).strokeBorder(Theme.line))
         .shadow(color: Theme.shadow, radius: 10, y: 4)
+    }
+
+    private var backKey: some View {
+        Button {
+            backSkips += 1
+            model.skip(by: -15)
+        } label: {
+            // The arrow turns the way the time jumps.
+            Image(systemName: "gobackward.15").font(.body.weight(.medium))
+                .motionNod(value: backSkips, down: true)
+                .foregroundStyle(Theme.ink)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("后退 15 秒")
+    }
+
+    private var playKey: some View {
+        Button { model.togglePlay() } label: {
+            ZStack {
+                Circle().fill(Theme.accent)
+                if model.isPreparing {
+                    ProgressView().tint(Theme.onAccent).motionTransition(.fade)
+                } else {
+                    // Play and pause are one key: the glyph morphs, the key stays put.
+                    Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(Theme.onAccent)
+                        .offset(x: model.isPlaying ? 0 : 2)
+                        .motionSymbolReplace()
+                        .motionTransition(.fade)
+                }
+            }
+            .frame(width: 46, height: 46)
+        }
+        .accessibilityLabel(model.isPreparing ? "正在准备播放" : model.isPlaying ? "暂停" : "播放")
+    }
+
+    private var forwardKey: some View {
+        Button {
+            forwardSkips += 1
+            model.skip(by: 15)
+        } label: {
+            Image(systemName: "goforward.15").font(.body.weight(.medium))
+                .motionNod(value: forwardSkips, down: true)
+                .foregroundStyle(Theme.ink)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("前进 15 秒")
+    }
+
+    private var scrubber: some View {
+        TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+            let duration = max(model.duration, 0.01)
+            let position = scrubbing ?? min(model.currentTime, duration)
+            VStack(spacing: 0) {
+                Slider(value: Binding(get: { position }, set: { scrubbing = $0 }), in: 0...duration) { editing in
+                    if !editing, let target = scrubbing {
+                        model.seek(to: target)
+                        scrubbing = nil
+                    }
+                }
+                .controlSize(.mini)
+                .accessibilityLabel("播放进度")
+                .overlay(alignment: .leading) { markTicks }
+                HStack {
+                    // Said in words while the audio is being decoded, not only a spinner.
+                    Text(model.isPreparing ? "正在准备播放" : Self.clock(position, hours: duration >= 3600))
+                    Spacer()
+                    // Decoded length is a few ms short of the stored one (Opus pre-skip); round so
+                    // it reads like 时长 instead of dropping a second once loaded.
+                    Text(Self.clock(duration.rounded(), hours: duration >= 3600))
+                }
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(Theme.inkMuted)
+            }
+        }
+    }
+
+    private var speedKey: some View {
+        Button { model.cycleSpeed() } label: {
+            // One line at any text size: "1.25×" wrapped and made the player taller (#89).
+            Text(model.speedText)
+                .font(.footnote.weight(.semibold).monospacedDigit())
+                .motionNumber()
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundStyle(Theme.accent)
+                .padding(.horizontal, 8)
+                .frame(minWidth: 44, minHeight: 30)
+                .background(Theme.accentWash, in: Capsule())
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("播放速度 \(model.speedText)")
     }
 
     /// The marks as short ticks over the progress bar; not interactive (the 重点 list is).

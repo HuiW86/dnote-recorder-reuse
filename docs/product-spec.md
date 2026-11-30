@@ -30,7 +30,7 @@
 |---|---|---|
 | Modal | `.alert` | 需要确认的操作、阻断性错误 |
 | ActionSheet | `.confirmationDialog` | 多选一（如删除确认） |
-| Sheet | `.sheet` + `presentationDetents` | 设备切换、录音前确认、扫描 |
+| Sheet | `.sheet` + `presentationDetents` | 设备切换、扫描 |
 | Toast | 自定义浮层，顶部 2 s 自动消失；带一个操作按钮（「撤销」）的停留 5 s | 操作结果（「已移到最近删除」「设置失败」） |
 | EmptyState | `ContentUnavailableView` | 无数据 |
 | ErrorState | `ContentUnavailableView` + 操作按钮 | 页面级错误 |
