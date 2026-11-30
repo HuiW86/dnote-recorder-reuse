@@ -316,9 +316,9 @@ Mac 不绑卡、不删卡上的文件、不遥控录音，只把录音复制过�
 | 编号 | 对象 | 判据 |
 |---|---|---|
 | T-M5-50 📜 | 不绑定也能复制 | 卡绑在 iPhone 上，Mac 断开所有网络后复制：协议日志里没有 `0xA0`、`0xA2`、`0x91` 和禁发命令字；Mac 上的录音能播放、导出，和 iPhone 上同一条的校验和一致；之后 iPhone 不用重新配对 |
-| T-M5-51 | 同时只连一台？ | iPhone 连着卡时 Mac 能否找到、连上；iPhone 断开后 Mac 是否随即找到。结论写进 `PROTOCOL.md` |
+| T-M5-51 | 同时只连一台？ | iPhone 连着卡时：没记住这张卡的 Mac 能否扫描到、点「连接」能否连上；记住了的 Mac 在 iPhone 断开后是否自动连上。结论写进 `PROTOCOL.md` |
 | T-M5-52 📜 | Mac 上的同步速度 | 按 T-M1-53 的判据算速度，和 iPhone 的结果对照（#42） |
-| T-M5-53 | 从没设过密钥的卡 | Mac 直接连、同步；能复制就改掉 `PROTOCOL.md` §8 的「待验证」 |
+| T-M5-53 | 从没设过密钥的卡 | Mac 直接连、同步；能列出和下载就在 `PROTOCOL.md` §8 补记这一半，删除仍待验证 |
 
 自动用例：`SyncEngineTests` `downloadsOnlyCopiesACardBondedElsewhereAndNeverDeletes`、`creatingAnEngineLeavesAnImportInProgressAlone`；`CardCopyTests`（4 个：复制绑在别处的卡且不改绑定、复制没配对过的卡、取消连接不复制、记住的卡再次出现即连）；`AppDatabaseTests` `importedAudioIsNewToLaunchRecovery`、`macRecoveryKeepsOrphans`。
 
