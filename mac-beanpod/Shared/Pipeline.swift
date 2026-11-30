@@ -69,21 +69,21 @@ extension BeanStore {
             while let self {
                 while !self.workQueue.isEmpty {
                     let next = self.workQueue.removeFirst()
-                    if self.queuedAutomatically.remove(next) != nil,
-                       let r = self.recordings.first(where: { $0.id == next }), !self.mayProcessWithoutAsking(r) {
+                    let automatic = self.queuedAutomatically.remove(next) != nil
+                    if automatic, !self.stillAllowed(next) {
                         self.retranscribing.remove(next)
                         self.viaCloud.remove(next)
                         self.stages[next] = nil
-                        self.addLog("自动整理跳过 \(next)：录音卡的自动转写开关已关")
                         continue
                     }
-                    await self.run(next)
+                    await self.run(next, automatic: automatic)
                     self.retranscribing.remove(next)
                     self.viaCloud.remove(next)
                     self.stages[next] = nil
                     self.announceDone(next)
                     // 外语素材：整理完顺手译成目标语言
-                    if self.settings.autoTranslate, let r = self.recordings.first(where: { $0.id == next }),
+                    if self.settings.autoTranslate, !automatic || self.stillAllowed(next),
+                       let r = self.recordings.first(where: { $0.id == next }),
                        r.isMaterial, self.needsTranslation(r) {
                         self.translate(next)
                     }
@@ -145,7 +145,15 @@ extension BeanStore {
 
     private func index(_ id: UInt32) -> Int? { recordings.firstIndex { $0.id == id } }
 
-    private func run(_ id: UInt32) async {
+    /// For work the app queued on its own: may it still go to a service? Checked before each step
+    /// that sends something, since the card switch can be turned off mid-way (#181 review).
+    private func stillAllowed(_ id: UInt32) -> Bool {
+        guard let r = recordings.first(where: { $0.id == id }), !mayProcessWithoutAsking(r) else { return true }
+        addLog("自动整理停在 \(id)：录音卡的自动转写开关已关")
+        return false
+    }
+
+    private func run(_ id: UInt32, automatic: Bool = false) async {
         guard let rec = recordings.first(where: { $0.id == id }) else { return }
 
         // 1. 转写
@@ -201,6 +209,8 @@ extension BeanStore {
             saveLibrary()
             return
         }
+        // The transcript stays; the summary waits for the user to ask.
+        if automatic, !stillAllowed(id) { return }
         stages[id] = .analyzing
         let fixed = recordings[i].sceneLocked ? recordings[i].scene : nil
         var result: Analysis

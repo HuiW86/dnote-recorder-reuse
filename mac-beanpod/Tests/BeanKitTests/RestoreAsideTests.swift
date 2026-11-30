@@ -21,4 +21,8 @@ import Testing
     #expect(RestoreAside.parse("1700000000.wav") == nil)
     #expect(RestoreAside.parse("library.json") == nil)
     #expect(RestoreAside.parse(".replaced-x") == nil)
+    // A user's own backup next to the library is never taken for one (#181 review).
+    #expect(RestoreAside.parse("library.json.replaced-local-backup") == nil)
+    #expect(RestoreAside.parse("1.wav.replaced-\(UUID().uuidString)") == nil)
+    #expect(RestoreAside.parse("1.wav.replaced-\(UUID().uuidString)-\(UUID().uuidString).bak") == nil)
 }

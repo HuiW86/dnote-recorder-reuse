@@ -163,12 +163,13 @@ extension BeanStore {
             guard let parsed = RestoreAside.parse(name) else { continue }
             let aside = folder.appendingPathComponent(name)
             let original = folder.appendingPathComponent(parsed.original)
-            let entry = parsed.entry.flatMap { id in trash.first { $0.id == id } }
-            // No entry any more (deleted for good since): the library still describes the set-aside
-            // file, so that one goes back too.
-            let rollBack = !fm.fileExists(atPath: original.path) || (entry.map { !restoreCommitted($0, in: library) } ?? true)
+            // Only a file this entry's restore set aside; anything else is left alone (#181 review).
+            guard let entry = trash.first(where: { $0.id == parsed.entry }), entry.files.contains(parsed.original) else {
+                continue
+            }
+            let rollBack = !fm.fileExists(atPath: original.path) || !restoreCommitted(entry, in: library)
             if rollBack {
-                // `original` is a copy of a file the trash entry holds (or held), so this drops nothing.
+                // `original` is a copy of a file the trash entry holds, so this drops nothing.
                 try? fm.removeItem(at: original)
                 if (try? fm.moveItem(at: aside, to: original)) != nil { addLog("中断的恢复已撤回：\(original.lastPathComponent)") }
             } else {
