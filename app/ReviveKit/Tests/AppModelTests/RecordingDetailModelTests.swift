@@ -44,6 +44,7 @@ struct RecordingDetailModelTests {
         #expect(model.title == "11月7日 14:02")
         // "11月7日 14:02", with the year in front once it is not this year.
         #expect(model.startedAtText.hasSuffix("11月7日 14:02"))
+        #expect(model.startedAtFullText == "2026年11月7日 14:02:11")
         #expect(model.durationText == "2 秒")
         #expect(!model.audioMissing)
 

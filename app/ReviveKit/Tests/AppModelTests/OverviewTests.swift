@@ -77,6 +77,9 @@ struct OverviewModelTests {
         #expect(model.moreTodosText == "还有 2 件，在各条录音的纪要里")
         #expect(model.sourceText(model.visibleTodos[0]) == "来自「周会」")
         #expect(model.untranscribedText == "还有 1 条没转成文字")
+        // Each todo and each untranscribed recording counts, plus setting up a service.
+        #expect(model.waitingText(needsAIService: false) == "有 8 件事要处理")
+        #expect(model.waitingText(needsAIService: true) == "有 9 件事要处理")
         #expect(model.digest.recentSummaries.map(\.recording.id) == [id])
 
         // True: the box on 总览 stays ticked until the row leaves.

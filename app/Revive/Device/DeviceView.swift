@@ -49,23 +49,20 @@ private struct DeviceContent: View {
                     .foregroundStyle(.orange)
                     .surfaceRows()
             }
+            // What the card is and whether it is here comes first; the phone fallback after it.
+            statusCard
             if isTab, !model.isConnected, env.phoneRecorder != nil {
-                Label("录音卡不在身边也能录：点下方红色按钮，选「用这部手机录」。", systemImage: "mic")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.ink)
-                    .surfaceRows()
+                HStack(spacing: 12) {
+                    IconTile(symbol: "mic", tint: .accent)
+                    Text("录音卡不在身边也能录：点下方红色按钮，选「用这部手机录」。")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.ink)
+                }
+                .surfaceRows()
             }
             general
             if model.isConnected {
                 settings
-            } else {
-                Section {
-                    Text(model.canReconnect
-                         ? "已断开连接。点下方「重新连接」，连上后可修改设置。"
-                         : "未连接录音卡。按住卡上的录音键，白灯闪烁后松手，连上后可修改设置。")
-                        .foregroundStyle(Theme.inkMuted)
-                }
-                .surfaceRows()
             }
             actions
         }
@@ -107,6 +104,52 @@ private struct DeviceContent: View {
     }
 
     // MARK: Sections
+
+    /// The card at a glance (beanpod's device screen): what it is, whether it is here, and when
+    /// it is not, how to bring it in. Replaces the plain "未连接录音卡" row.
+    private var statusCard: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 16) {
+                    IconTile(symbol: "rectangle.portrait", size: 64)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(model.device?.name ?? "录音卡")
+                            .font(.title3.bold())
+                            .foregroundStyle(Theme.ink)
+                            .lineLimit(2)
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(model.isConnected ? Theme.ok : Theme.inkMuted)
+                                .frame(width: 8, height: 8)
+                                .accessibilityHidden(true)
+                            Text(statusText)
+                                .font(.subheadline)
+                                .foregroundStyle(Theme.inkMuted)
+                                .monospacedDigit()
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                if !model.isConnected {
+                    Text(model.canReconnect
+                         ? "已断开连接。点下方「重新连接」，连上后可修改设置。"
+                         : "按住卡上的录音键，白灯闪烁后松手，连上后可修改设置。")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.vertical, 6)
+            .accessibilityElement(children: .combine)
+        }
+        .surfaceRows()
+    }
+
+    private var statusText: String {
+        guard model.isConnected else { return model.canReconnect ? "已断开" : "未连接" }
+        if let battery = model.battery { return "已连接 · 电量 \(battery)%" }
+        return "已连接"
+    }
 
     private var general: some View {
         Section("通用") {

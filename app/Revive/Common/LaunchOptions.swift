@@ -22,6 +22,15 @@ enum LaunchOptions {
         return UUID(uuidString: value)
     }
 
+    /// `-previewStage YES` opens the card's recording page at launch, to look at it.
+    static var previewStage: Bool {
+        #if DEBUG
+        UserDefaults.standard.bool(forKey: "previewStage")
+        #else
+        false
+        #endif
+    }
+
     /// `-demoLibrary YES`: a made-up library and a card that never connects (`DemoLibrary`).
     static var demoLibrary: Bool {
         #if DEBUG

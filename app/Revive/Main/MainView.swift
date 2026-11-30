@@ -256,6 +256,7 @@ private struct MainContent: View {
             if let id = LaunchOptions.openRecording(in: model.recordings) {
                 paths[tab, default: []].append(.recording(id))
             }
+            if LaunchOptions.previewStage { showsStage = true }
         }
     }
 

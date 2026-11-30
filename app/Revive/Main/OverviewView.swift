@@ -46,8 +46,9 @@ struct OverviewView: View {
                 Section("需要处理") {
                     if let text = overview.untranscribedText {
                         Button(action: showUntranscribed) {
-                            HStack {
-                                Label(text, systemImage: "text.bubble").foregroundStyle(Theme.ink)
+                            HStack(spacing: 12) {
+                                IconTile(symbol: "text.bubble", tint: .accent)
+                                Text(text).foregroundStyle(Theme.ink)
                                 Spacer()
                                 Image(systemName: "chevron.right")
                                     .font(.footnote.weight(.semibold))
@@ -58,8 +59,10 @@ struct OverviewView: View {
                     }
                     if needsAIService {
                         NavigationLink(value: Route.assistant) {
-                            Label("设置 AI 服务，开启纪要和待办", systemImage: "sparkles")
-                                .foregroundStyle(Theme.ink)
+                            HStack(spacing: 12) {
+                                IconTile(symbol: "sparkles", tint: .accent)
+                                Text("设置 AI 服务，开启纪要和待办").foregroundStyle(Theme.ink)
+                            }
                         }
                     }
                 }
@@ -89,6 +92,8 @@ struct OverviewView: View {
                 } else {
                     ForEach(model.recordings.prefix(recentCount), id: \.id) { recording in
                         NavigationLink(value: Route.recording(recording.id)) {
+                            HStack(spacing: 12) {
+                            IconTile(symbol: "waveform")
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(RecordingText.title(recording))
                                     .font(.headline)
@@ -97,6 +102,7 @@ struct OverviewView: View {
                                     .font(.subheadline)
                                     .foregroundStyle(Theme.inkMuted)
                                     .monospacedDigit()
+                            }
                             }
                         }
                     }
@@ -133,8 +139,7 @@ struct OverviewView: View {
     }
 
     private var waitingText: String {
-        let count = overview.openTodoCount + (overview.untranscribedText == nil ? 0 : 1) + (needsAIService ? 1 : 0)
-        return count == 0 ? "暂时没有要处理的事" : "有 \(count) 件事要处理"
+        overview.waitingText(needsAIService: needsAIService)
     }
 
     private var hasAttention: Bool {

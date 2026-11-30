@@ -38,8 +38,12 @@ public final class OverviewModel {
         observation = nil
     }
 
-    /// Every open todo, listed or not (the greeting's count on 总览).
-    public var openTodoCount: Int { digest.openTodos.count }
+    /// 总览's line under the greeting: every open todo, every recording not yet transcribed,
+    /// and setting up an AI service when that is asked, each counted once (user, 2026-11-30).
+    public func waitingText(needsAIService: Bool) -> String {
+        let count = digest.openTodos.count + digest.untranscribedCount + (needsAIService ? 1 : 0)
+        return count == 0 ? "暂时没有要处理的事" : "有 \(count) 件事要处理"
+    }
 
     /// The first open todos, newest recording first.
     public var visibleTodos: [OpenTodo] { Array(digest.openTodos.prefix(Self.todoLimit)) }

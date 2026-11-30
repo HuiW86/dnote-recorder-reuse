@@ -16,12 +16,15 @@ struct RecordingStage: View {
             VStack(spacing: 0) {
                 header(paused: paused)
                 Spacer(minLength: 16)
-                Image(systemName: paused ? "pause.fill" : "waveform")
-                    .font(.system(size: 44))
-                    .foregroundStyle(paused ? Theme.onDark.opacity(0.5) : Theme.record)
-                    .symbolEffect(.variableColor.iterative, isActive: !paused && !reduceMotion)
-                    .motionSymbolReplace()
-                    .accessibilityHidden(true)
+                // A glowing disc in the record red, like beanpod's stage; it dims when paused.
+                StageHalo(paused: paused) {
+                    Image(systemName: paused ? "pause.fill" : "waveform")
+                        .font(.system(size: 52, weight: .medium))
+                        .foregroundStyle(paused ? Theme.onDark.opacity(0.5) : Theme.onDark)
+                        .symbolEffect(.variableColor.iterative, isActive: !paused && !reduceMotion)
+                        .motionSymbolReplace()
+                }
+                .accessibilityHidden(true)
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     Text(clock(at: context.date))
                         .font(.system(size: 76, weight: .thin, design: .rounded).monospacedDigit())
@@ -103,9 +106,10 @@ struct RecordingStage: View {
         return Button { model.markNow() } label: {
             VStack(spacing: 8) {
                 ZStack {
-                    Circle().fill(Theme.onDark.opacity(0.14))
+                    // Amber, as marks are everywhere else; red stays for 停止 alone.
+                    Circle().fill(Theme.amber.opacity(0.22))
                     // Each mark set nods the bookmark once: the tap was taken.
-                    Image(systemName: "bookmark.fill").font(.title2).foregroundStyle(Theme.onDark)
+                    Image(systemName: "bookmark.fill").font(.title2).foregroundStyle(Theme.amber)
                         .motionNod(value: count)
                 }
                 .frame(width: 66, height: 66)

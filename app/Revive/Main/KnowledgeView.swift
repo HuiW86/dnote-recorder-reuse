@@ -42,12 +42,15 @@ struct KnowledgeView: View {
                     Section {
                         ForEach(results, id: \.id) { recording in
                             NavigationLink(value: Route.recording(recording.id)) {
+                                HStack(spacing: 12) {
+                                IconTile(symbol: "waveform")
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(RecordingText.title(recording)).font(.headline).foregroundStyle(Theme.ink)
                                     Text(RecordingText.subtitle(recording, deviceName: model.deviceName(for: recording)))
                                         .font(.subheadline)
                                         .foregroundStyle(Theme.inkMuted)
                                         .monospacedDigit()
+                                }
                                 }
                             }
                         }
@@ -106,13 +109,16 @@ extension KnowledgeView {
     @ViewBuilder fileprivate var tagsSection: some View {
         Section {
             NavigationLink(value: Route.tags) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("全部 \(overview.digest.tags.count) 个标签").foregroundStyle(Theme.ink)
-                    Text(overview.digest.tags.prefix(6).map { "# \($0.name)" }.joined(separator: "  "))
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.inkMuted)
-                        .lineLimit(2)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("全部 \(overview.digest.tags.count) 个标签").font(.headline).foregroundStyle(Theme.ink)
+                    // The most used, as the same chips as under a summary.
+                    FlowLayout {
+                        ForEach(overview.digest.tags.prefix(6).map(\.name), id: \.self) { name in
+                            Chip(text: "# " + name, symbol: nil)
+                        }
+                    }
                 }
+                .padding(.vertical, 4)
             }
         } header: {
             Text("标签").textCase(nil)
@@ -198,8 +204,10 @@ extension KnowledgeView {
                 }
             } else {
                 NavigationLink(value: Route.assistant) {
-                    Label("设置 AI 服务，即可向所有录音提问", systemImage: "sparkles")
-                        .foregroundStyle(Theme.ink)
+                    HStack(spacing: 12) {
+                        IconTile(symbol: "sparkles", tint: .accent)
+                        Text("设置 AI 服务，即可向所有录音提问").foregroundStyle(Theme.ink)
+                    }
                 }
             }
         } header: {
@@ -216,6 +224,8 @@ private struct SummaryRow: View {
     let item: SummarizedRecording
 
     var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+        IconTile(symbol: "doc.text")
         VStack(alignment: .leading, spacing: 4) {
             Text(item.summary.title.isEmpty ? RecordingText.title(item.recording) : item.summary.title)
                 .font(.headline)
@@ -231,5 +241,7 @@ private struct SummaryRow: View {
                 .foregroundStyle(Theme.inkMuted)
                 .monospacedDigit()
         }
+        }
+        .padding(.vertical, 4)
     }
 }
