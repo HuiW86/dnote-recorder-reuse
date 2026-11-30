@@ -18,7 +18,7 @@ private func fixture(_ name: String) throws -> Data {
 
 /// See CardServiceTests: patient, since a reply that arrives returns at once.
 private let patientTiming = CardService.Timing(request: .seconds(30), listFiles: .seconds(30),
-                                               downloadBytesPerSecond: 1_000_000, downloadSlack: .seconds(30))
+                                               downloadStall: .seconds(30))
 
 @MainActor
 private func connectedSource(_ card: FakeCard) async throws -> CardSyncSource {

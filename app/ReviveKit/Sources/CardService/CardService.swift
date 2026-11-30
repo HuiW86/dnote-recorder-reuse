@@ -27,16 +27,16 @@ public final class CardService {
         public var request: Duration
         /// No `0x90` reply within this time means the card is not paired (prd.md §2.3).
         public var listFiles: Duration
-        /// Download timeout = remaining bytes / this rate + `downloadSlack`.
-        public var downloadBytesPerSecond: Double
-        public var downloadSlack: Duration
+        /// Maximum silence between consecutive `0x70` download chunks before timing out.
+        /// A per-chunk stall timeout lets slower links (e.g. Mac BLE ~10 KB/s) finish large files
+        /// without cutting off an active transfer mid-stream.
+        public var downloadStall: Duration
 
         public init(request: Duration = .seconds(5), listFiles: Duration = .seconds(8),
-                    downloadBytesPerSecond: Double = 15_000, downloadSlack: Duration = .seconds(10)) {
+                    downloadStall: Duration = .seconds(15)) {
             self.request = request
             self.listFiles = listFiles
-            self.downloadBytesPerSecond = downloadBytesPerSecond
-            self.downloadSlack = downloadSlack
+            self.downloadStall = downloadStall
         }
     }
 
@@ -51,6 +51,8 @@ public final class CardService {
     /// Settable so a test can connect with patient timeouts and then shorten only the one it
     /// exercises; the app sets it once, at init.
     var timing: Timing
+    /// Monotonic clock for request/stall timers; overridden in tests for deterministic timeouts.
+    var clock: ServiceClock = .live
     private let now: () -> Date
     private let timeZone: () -> TimeZone
     private let continuation: AsyncStream<CardEvent>.Continuation
@@ -179,10 +181,9 @@ public final class CardService {
         guard offset >= 0, offset <= file.size else {
             throw CardServiceError.invalidArgument("offset \(offset) for size \(file.size)")
         }
-        let remaining = file.size - offset
         var next = offset
-        let timeout = .seconds(Double(remaining) / timing.downloadBytesPerSecond) + timing.downloadSlack
-        try await exchange(.download(name: file.name, offset: offset), timeout: timeout) { frame in
+        try await exchange(.download(name: file.name, offset: offset),
+                           timeout: timing.downloadStall, resetOnFrame: true) { frame in
             if FileChunk.isRefusal(frame) { throw CardServiceError.cardBusy }
             guard let chunk = FileChunk.parse(frame) else { throw CardServiceError.transferFailed }
             switch chunk.status {
@@ -381,14 +382,19 @@ public final class CardService {
 
     /// Sends `req` and feeds every frame with the same CMD byte to `onFrame` until it returns
     /// true. Requests with the same CMD byte run one at a time; others run concurrently.
-    private func exchange(_ req: CardRequest, timeout: Duration,
+    /// When `resetOnFrame` is true, `timeout` is a per-frame stall limit that resets on each valid frame.
+    private func exchange(_ req: CardRequest, timeout: Duration, resetOnFrame: Bool = false,
                           onFrame: @escaping (Frame) throws -> Bool) async throws {
         let cmd = req.command.rawValue
         await acquire(cmd)
         defer { release(cmd) }
         guard link.state == .connected else { throw CardServiceError.disconnected }
 
-        let waiter = Waiter(onFrame: onFrame)
+        let clock = self.clock
+        let waiter = Waiter(onFrame: onFrame,
+                            deadline: clock.now() + timeout,
+                            stallTimeout: resetOnFrame ? timeout : nil,
+                            clock: clock)
         waiters[cmd] = waiter
         defer { if waiters[cmd] === waiter { waiters[cmd] = nil } }
         do {
@@ -397,9 +403,15 @@ public final class CardService {
             throw CardServiceError.from(error)
         }
         let timer = Task { [weak waiter] in
-            try? await Task.sleep(for: timeout)
-            guard !Task.isCancelled else { return }
-            waiter?.complete(.failure(.requestTimeout(req.command)))
+            while !Task.isCancelled {
+                guard let deadline = waiter?.deadline else { return }
+                let now = clock.now()
+                if now >= deadline {
+                    waiter?.complete(.failure(.requestTimeout(req.command)))
+                    return
+                }
+                await clock.sleep(deadline - now)
+            }
         }
         defer { timer.cancel() }
         try await waiter.wait()
@@ -425,21 +437,45 @@ public final class CardService {
     }
 }
 
+/// Monotonic clock used by `CardService.exchange`; tests substitute a manual clock to avoid wall-clock races.
+@MainActor
+struct ServiceClock {
+    private static let epoch = ContinuousClock.now
+    var now: @MainActor () -> Duration
+    var sleep: @MainActor (Duration) async -> Void
+
+    static let live = ServiceClock(
+        now: { epoch.duration(to: .now) },
+        sleep: { try? await Task.sleep(for: $0) }
+    )
+}
+
 /// One in-flight request. Completed by its frames, a link drop, or its timer, whichever is first.
 @MainActor
 private final class Waiter {
     private let onFrame: (Frame) throws -> Bool
+    private let stallTimeout: Duration?
+    private let clock: ServiceClock
+    private(set) var deadline: Duration?
     private var result: Result<Void, CardServiceError>?
     private var continuation: CheckedContinuation<Void, Error>?
 
-    init(onFrame: @escaping (Frame) throws -> Bool) {
+    init(onFrame: @escaping (Frame) throws -> Bool, deadline: Duration,
+         stallTimeout: Duration?, clock: ServiceClock) {
         self.onFrame = onFrame
+        self.deadline = deadline
+        self.stallTimeout = stallTimeout
+        self.clock = clock
     }
 
     func receive(_ frame: Frame) {
         guard result == nil else { return }
         do {
-            if try onFrame(frame) { complete(.success(())) }
+            if try onFrame(frame) {
+                complete(.success(()))
+            } else if let stallTimeout {
+                deadline = clock.now() + stallTimeout
+            }
         } catch {
             complete(.failure(CardServiceError.from(error)))
         }
@@ -448,6 +484,7 @@ private final class Waiter {
     func complete(_ r: Result<Void, CardServiceError>) {
         guard result == nil else { return }
         result = r
+        deadline = nil
         continuation?.resume(with: r.mapError { $0 as Error })
         continuation = nil
     }
