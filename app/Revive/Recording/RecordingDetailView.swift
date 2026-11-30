@@ -66,6 +66,8 @@ private struct RecordingDetailContent: View {
     /// The user scrolled the transcript themselves: the page stops following the line being
     /// played until they tap 回到当前句 (#153), so reading back or holding a line is not undone.
     @State private var followPaused = false
+    /// The question last sent, until its answer starts (see `askEnded`).
+    @State private var sentQuestion: String?
     @State private var shareURL: URL?
     /// 思维导图 (features.md G1) in a sheet.
     @State private var showsMindMap = false
@@ -310,8 +312,20 @@ private struct RecordingDetailContent: View {
 
     /// Asks, and empties the field once the question is on its way (#153).
     private func sendQuestion() {
-        model.ask(question)
-        if model.isAsking { question = "" }
+        let asked = question
+        model.ask(asked)
+        if model.isAsking {
+            sentQuestion = asked
+            question = ""
+        }
+    }
+
+    /// The ask ended: a failure before any answer text gives the question back (#172 review),
+    /// unless the user has typed another meanwhile.
+    private func askEnded() {
+        defer { sentQuestion = nil }
+        guard let sent = sentQuestion, question.isEmpty else { return }
+        if model.assistantOutput?.text.isEmpty ?? true { question = sent }
     }
 
     /// The pane shown: the user's choice, else the one asked for, else 纪要 when there is one,
@@ -360,6 +374,7 @@ private struct RecordingDetailContent: View {
             .motion(Motion.standard, reduced: .instant, value: model.isSummarizing)
             .motion(Motion.standard, reduced: .instant, value: model.isPolishing)
             .motion(Motion.standard, reduced: .instant, value: model.isAsking)
+            .onChange(of: model.isAsking) { _, asking in if !asking { askEnded() } }
             .motion(Motion.standard, reduced: .instant, value: model.isListingWords)
             .motion(Motion.standard, reduced: .instant, value: model.summary)
             .motion(Motion.standard, reduced: .instant, value: model.loopingIndex)
@@ -986,7 +1001,13 @@ private struct WordListSheet: View {
                     Button("完成") { dismiss() }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    if model.canListWords {
+                    if model.isListingWords {
+                        // Listing again in this sheet: say so here (#172 review).
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.small)
+                            Text("正在重新列出").font(.caption).foregroundStyle(Theme.inkMuted)
+                        }
+                    } else if model.canListWords {
                         // Stays open: the new list replaces this one here (#153).
                         Button("重新列出") { model.listWords() }
                     }

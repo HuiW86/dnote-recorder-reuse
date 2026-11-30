@@ -11,6 +11,9 @@ struct KnowledgeView: View {
     let env: AppEnvironment
     @State private var query = ""
     @State private var question = ""
+    /// The question last sent, until its answer starts: put back if it fails before a word
+    /// arrives (#172 review), unless the user has typed another meanwhile.
+    @State private var sentQuestion: String?
 
     var body: some View {
         List {
@@ -84,6 +87,7 @@ struct KnowledgeView: View {
         // The answer opening under the question, its sources arriving, 停止 turning into
         // 清除回答. Search results are not animated: they change with every key typed.
         .motion(Motion.standard, reduced: .instant, value: questions.isAsking)
+        .onChange(of: questions.isAsking) { _, asking in if !asking { askEnded() } }
         .motion(Motion.standard, reduced: .instant, value: questions.answer?.id)
         .motion(Motion.standard, reduced: .instant, value: questions.answer?.text.isEmpty)
         .motion(Motion.standard, reduced: .instant, value: questions.answer?.sources.count)
@@ -120,8 +124,19 @@ extension KnowledgeView {
     /// Asks, and empties the field once the question is on its way (#153): the answer shows the
     /// question, and the next one starts from an empty field.
     fileprivate func send() {
-        questions.ask(question)
-        if questions.isAsking { question = "" }
+        let asked = question
+        questions.ask(asked)
+        if questions.isAsking {
+            sentQuestion = asked
+            question = ""
+        }
+    }
+
+    /// The ask ended: a failure before any answer text gives the question back.
+    fileprivate func askEnded() {
+        defer { sentQuestion = nil }
+        guard let sent = sentQuestion, question.isEmpty else { return }
+        if questions.answer?.text.isEmpty ?? true { question = sent }
     }
 
     @ViewBuilder fileprivate var askSection: some View {
