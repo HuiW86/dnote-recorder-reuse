@@ -16,10 +16,10 @@ import Testing
 // that arrive return at once. Tests that wait for a request to time out (#47) call
 // `Harness.shortenRequestTimeouts()` after connecting, so only the timeout under test is short.
 let fastTiming = CardService.Timing(request: .seconds(30), listFiles: .seconds(30),
-                                            downloadBytesPerSecond: 1_000_000, downloadSlack: .seconds(30))
+                                    downloadStall: .seconds(30))
 /// The timeouts a #47 test waits for.
 let shortTiming = CardService.Timing(request: .seconds(2), listFiles: .seconds(2),
-                                     downloadBytesPerSecond: 1_000_000, downloadSlack: .seconds(2))
+                                     downloadStall: .seconds(2))
 let syncOptions = SyncEngine.Options(retryDelays: [.seconds(60), .seconds(60), .seconds(60)],
                                              recordingStoppedDelay: .milliseconds(10), spaceMargin: 0)
 

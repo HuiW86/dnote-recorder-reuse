@@ -24,6 +24,10 @@ public final class FakeCard: CardLink {
     public enum Fault: Equatable, Sendable {
         /// Drop the link after this many `0x70` chunks of the next download.
         case disconnectAfterChunks(Int)
+        /// Stop sending `0x70` chunks after this many without dropping the link (simulates a mid-transfer stall).
+        case stallDownloadAfterChunks(Int)
+        /// Deliver each `0x70` download chunk spaced by this many milliseconds.
+        case paceDownload(milliseconds: Int)
         /// Never answer this command (the write itself succeeds).
         case noResponse(Command)
         /// Carry out this command but lose its reply; the pushes it triggers (`0x56` on stop) still arrive.
@@ -169,6 +173,22 @@ public final class FakeCard: CardLink {
             Task {
                 try? await Task.sleep(for: .milliseconds(delay))
                 for f in frames { continuation.yield(.notification(f)) }
+            }
+            return
+        }
+        if request.command == .fileData,
+           let paceMs = faults.lazy.compactMap({ f -> Int? in
+               if case .paceDownload(let ms) = f { ms } else { nil }
+           }).first {
+            let paced = replies
+            Task {
+                for r in paced {
+                    try? await Task.sleep(for: .milliseconds(paceMs))
+                    switch r {
+                    case .frame(let data): continuation.yield(.notification(data))
+                    case .drop: dropLink(); return
+                    }
+                }
             }
             return
         }
@@ -331,6 +351,10 @@ public final class FakeCard: CardLink {
             if faults.contains(.disconnectAfterChunks(index)) {
                 faults.removeAll { $0 == .disconnectAfterChunks(index) }
                 return replies + [.drop]
+            }
+            if faults.contains(.stallDownloadAfterChunks(index)) {
+                faults.removeAll { $0 == .stallDownloadAfterChunks(index) }
+                return replies
             }
             if let fault = faults.first(where: { if case .chunkStatus(index, _) = $0 { true } else { false } }),
                case .chunkStatus(_, let status) = fault {

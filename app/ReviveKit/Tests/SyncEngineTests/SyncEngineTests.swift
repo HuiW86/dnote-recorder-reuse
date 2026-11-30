@@ -29,7 +29,7 @@ private func plainOpus(frames: Int, seed: UInt8) -> Data {
 // handled. Replies that arrive return at once. The one test that waits for a timeout shortens
 // only that timeout.
 private let fastTiming = CardService.Timing(request: .seconds(30), listFiles: .seconds(30),
-                                            downloadBytesPerSecond: 1_000_000, downloadSlack: .seconds(30))
+                                            downloadStall: .seconds(30))
 /// Long retry delays so no timer fires during a test unless the test asks for it.
 private let testOptions = SyncEngine.Options(retryDelays: [.seconds(60), .seconds(60), .seconds(60)],
                                              recordingStoppedDelay: .milliseconds(10), spaceMargin: 0)

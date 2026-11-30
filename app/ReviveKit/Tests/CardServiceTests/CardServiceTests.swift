@@ -13,7 +13,7 @@ import Testing
 /// that arrives returns at once, so this costs nothing when the run is quick. The two tests
 /// that wait for a timeout connect with these and then shorten only the timeout they wait for.
 private let fastTiming = CardService.Timing(request: .seconds(30), listFiles: .seconds(30),
-                                            downloadBytesPerSecond: 1_000_000, downloadSlack: .seconds(30))
+                                            downloadStall: .seconds(30))
 
 @MainActor
 private final class EventReader {
@@ -306,6 +306,33 @@ struct CardServiceTests {
         await #expect(throws: CardServiceError.transferFailed) {
             _ = try await service.download(CardFile(name: "a.opus", size: 1200))
         }
+    }
+
+    /// A slow-but-steady stream (total time > `downloadStall`) succeeds as long as chunks arrive
+    /// within the per-chunk stall limit.
+    @Test func downloadResetsStallTimeoutOnEachChunk() async throws {
+        let content = Data((0..<800).map { UInt8($0 % 251) })
+        let card = FakeCard(files: [.init(name: "slow.opus", content: content)])
+        let service = try await connected(card)
+        service.timing.downloadStall = .milliseconds(300)
+        // 4 chunks × 120 ms = 480 ms total (> 300 ms), each gap well under 300 ms.
+        card.faults = [.paceDownload(milliseconds: 120)]
+        let downloaded = try await service.download(CardFile(name: "slow.opus", size: content.count))
+        #expect(downloaded == content)
+    }
+
+    /// Silence longer than `downloadStall` mid-transfer times out and preserves received chunks.
+    @Test func downloadStallMidTransferTimesOut() async throws {
+        let content = Data((0..<1000).map { UInt8($0 % 241) })
+        let card = FakeCard(files: [.init(name: "stall.opus", content: content)])
+        let service = try await connected(card)
+        service.timing.downloadStall = .milliseconds(100)
+        card.faults = [.stallDownloadAfterChunks(2)]
+        var partial = Data()
+        await #expect(throws: CardServiceError.requestTimeout(.fileData)) {
+            try await service.download(CardFile(name: "stall.opus", size: content.count)) { partial.append($0) }
+        }
+        #expect(partial == content.prefix(2 * card.chunkSize))
     }
 
     @Test func deleteRemovesFile() async throws {
