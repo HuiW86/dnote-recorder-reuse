@@ -22,7 +22,7 @@ import SyncEngine
 @Observable
 final class DNoteBridge {
     /// beanpod's `Recording.origin` for these recordings; shown as 「录音卡」.
-    static let origin = "闻笺录音卡"
+    static let origin = Recording.dnoteCardOrigin
 
     let library: RecordingLibrary?
     let libraryError: String?
@@ -157,7 +157,7 @@ extension BeanStore {
             // No serial, Bluetooth address or bond id in beanpod's log (CLAUDE.md rule 4).
             addLog("录音卡的录音存好了 → \(id)（\(Int(seconds)) 秒）")
             // Only when the card panel's own switch is on too (DNoteBridge.autoProcess).
-            if processNow, settings.autoProcess { process(id) }
+            if processNow, settings.autoProcess { process(id, automatic: true) }
             return id
         } catch {
             try? FileManager.default.removeItem(at: oggURL(id))

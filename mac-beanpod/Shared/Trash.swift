@@ -153,10 +153,11 @@ extension BeanStore {
     }
 
     /// A restore that stopped half way (the app quit or crashed) leaves `RestoreAside` files: what
-    /// was in the library before. Run at launch, after the library and trash are loaded.
+    /// was in the library before. Run at launch with library.json as written, after the trash is
+    /// loaded and before `loadLibrary` drops entries whose audio is missing (one set aside here is not).
     /// library.json is the commit point: if it already describes the restored recording, the
     /// set-aside files are stale; otherwise they go back in place of the half-copied ones.
-    func recoverInterruptedRestores() {
+    func recoverInterruptedRestores(library: [Recording]) {
         let fm = FileManager.default
         for name in (try? fm.contentsOfDirectory(atPath: folder.path)) ?? [] {
             guard let parsed = RestoreAside.parse(name) else { continue }
@@ -165,7 +166,7 @@ extension BeanStore {
             let entry = parsed.entry.flatMap { id in trash.first { $0.id == id } }
             // No entry any more (deleted for good since): the library still describes the set-aside
             // file, so that one goes back too.
-            let rollBack = !fm.fileExists(atPath: original.path) || (entry.map { !restoreCommitted($0) } ?? true)
+            let rollBack = !fm.fileExists(atPath: original.path) || (entry.map { !restoreCommitted($0, in: library) } ?? true)
             if rollBack {
                 // `original` is a copy of a file the trash entry holds (or held), so this drops nothing.
                 try? fm.removeItem(at: original)
@@ -179,8 +180,8 @@ extension BeanStore {
 
     /// library.json holds the trashed recording as it was restored (`restore` writes it before
     /// touching the trash).
-    func restoreCommitted(_ entry: TrashedRecording) -> Bool {
-        guard var current = recordings.first(where: { $0.id == entry.recording.id }) else { return false }
+    func restoreCommitted(_ entry: TrashedRecording, in library: [Recording]) -> Bool {
+        guard var current = library.first(where: { $0.id == entry.recording.id }) else { return false }
         current.downloaded = entry.recording.downloaded
         current.onDevice = entry.recording.onDevice
         current.inProgress = entry.recording.inProgress

@@ -252,6 +252,9 @@ final class BeanStore {
     @ObservationIgnored var retranscribing: Set<UInt32> = []
     /// 这几条重新转写时走云端（录音页「交给云端重转」），不管平时用哪个引擎。
     @ObservationIgnored var viaCloud: Set<UInt32> = []
+    /// Queued without the user asking (`process(_:automatic:)`): checked again with
+    /// `mayProcessWithoutAsking` when their turn comes, so a switch turned off meanwhile holds.
+    @ObservationIgnored var queuedAutomatically: Set<UInt32> = []
 
     private struct PullJob {
         let id: UInt32
@@ -282,9 +285,12 @@ final class BeanStore {
     }()
 
     init() {
-        loadLibrary()
+        // A restore that stopped half way first (#181 review): it can leave a recording's WAV set
+        // aside, and loadLibrary drops entries whose WAV is missing; the next save would then
+        // write the library without them.
         loadTrash()
-        recoverInterruptedRestores()
+        recoverInterruptedRestores(library: readLibraryFile() ?? [])
+        loadLibrary()
         loadProjects()
         refreshASRAvailability()
         watchInbox()
@@ -1019,9 +1025,14 @@ final class BeanStore {
     func wavURL(_ id: UInt32) -> URL { folder.appendingPathComponent("\(id).wav") }
     private var libraryURL: URL { folder.appendingPathComponent("library.json") }
 
+    /// library.json as written, before any check that the audio files are there.
+    func readLibraryFile() -> [Recording]? {
+        guard let data = try? Data(contentsOf: libraryURL) else { return nil }
+        return try? JSONDecoder().decode([Recording].self, from: data)
+    }
+
     private func loadLibrary() {
-        guard let data = try? Data(contentsOf: libraryURL),
-              var list = try? JSONDecoder().decode([Recording].self, from: data) else { return }
+        guard var list = readLibraryFile() else { return }
         let missing = list.filter { !$0.textOnly && !FileManager.default.fileExists(atPath: wavURL($0.id).path) }
         if !missing.isEmpty { addLog("记录里有 \(missing.count) 条录音的音频文件不在了：\(missing.map(\.id))") }
         list.removeAll { !$0.textOnly && !FileManager.default.fileExists(atPath: wavURL($0.id).path) }

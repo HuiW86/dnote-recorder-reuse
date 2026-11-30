@@ -408,6 +408,10 @@ nonisolated struct Recording: Identifiable, Equatable, Codable {
     /// 按住键说话（语音输入）记下的：像输入法的历史，不进录音列表、不做 AI 整理（DictationHistory.swift）。
     static let dictationOrigin = "语音输入"
     var isDictation: Bool { origin == Self.dictationOrigin }
+    /// Copied from a D·NOTE card (docs/adr/014). In every build, so a release build reading the
+    /// same library still knows these need the user's say before going to a service (#181 review).
+    static let dnoteCardOrigin = "闻笺录音卡"
+    var isDNoteCard: Bool { origin == Self.dnoteCardOrigin }
     /// 语音输入时文字打进了哪个软件（比如「微信」）。
     var typedInto: String?
     /// 用户勾了「英语学习模式」：纪要页显示学习笔记（Study.swift）
@@ -470,7 +474,7 @@ nonisolated struct Recording: Identifiable, Equatable, Codable {
         if isDictation { return .dictation }
         guard let o = origin else { return .bean }
         if o == "得到录音卡" { return .card }
-        if o == "闻笺录音卡" { return .dnote }
+        if o == Self.dnoteCardOrigin { return .dnote }
         if o == "飞书妙记" { return .feishu }
         if o.hasPrefix("Mac") { return .mac }
         if o.hasPrefix("iPhone") { return .iphone }

@@ -52,8 +52,13 @@ extension BeanStore {
     }
 
     /// 转写并整理一条录音。已有文字稿时只重新整理。
-    func process(_ id: UInt32, retranscribe: Bool = false, cloud: Bool = false) {
+    /// automatic: queued by the app on its own, not by the user. Such an entry is checked again when
+    /// its turn comes and skipped if it may no longer go without asking (#181 review).
+    func process(_ id: UInt32, retranscribe: Bool = false, cloud: Bool = false, automatic: Bool = false) {
+        // The user asking for one already queued on its own: it stays queued and now counts as asked.
+        if !automatic, stages[id] == .queued { queuedAutomatically.remove(id) }
         guard recordings.contains(where: { $0.id == id && $0.downloaded }), stages[id] == nil else { return }
+        if automatic { queuedAutomatically.insert(id) }
         // 重新转写：旧文字稿先留着，新的转出来了再换；转失败了旧的还在
         if retranscribe { retranscribing.insert(id) }
         if cloud { viaCloud.insert(id) }
@@ -64,6 +69,14 @@ extension BeanStore {
             while let self {
                 while !self.workQueue.isEmpty {
                     let next = self.workQueue.removeFirst()
+                    if self.queuedAutomatically.remove(next) != nil,
+                       let r = self.recordings.first(where: { $0.id == next }), !self.mayProcessWithoutAsking(r) {
+                        self.retranscribing.remove(next)
+                        self.viaCloud.remove(next)
+                        self.stages[next] = nil
+                        self.addLog("自动整理跳过 \(next)：录音卡的自动转写开关已关")
+                        continue
+                    }
                     await self.run(next)
                     self.retranscribing.remove(next)
                     self.viaCloud.remove(next)
@@ -336,7 +349,7 @@ extension BeanStore {
         saveLibrary()
         // 场景换了，栏目也跟着换，重新整理一遍。Picking a scene is not asking to send a card
         // recording to a service: with the card switch off it waits for 「重新整理纪要」 (#181 review).
-        if recordings[i].transcript != nil, analysisAvailable, mayProcessWithoutAsking(recordings[i]) { process(id) }
+        if recordings[i].transcript != nil, analysisAvailable, mayProcessWithoutAsking(recordings[i]) { process(id, automatic: true) }
     }
 
     func toggleTodo(_ id: UInt32, _ todo: UUID) {
@@ -898,16 +911,19 @@ extension BeanStore {
         guard analysisAvailable else { return }
         recordings.filter { $0.transcript != nil && ($0.analyzedBy == nil || $0.analyzedBy == "关键词规则") && stages[$0.id] == nil && !$0.isDictation }
             .filter { userAsked || mayProcessWithoutAsking($0) }
-            .forEach { process($0.id) }
+            .forEach { process($0.id, automatic: !userAsked) }
     }
 
     /// D·NOTE card recordings go to a service on their own only when the card panel's
     /// 「复制过来后自动转写并整理」 is on (docs/adr/014); everything else as before.
     func mayProcessWithoutAsking(_ r: Recording) -> Bool {
+        guard r.isDNoteCard else { return true }
         #if DEBUG
-        if r.origin == DNoteBridge.origin { return dnote.autoProcess }
+        return dnote.autoProcess
+        #else
+        // A release build has no card panel, so no switch to say yes (#181 review).
+        return false
         #endif
-        return true
     }
 
     var roughCount: Int { recordings.filter { $0.transcript != nil && $0.analyzedBy == "关键词规则" && !$0.isDictation }.count }
