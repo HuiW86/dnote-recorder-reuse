@@ -231,6 +231,10 @@ final class BeanStore {
     @ObservationIgnored private let ble = BLEClient()
     /// 得到 AI 录音卡（CardSync.swift）：和录音豆各连各的，下载下来的录音进同一个录音库。
     let card = CardSync()
+    #if DEBUG
+    /// D·NOTE cards through ReviveKit (App/DNote, docs/adr/014): copied read-only, then into this library.
+    let dnote = DNoteBridge()
+    #endif
     @ObservationIgnored private var crypto = CryptoSession()
     @ObservationIgnored private var job: PullJob?
     @ObservationIgnored private var listPages: [RemoteFile] = []
@@ -272,7 +276,7 @@ final class BeanStore {
 
     let folder: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let dir = base.appendingPathComponent(BeanStore.demo ? "BeanPod/Demo/Recordings" : "BeanPod/Recordings", isDirectory: true)
+        let dir = base.appendingPathComponent(BeanStore.demo ? "RevivePod/Demo/Recordings" : "RevivePod/Recordings", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()
@@ -305,6 +309,9 @@ final class BeanStore {
         guard !Self.demo else { addLog("示例数据模式：\(recordings.count) 条示例录音，不连设备"); return }
         ble.start()
         card.attach(self)
+        #if DEBUG
+        dnote.attach(self)
+        #endif
         // 没有记住的设备时，一打开就开始找，不用先点进设备页
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(1.5))
@@ -1206,7 +1213,7 @@ final class BeanStore {
     }
 
     @ObservationIgnored private let logFile: FileHandle? = {
-        let url = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0].appendingPathComponent("Logs/BeanPod.log")
+        let url = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0].appendingPathComponent("Logs/RevivePod.log")
         if !FileManager.default.fileExists(atPath: url.path) { FileManager.default.createFile(atPath: url.path, contents: nil) }
         let handle = try? FileHandle(forWritingTo: url)
         _ = try? handle?.seekToEnd()

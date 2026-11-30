@@ -1,0 +1,27 @@
+# 闻笺 Mac（试验）
+
+beanpod（andyhuo520/beanpod，MIT，commit `0e883bb`）的 Mac App，加上 D·NOTE 录音卡。为什么这样做、和原版有哪些不同，见 `../docs/adr/014-mac-app-from-beanpod.md`。原版说明在本目录的 `README.md`。
+
+## 在自己的 Mac 上跑
+
+要 macOS 26 或更新、Xcode 26、XcodeGen（`brew install xcodegen`）。
+
+```bash
+cd mac-beanpod
+xcodegen generate
+open RevivePod.xcodeproj
+```
+
+在 Xcode 里选 `BeanPod` 方案、`My Mac`，点运行。**D·NOTE 只在调试版里有**（读卡授权还没解决，#166）。
+
+## 连 D·NOTE 录音卡
+
+1. 打开左侧「设备」，最上面是「录音卡」，点「连接录音卡…」
+2. 如果 iPhone 正连着这张卡，先在 iPhone 的「录音卡」页点「断开连接」
+3. 按一下卡上的录音键唤醒它，在列表里点「连接」
+
+连上后卡上的录音自动复制过来，出现在录音列表里，来源是「录音卡」。Mac 只复制：不删卡上的录音，不改卡和 iPhone 的配对，也不能从 Mac 开始或停止录音。
+
+## 和原版豆仓分开的地方
+
+可以和原版豆仓装在同一台 Mac 上：录音在 `~/Library/Application Support/RevivePod/`，日志在 `~/Library/Logs/RevivePod.log`，命令行工具是 `~/.local/bin/revivepod`，MCP 服务名 `revivepod`、端口 8792。只有本机模型（`Application Support/BeanPod/Models`）两边共用。

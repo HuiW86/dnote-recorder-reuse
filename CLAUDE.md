@@ -48,6 +48,8 @@ xcodebuild test -project DNoteProbe.xcodeproj -scheme DNoteProbe -destination 'p
 cd app/ReviveKit && swift test --disable-xctest   # 单元 + 模拟卡集成测试，在 macOS 上跑，不需要模拟器
 app/ReviveKit/scripts/linux-test.sh [--install]    # 没有 macOS 时（云端容器）：只用 Foundation 的那部分测试，约 250 个；不能代替 macOS 的 CI
 cd app && xcodegen generate && xcodebuild build -project Revive.xcodeproj -scheme Revive -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
+# Mac 试验版（mac-beanpod/，beanpod 的 Mac App 加 D·NOTE，ADR-014）：要 macOS 26+；测试音频先按 .github/workflows/mac-pod-ci.yml 下载
+cd mac-beanpod && swift test --disable-xctest && xcodegen generate && open RevivePod.xcodeproj   # 在 Xcode 里选 BeanPod 方案跑调试版
 scripts/check-m1-rules.sh                         # 禁发命令字（app、client、ios-prototype）与 M1 模块不联网的静态检查（CI 同样会跑）
 python3 scripts/check_evidence.py                 # evidence/ 里没有原始 sn、完整 btaddr、bondId（硬规则 4；ADR-006 的旧文件单列，CI 同样会跑）
 python3 app/ReviveKit/scripts/make_fixtures.py    # 用 Python 客户端重新生成协议测试样本（Swift 输出须与之逐字节一致）
@@ -68,6 +70,7 @@ TEST_DATABASE_URL=postgresql+psycopg://postgres@127.0.0.1:5432/revive_test .venv
 | 哪个功能在哪个里程碑 | `docs/features.md` |
 | 颜色、字号、组件样式、页面结构 | `docs/design-spec.md` |
 | 从 beanpod 借鉴了什么、为什么 | `docs/beanpod-evaluation.md` |
+| Mac 端为什么是 beanpod、D·NOTE 怎么接进去 | `docs/adr/014-mac-app-from-beanpod.md` |
 | 要不要做多语言界面、怎么做 | `docs/i18n-evaluation.md` |
 | 转写引擎怎么比、比的结果 | `docs/asr-evaluation.md` |
 | 纪要提示词和模型怎么比、比的结果 | `docs/summary-evaluation.md` |

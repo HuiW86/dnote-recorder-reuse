@@ -2528,6 +2528,10 @@ struct DeviceView: View {
                 case .connecting: connecting
                 case .idle, .scanning: scanner
                 }
+                #if DEBUG
+                // D·NOTE 录音卡，经闻笺的 ReviveKit 只读复制（App/DNote，docs/adr/014）
+                DNotePanel()
+                #endif
                 // 得到 AI 录音卡：和录音豆各连各的（CardViews.swift）
                 CardPanel()
                 // 手机 App 把录音同步进飞书后，从飞书拉回来（FeishuPanel.swift）
