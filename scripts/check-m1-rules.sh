@@ -90,10 +90,10 @@ if [[ -d "$pod" ]]; then
   fi
   bridge="$pod/App/DNote"
   if [[ -d "$bridge" ]]; then
-    bad=$(grep -rnE '0x(93|94|b0|b1|91|a0|a2)\b|\.delete\(|\bpair\(|unpair|startRecording|stopRecording|deleteAfterSync[[:space:]]*=[[:space:]]*true|CardService\(|URLSession|URLRequest|NWConnection|import[[:space:]]+(Network|Assistant|LinkImport|Account)\b' \
+    bad=$(grep -rnE '0x(93|94|b0|b1|91|a0|a2)\b|\.delete\(|\bpair\(|unpair|startRecording|stopRecording|deleteAfterSync[[:space:]]*=[[:space:]]*true|CardService\(|URLSession|URLRequest|NWConnection|\bprocess\(|processAllPending|upgradeRoughNotes|import[[:space:]]+(Network|Assistant|LinkImport|Account)\b' \
       "$bridge" --include='*.swift' -i || true)
     if [[ -n "$bad" ]]; then
-      echo "FAIL: mac-beanpod/App/DNote must only copy, through CardCopyModel, offline (docs/adr/014; rules 1-3):"
+      echo "FAIL: mac-beanpod/App/DNote must only copy, through CardCopyModel, offline, and never start transcribing (docs/adr/014; rules 1-3):"
       echo "$bad"
       fail=1
     fi

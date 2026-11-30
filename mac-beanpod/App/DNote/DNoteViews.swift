@@ -18,7 +18,7 @@ struct DNotePanel: View {
                     .font(.callout).foregroundStyle(.orange)
             } else if let cards = store.dnote.cards {
                 DNoteStatus(model: cards, connecting: $connecting)
-                DNoteAutoProcess(bridge: store.dnote)
+                DNoteCopyOnlyNote()
             } else {
                 Text("适用于 D·NOTE 录音卡。把卡上的录音复制到这台 Mac：不会删卡上的录音，也不影响卡和 iPhone 的配对。复制过来的录音和其他录音一样转写、整理。")
                     .font(.callout).foregroundStyle(.secondary)
@@ -82,21 +82,14 @@ private struct DNoteStatus: View {
     }
 }
 
-/// Whether card recordings are transcribed and summarized as they arrive. Off by default: the
-/// first connect brings every recording already on the card (#181 review).
-private struct DNoteAutoProcess: View {
-    @Bindable var bridge: DNoteBridge
-
+/// Card recordings are only copied; the app never transcribes or summarizes one on its own
+/// (docs/adr/014): the first connect brings every recording already on the card.
+private struct DNoteCopyOnlyNote: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Toggle("复制过来后自动转写并整理", isOn: $bridge.autoProcess)
-            Text(bridge.autoProcess
-                 ? "复制过来的每条录音（包括卡上原有的全部录音）会按「设置」里的转写和整理方式处理；用的是云端服务时，音频或文字稿会发给那家服务。"
-                 : "关着时只复制到这台 Mac，不转写、不发给任何服务；需要时打开那条录音，点「转写并整理」。")
-                .font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.top, 4)
+        Text("录音卡的录音只复制到这台 Mac，不会自动转写，也不会发给任何服务。需要时打开那条录音，点「转写并整理」。")
+            .font(.caption).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 4)
     }
 }
 

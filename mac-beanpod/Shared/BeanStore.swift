@@ -252,9 +252,6 @@ final class BeanStore {
     @ObservationIgnored var retranscribing: Set<UInt32> = []
     /// 这几条重新转写时走云端（录音页「交给云端重转」），不管平时用哪个引擎。
     @ObservationIgnored var viaCloud: Set<UInt32> = []
-    /// Queued without the user asking (`process(_:automatic:)`): checked again with
-    /// `mayProcessWithoutAsking` when their turn comes, so a switch turned off meanwhile holds.
-    @ObservationIgnored var queuedAutomatically: Set<UInt32> = []
 
     private struct PullJob {
         let id: UInt32

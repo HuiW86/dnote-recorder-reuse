@@ -38,14 +38,6 @@ final class DNoteBridge {
     }
     private static let mirroredKey = "dnoteMirrored"
 
-    /// Card recordings are only copied to disk unless the user turns this on (#181 review): the
-    /// first connect copies every recording already on the card, and beanpod's 自动转写并整理
-    /// would send them all to a cloud service at once. Off by default; the panel says what it does.
-    static let autoProcessKey = "dnoteAutoProcess"
-    var autoProcess: Bool = UserDefaults.standard.bool(forKey: DNoteBridge.autoProcessKey) {
-        didSet { UserDefaults.standard.set(autoProcess, forKey: Self.autoProcessKey) }
-    }
-
     init() {
         mirrored = (UserDefaults.standard.dictionary(forKey: Self.mirroredKey) as? [String: NSNumber] ?? [:])
             .mapValues(\.uint32Value)
@@ -106,7 +98,7 @@ final class DNoteBridge {
             // Ids this bridge ever handed out stay taken, even after the beanpod copy was deleted
             // for good, so a later recording never reuses one (#181 review).
             if let id = store.storeDNoteRecording(ogg: ogg, startedAt: recording.startedAt, cardRecording: recording.id,
-                                                  taken: Set(mirrored.values), process: autoProcess) {
+                                                  taken: Set(mirrored.values)) {
                 mirrored[recording.id.uuidString] = id
             }
         }
@@ -128,8 +120,7 @@ extension BeanStore {
     /// A D·NOTE recording, already stored as Ogg Opus by ReviveKit: kept as .ogg and decoded to
     /// beanpod's 16 kHz WAV for playback and transcription, like `storeCardFile`. Returns the
     /// beanpod id, or nil when it could not be stored.
-    func storeDNoteRecording(ogg: Data, startedAt: Date, cardRecording: UUID? = nil, taken: Set<UInt32> = [],
-                             process processNow: Bool = false) -> UInt32? {
+    func storeDNoteRecording(ogg: Data, startedAt: Date, cardRecording: UUID? = nil, taken: Set<UInt32> = []) -> UInt32? {
         // beanpod numbers 录音豆 recordings by their start second, and its 录音豆 sync matches by
         // that number alone. D·NOTE ids take the upper half (start second | 2^31), which 录音豆
         // seconds do not reach before 2038, so a 录音豆 file never replaces one of these.
@@ -156,8 +147,7 @@ extension BeanStore {
             }
             // No serial, Bluetooth address or bond id in beanpod's log (CLAUDE.md rule 4).
             addLog("录音卡的录音存好了 → \(id)（\(Int(seconds)) 秒）")
-            // Only when the card panel's own switch is on too (DNoteBridge.autoProcess).
-            if processNow, settings.autoProcess { process(id, automatic: true) }
+            // Copied only: transcribing and summarizing wait for the user (docs/adr/014).
             return id
         } catch {
             try? FileManager.default.removeItem(at: oggURL(id))

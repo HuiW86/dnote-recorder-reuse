@@ -52,13 +52,8 @@ extension BeanStore {
     }
 
     /// 转写并整理一条录音。已有文字稿时只重新整理。
-    /// automatic: queued by the app on its own, not by the user. Such an entry is checked again when
-    /// its turn comes and skipped if it may no longer go without asking (#181 review).
-    func process(_ id: UInt32, retranscribe: Bool = false, cloud: Bool = false, automatic: Bool = false) {
-        // The user asking for one already queued on its own: it stays queued and now counts as asked.
-        if !automatic, stages[id] == .queued { queuedAutomatically.remove(id) }
+    func process(_ id: UInt32, retranscribe: Bool = false, cloud: Bool = false) {
         guard recordings.contains(where: { $0.id == id && $0.downloaded }), stages[id] == nil else { return }
-        if automatic { queuedAutomatically.insert(id) }
         // 重新转写：旧文字稿先留着，新的转出来了再换；转失败了旧的还在
         if retranscribe { retranscribing.insert(id) }
         if cloud { viaCloud.insert(id) }
@@ -69,21 +64,13 @@ extension BeanStore {
             while let self {
                 while !self.workQueue.isEmpty {
                     let next = self.workQueue.removeFirst()
-                    let automatic = self.queuedAutomatically.remove(next) != nil
-                    if automatic, !self.stillAllowed(next) {
-                        self.retranscribing.remove(next)
-                        self.viaCloud.remove(next)
-                        self.stages[next] = nil
-                        continue
-                    }
-                    await self.run(next, automatic: automatic)
+                    await self.run(next)
                     self.retranscribing.remove(next)
                     self.viaCloud.remove(next)
                     self.stages[next] = nil
                     self.announceDone(next)
                     // 外语素材：整理完顺手译成目标语言
-                    if self.settings.autoTranslate, !automatic || self.stillAllowed(next),
-                       let r = self.recordings.first(where: { $0.id == next }),
+                    if self.settings.autoTranslate, let r = self.recordings.first(where: { $0.id == next }),
                        r.isMaterial, self.needsTranslation(r) {
                         self.translate(next)
                     }
@@ -145,15 +132,7 @@ extension BeanStore {
 
     private func index(_ id: UInt32) -> Int? { recordings.firstIndex { $0.id == id } }
 
-    /// For work the app queued on its own: may it still go to a service? Checked before each step
-    /// that sends something, since the card switch can be turned off mid-way (#181 review).
-    private func stillAllowed(_ id: UInt32) -> Bool {
-        guard let r = recordings.first(where: { $0.id == id }), !mayProcessWithoutAsking(r) else { return true }
-        addLog("自动整理停在 \(id)：录音卡的自动转写开关已关")
-        return false
-    }
-
-    private func run(_ id: UInt32, automatic: Bool = false) async {
+    private func run(_ id: UInt32) async {
         guard let rec = recordings.first(where: { $0.id == id }) else { return }
 
         // 1. 转写
@@ -209,8 +188,6 @@ extension BeanStore {
             saveLibrary()
             return
         }
-        // The transcript stays; the summary waits for the user to ask.
-        if automatic, !stillAllowed(id) { return }
         stages[id] = .analyzing
         let fixed = recordings[i].sceneLocked ? recordings[i].scene : nil
         var result: Analysis
@@ -260,14 +237,7 @@ extension BeanStore {
             saveLibrary()
             return
         }
-        // Work queued on its own asks again before every request (#181 review); the summary stays.
-        let proceed: @Sendable () async -> Bool = { [weak self] in
-            guard automatic else { return true }
-            return await self?.stillAllowed(id) ?? false
-        }
-        guard await proceed() else { return }
-        let lines = raw.map(\.text)
-        if let cleaned = try? await withLLM({ config in try await Analyzer.polish(lines, config: config, proceed: proceed) }),
+        if let cleaned = try? await withLLM({ config in try await Analyzer.polish(raw.map(\.text), config: config) }),
            let k = index(id), recordings[k].segments.count == cleaned.count {
             for n in cleaned.indices where !cleaned[n].isEmpty { recordings[k].segments[n].clean = applyVocabulary(cleaned[n]) }
             saveLibrary()
@@ -366,7 +336,7 @@ extension BeanStore {
         saveLibrary()
         // 场景换了，栏目也跟着换，重新整理一遍。Picking a scene is not asking to send a card
         // recording to a service: with the card switch off it waits for 「重新整理纪要」 (#181 review).
-        if recordings[i].transcript != nil, analysisAvailable, mayProcessWithoutAsking(recordings[i]) { process(id, automatic: true) }
+        if recordings[i].transcript != nil, analysisAvailable, mayProcessWithoutAsking(recordings[i]) { process(id) }
     }
 
     func toggleTodo(_ id: UInt32, _ todo: UUID) {
@@ -922,25 +892,19 @@ extension BeanStore {
     #endif
 
     /// 有了分析模型之后，把之前只按关键词粗分过类的录音补上完整纪要。
-    /// Run by itself (at launch, after a model test) it skips D·NOTE card recordings unless the
-    /// card panel's switch is on (#181 review); the dashboard's 「全部整理」 is the user asking.
+    /// Run by itself (at launch, after a model test) it skips D·NOTE card recordings (#181 review);
+    /// the dashboard's 「全部整理」 is the user asking.
     func upgradeRoughNotes(userAsked: Bool = false) {
         guard analysisAvailable else { return }
         recordings.filter { $0.transcript != nil && ($0.analyzedBy == nil || $0.analyzedBy == "关键词规则") && stages[$0.id] == nil && !$0.isDictation }
             .filter { userAsked || mayProcessWithoutAsking($0) }
-            .forEach { process($0.id, automatic: !userAsked) }
+            .forEach { process($0.id) }
     }
 
-    /// D·NOTE card recordings go to a service on their own only when the card panel's
-    /// 「复制过来后自动转写并整理」 is on (docs/adr/014); everything else as before.
+    /// D·NOTE card recordings never go to a service on their own, in any build: they are only
+    /// copied, and wait for the user's 「转写并整理」 (docs/adr/014). Everything else as before.
     func mayProcessWithoutAsking(_ r: Recording) -> Bool {
-        guard r.isDNoteCard else { return true }
-        #if DEBUG
-        return dnote.autoProcess
-        #else
-        // A release build has no card panel, so no switch to say yes (#181 review).
-        return false
-        #endif
+        !r.isDNoteCard
     }
 
     var roughCount: Int { recordings.filter { $0.transcript != nil && $0.analyzedBy == "关键词规则" && !$0.isDictation }.count }
