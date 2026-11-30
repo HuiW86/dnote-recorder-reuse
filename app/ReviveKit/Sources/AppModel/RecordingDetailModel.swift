@@ -442,8 +442,8 @@ public final class RecordingDetailModel {
     @ObservationIgnored private var pendingScene: RecordingScene?
     /// The stored transcript when the user asked to transcribe (#153); the result replaces only it.
     @ObservationIgnored private var transcriptAsked: Transcript??
-    /// The stored todos when the user asked for a summary (#153); the result replaces only them.
-    @ObservationIgnored private var summaryAsked: [SummaryTodo]??
+    /// The stored summary when the user asked for one (#153); the result replaces only it.
+    @ObservationIgnored private var summaryAsked: Summary??
 
     private func transcribe(with transcriber: any SpeechTranscribing, path: AIPath?, language: String) {
         guard let recording,
@@ -482,6 +482,9 @@ public final class RecordingDetailModel {
                     let situation = await paths.situation(.transcribe, transcript != nil)
                     let other = AIRoute.alternatives(to: .onDevice, for: .transcribe, in: situation)
                     if case let .choose(options, _) = other, !options.isEmpty {
+                        // The way picked next replaces only what this attempt started on: a line
+                        // fixed while it ran stays (#169 review).
+                        transcriptAsked = .some(startedOn)
                         aiPrompt = .choose(.transcribe, options, because: error.problem, remember: false)
                     }
                 }
@@ -534,7 +537,7 @@ public final class RecordingDetailModel {
             return
         }
         pendingScene = scene
-        summaryAsked = .some((try? library.summary(recordingId: recordingId))?.todos)
+        summaryAsked = .some(try? library.summary(recordingId: recordingId))
         route(.summarize) { situation in AIRoute.decide(.summarize, in: situation) }
     }
 
@@ -547,7 +550,7 @@ public final class RecordingDetailModel {
         guard let transcript, let recording, let config = assistant?.current(),
               jobs.beginSummary(recording.id) else { return }
         let material = Summarizer.material(from: transcript)
-        let asked = summaryAsked ?? (try? library.summary(recordingId: recording.id))?.todos
+        let asked = summaryAsked ?? (try? library.summary(recordingId: recording.id))
         summaryAsked = nil
         Task { [jobs] in
             defer { jobs.endSummary(recording.id) }
@@ -555,7 +558,7 @@ public final class RecordingDetailModel {
                 let draft = try await summarizer.summarize(transcript: material, durationMs: recording.durationMs,
                                                            config: config, fixedScene: scene)
                 // What was stored, with the user's tag rules applied (a deleted tag stays gone).
-                guard let stored = try library.saveSummary(draft.record(recordingId: recording.id), ifTodosStill: asked) else {
+                guard let stored = try library.saveSummary(draft.record(recordingId: recording.id), ifStill: asked) else {
                     keptChangedSummary()
                     return
                 }
@@ -575,12 +578,12 @@ public final class RecordingDetailModel {
     private func summarizeWithAccount(scene: RecordingScene?) {
         guard let transcript, let recording, let make = paths?.accountSummary,
               jobs.beginSummary(recording.id) else { return }
-        let asked = summaryAsked ?? (try? library.summary(recordingId: recording.id))?.todos
+        let asked = summaryAsked ?? (try? library.summary(recordingId: recording.id))
         summaryAsked = nil
         Task { [jobs] in
             defer { jobs.endSummary(recording.id) }
             do {
-                guard let stored = try library.saveSummary(try await make(recording, transcript, scene), ifTodosStill: asked) else {
+                guard let stored = try library.saveSummary(try await make(recording, transcript, scene), ifStill: asked) else {
                     keptChangedSummary()
                     return
                 }

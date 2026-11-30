@@ -24,6 +24,8 @@ private final class PathFixture {
     var onDevice: Result<[TranscriptSegment], TranscriptionError> = .success([TranscriptSegment(startMs: 0, text: "本机")])
     var signedIn = true
     var supported = true
+    /// Runs as a path starts transcribing, before its result (an edit made meanwhile).
+    var whileTranscribing: (@MainActor (AIPath) -> Void)?
 
     init() async throws {
         library = RecordingLibrary(database: try AppDatabase.inMemory(), store: try AudioStore(root: root))
@@ -53,6 +55,7 @@ private final class PathFixture {
                 PathTranscriber(path: path, result: path == .onDevice ? onDevice
                                     : .success([TranscriptSegment(startMs: 0, text: path.rawValue)])) { [unowned self] in
                     used.append($0)
+                    whileTranscribing?($0)
                 }
             },
             preferences: preferences)
@@ -100,6 +103,28 @@ struct AIPathPageTests {
         await waitUntil("transcribed") { model.transcript != nil && !model.isTranscribing }
         #expect(f.used == [.onDevice, .account] && f.preferences.aiConsents == [.uploadAudio])
         #expect(model.transcript?.segments.first?.text == "account")
+    }
+
+    /// #169 review: a line fixed while the phone tried survives the way picked after it failed.
+    @Test func aFixMadeWhileThePhoneTriedSurvivesTheNextWay() async throws {
+        let f = try await PathFixture()
+        try f.library.saveTranscript(Transcript(recordingId: f.recording.id, engine: "t", language: "zh-CN",
+                                                segments: [TranscriptSegment(startMs: 0, text: "原来的")],
+                                                createdAt: Date()))
+        f.onDevice = .failure(.unsupportedLanguage)
+        f.whileTranscribing = { [unowned f] path in
+            guard path == .onDevice else { return }
+            _ = try? f.library.editTranscriptLine(recordingId: f.recording.id, index: 0, to: "这一整句是我补上的")
+        }
+        let model = f.model()
+        model.transcribeAgain()  // as transcribed: no confirmation
+        await waitUntil("list") { model.aiPrompt != nil }
+        model.pick(.account)
+        await waitUntil("confirm") { model.aiPrompt != nil }
+        model.agree()
+        await waitUntil("done") { f.used == [.onDevice, .account] && !model.isTranscribing }
+        #expect(try f.library.transcript(recordingId: f.recording.id)?.segments.first?.text == "这一整句是我补上的")
+        #expect(model.toast?.text.contains("没有替换") == true)
     }
 
     @Test func aPickForOneRecordingIsNotTheDefault() async throws {

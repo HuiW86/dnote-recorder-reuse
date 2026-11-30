@@ -689,21 +689,26 @@ struct RecordingLibraryTests {
         var r = recording(id, device: UUID(), path: path)
         r.deviceId = nil
         try lib.database.writer.write { db in try r.insert(db) }
-        func summary(_ todos: [SummaryTodo]) -> Summary {
-            Summary(recordingId: id, scene: "meeting", title: "T", summary: "S", sections: [], todos: todos,
+        func summary(_ todos: [SummaryTodo], text: String = "S") -> Summary {
+            Summary(recordingId: id, scene: "meeting", title: "T", summary: text, sections: [], todos: todos,
                     tags: [], people: [], model: "m", createdAt: Date())
         }
         // The first summary: there was none when it was asked for.
-        #expect(try lib.saveSummary(summary([SummaryTodo(text: "a")]), ifTodosStill: nil) != nil)
-        let asked = try #require(try lib.summary(recordingId: id)?.todos)
+        #expect(try lib.saveSummary(summary([SummaryTodo(text: "a")]), ifStill: nil) != nil)
+        let asked = try lib.summary(recordingId: id)
         try lib.setTodoDone(recordingId: id, index: 0, text: "a", done: true)  // ticked while it was made
-        #expect(try lib.saveSummary(summary([SummaryTodo(text: "b")]), ifTodosStill: asked) == nil)
+        #expect(try lib.saveSummary(summary([SummaryTodo(text: "b")]), ifStill: asked) == nil)
         #expect(try lib.summary(recordingId: id)?.todos == [SummaryTodo(text: "a", done: true)])
-        // Asked for with the tick in place: stored.
-        let now = try #require(try lib.summary(recordingId: id)?.todos)
-        #expect(try lib.saveSummary(summary([SummaryTodo(text: "b")]), ifTodosStill: now)?.todos.map(\.text) == ["b"])
+        // Asked for over what is stored now: stored.
+        #expect(try lib.saveSummary(summary([SummaryTodo(text: "b")]), ifStill: try lib.summary(recordingId: id))?
+            .todos.map(\.text) == ["b"])
+        // Another summary stored meanwhile with the same todos but other text still wins.
+        let before = try lib.summary(recordingId: id)
+        try lib.saveSummary(summary([SummaryTodo(text: "b")], text: "录完自动整理的新正文"))
+        #expect(try lib.saveSummary(summary([SummaryTodo(text: "b")]), ifStill: before) == nil)
+        #expect(try lib.summary(recordingId: id)?.summary == "录完自动整理的新正文")
         // There is a summary now, so one asked for when there was none does not replace it.
-        #expect(try lib.saveSummary(summary([SummaryTodo(text: "c")]), ifTodosStill: nil) == nil)
+        #expect(try lib.saveSummary(summary([SummaryTodo(text: "c")]), ifStill: nil) == nil)
     }
 
     /// #153: a transcription done again is stored only over the transcript it started on; a line

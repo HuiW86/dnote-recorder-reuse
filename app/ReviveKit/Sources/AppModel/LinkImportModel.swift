@@ -119,6 +119,8 @@ public final class LinkImportModel {
     /// 停止下载: the download stops and nothing is stored; an episode picked from a show goes back
     /// to that show's list instead of an empty field (#153).
     public func stopDownload() {
+        // A confirmation left open after the download finished or failed changes nothing.
+        guard isDownloading else { return }
         let back = list
         cancel()
         if let back { phase = .choosing(show: back.show, episodes: back.episodes) }

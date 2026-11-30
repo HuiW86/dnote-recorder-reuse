@@ -55,6 +55,8 @@ struct LinkImportSheet: View {
         } message: {
             Text("已下载的部分不会保留，不影响已有录音。停止后可以重新选一期，或换个链接导入。")
         }
+        // The download ended while 停止下载？ was open: there is nothing left to stop.
+        .onChange(of: model.isDownloading) { _, downloading in if !downloading { confirmingStop = false } }
         .interactiveDismissDisabled(model.isBusy)
         .onAppear { fieldFocused = model.text.isEmpty }
         .onChange(of: model.phase) { _, phase in

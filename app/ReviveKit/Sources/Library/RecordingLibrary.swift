@@ -794,12 +794,13 @@ public final class RecordingLibrary: Sendable {
         }
     }
 
-    /// A summary made again (#153): stored only if the todos are still as they were when it was
-    /// asked for (`expected`; nil, there was no summary), checked in the same transaction. A tick
-    /// made meanwhile, or another summary stored meanwhile, wins: nil, and nothing changes.
-    public func saveSummary(_ summary: Summary, ifTodosStill expected: [SummaryTodo]?) throws -> Summary? {
+    /// A summary made again (#153): stored only if the stored summary is still the one it was
+    /// asked for over (`expected`, read from the database; nil, there was none), checked in the
+    /// same transaction. A tick made meanwhile, or another summary stored meanwhile (even with the
+    /// same todos), wins: nil, and nothing changes.
+    public func saveSummary(_ summary: Summary, ifStill expected: Summary?) throws -> Summary? {
         try database.writer.write { db in
-            guard try Summary.fetchOne(db, key: summary.recordingId)?.todos == expected else { return nil }
+            guard try Summary.fetchOne(db, key: summary.recordingId) == expected else { return nil }
             var summary = summary
             summary.tags = TagRule.apply(try TagRule.fetchAll(db), to: summary.tags)
             try summary.save(db)
