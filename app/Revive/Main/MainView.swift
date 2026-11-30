@@ -74,7 +74,6 @@ private struct MainContent: View {
     @State private var showsStage = false
     /// Recording with the phone's microphone (features.md X18).
     @State private var showsPhoneStage = false
-    @State private var phoneConsent = false
     /// Toasts of the 录音卡 tab's page, shown in the top stack.
     @State private var cardToast: Toast?
     /// The card `cardToast` is about; it shows only while that card is the current one.
@@ -164,16 +163,6 @@ private struct MainContent: View {
                 }
             }
         }
-        .sheet(isPresented: $phoneConsent) {
-            ConsentSheet {
-                env.preferences.recordingConsentGiven = true
-                phoneConsent = false
-                startPhoneRecording()
-            }
-        }
-        .sheet(isPresented: $model.showsConsent) {
-            ConsentSheet { model.consentConfirmed() }
-        }
         // Adding a card on P08 drops the current one; if the new one was not paired, wait for
         // the current card again.
         .sheet(isPresented: $showsSwitcher, onDismiss: { model.start() }) {
@@ -220,7 +209,7 @@ private struct MainContent: View {
         .onChange(of: model.status) { old, new in
             let wasRecording = old == .recording || old == .paused
             let isRecording = new == .recording || new == .paused
-            if isRecording, !wasRecording, !model.showsConsent, !showsSwitcher {
+            if isRecording, !wasRecording, !showsSwitcher {
                 showsStage = true
             } else if !isRecording {
                 showsStage = false
@@ -383,13 +372,9 @@ private struct MainContent: View {
         }
     }
 
-    /// Asks for consent once (P04), then starts the phone recorder and opens its page.
+    /// Starts the phone recorder and opens its page; no confirmation step in front (P04 removed).
     private func startPhoneRecording() {
         guard let recorder = env.phoneRecorder else { return }
-        guard env.preferences.recordingConsentGiven else {
-            phoneConsent = true
-            return
-        }
         guard !startingPhone else { return }
         startingPhone = true
         // An old recording still playing would be heard by the microphone (X18).
@@ -468,7 +453,9 @@ private struct BottomBar: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 0) {
+        // The key sits inside the bar, centred on the tab icons: it never pokes out over the
+        // page above (it covered the last row of every list, 2026-11-30 screenshots).
+        HStack(alignment: .center, spacing: 0) {
             item(.overview)
             item(.recordings)
             recordKey.frame(maxWidth: .infinity)
@@ -476,7 +463,8 @@ private struct BottomBar: View {
             item(.card)
         }
         .padding(.horizontal, 8)
-        .padding(.top, 6)
+        .padding(.top, 8)
+        .padding(.bottom, 2)
         // Like the system tab bar: the bar stops growing at the largest standard size.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .background(Theme.surface)
@@ -536,9 +524,10 @@ private struct BottomBar: View {
         return Button(action: recordTapped) {
             ZStack {
                 Circle()
-                    .fill(Theme.record)
-                    .frame(width: 60, height: 60)
-                    .shadow(color: Theme.shadow, radius: 8, y: 4)
+                    .fill(LinearGradient(colors: [Theme.record, Theme.recordDeep],
+                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 54, height: 54)
+                    .shadow(color: Theme.recordGlow, radius: 8, y: 3)
                 if isRecording {
                     TimelineView(.periodic(from: .now, by: 1)) { context in
                         Text(seconds(at: context.date).map { RecordingText.clock(seconds: $0) } ?? "")
@@ -548,7 +537,7 @@ private struct BottomBar: View {
                             .foregroundStyle(Theme.onDark.opacity(isPaused ? 0.6 : 1))
                             .padding(.horizontal, 6)
                     }
-                    .frame(width: 60, height: 60)
+                    .frame(width: 54, height: 54)
                     .motionTransition(.pop)
                 } else if busy {
                     ProgressView().tint(Theme.onDark)
@@ -556,14 +545,13 @@ private struct BottomBar: View {
                 } else {
                     // The dot grows back out of the time when a recording ends, and shrinks
                     // into it when one starts: the same key, now in another state.
-                    Circle().fill(Theme.onDark).frame(width: 20, height: 20)
+                    Circle().fill(Theme.onDark).frame(width: 18, height: 18)
                         .motionTransition(.pop)
                 }
             }
             .motion(Motion.standard, value: keyState)
             .motion(Motion.standard, value: isPaused)
-            // A little higher than the tabs beside it, so it reads as the one action.
-            .offset(y: -8)
+            .frame(minWidth: 54, minHeight: 54)
         }
         .buttonStyle(.pressable)
         .disabled(model.pendingCommand != nil && !phoneRecording)

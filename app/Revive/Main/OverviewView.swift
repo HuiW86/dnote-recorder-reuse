@@ -18,10 +18,17 @@ struct OverviewView: View {
     var body: some View {
         List {
             Section {
-                Text("总览")
-                    .font(.largeTitle.bold())
-                    .foregroundStyle(Theme.ink)
-                    .accessibilityAddTraits(.isHeader)
+                // A greeting and what is waiting, instead of the tab's name (beanpod's 总览).
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(Self.greeting(at: Date()))
+                        .font(.largeTitle.bold())
+                        .foregroundStyle(Theme.ink)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(waitingText)
+                        .font(.title3)
+                        .foregroundStyle(Theme.inkMuted)
+                }
+                .padding(.vertical, 8)
                 if let problem = model.session.bluetoothProblem {
                     // The same banner as 录音, with 去设置 when it can help.
                     BluetoothBanner(problem: problem)
@@ -112,6 +119,22 @@ struct OverviewView: View {
         // As on 录音: pulling down syncs, or connects again after 断开连接.
         .refreshable { await model.refresh() }
         // Its toasts show in MainContent's top stack, under 留着 / 不要.
+    }
+
+    /// 早上好 / 中午好 / 下午好 / 晚上好 / 夜深了, by the phone's clock.
+    static func greeting(at date: Date) -> String {
+        switch Calendar.current.component(.hour, from: date) {
+        case 5..<11: "早上好"
+        case 11..<13: "中午好"
+        case 13..<18: "下午好"
+        case 18..<24: "晚上好"
+        default: "夜深了"
+        }
+    }
+
+    private var waitingText: String {
+        let count = overview.openTodoCount + (overview.untranscribedText == nil ? 0 : 1) + (needsAIService ? 1 : 0)
+        return count == 0 ? "暂时没有要处理的事" : "有 \(count) 件事要处理"
     }
 
     private var hasAttention: Bool {

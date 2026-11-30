@@ -42,7 +42,8 @@ struct RecordingDetailModelTests {
         let f = try await DetailFixture()
         let model = RecordingDetailModel(recordingId: f.recording.id, library: f.library, player: f.player)
         #expect(model.title == "11月7日 14:02")
-        #expect(model.startedAtText == "2026-11-07 14:02:11")
+        // "11月7日 14:02", with the year in front once it is not this year.
+        #expect(model.startedAtText.hasSuffix("11月7日 14:02"))
         #expect(model.durationText == "2 秒")
         #expect(!model.audioMissing)
 

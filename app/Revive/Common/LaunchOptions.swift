@@ -14,10 +14,11 @@ enum LaunchOptions {
         string("startPane").flatMap(DetailPane.init(rawValue:))
     }
 
-    /// `-openRecording first` opens the newest recording; a UUID opens that one.
+    /// `-openRecording first` opens the newest recording, `last` the oldest; a UUID opens that one.
     static func openRecording(in recordings: [Recording]) -> UUID? {
         guard let value = string("openRecording") else { return nil }
         if value == "first" { return recordings.first?.id }
+        if value == "last" { return recordings.last?.id }
         return UUID(uuidString: value)
     }
 

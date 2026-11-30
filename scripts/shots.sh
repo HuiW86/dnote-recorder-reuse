@@ -44,5 +44,8 @@ for appearance in light dark; do
   shot "$appearance-detail-summary" "${a[@]}" -startTab recordings -openRecording first -startPane summary
   shot "$appearance-detail-transcript" "${a[@]}" -startTab recordings -openRecording first -startPane transcript
   shot "$appearance-detail-rewrite" "${a[@]}" -startTab recordings -openRecording first -startPane rewrite
+  # The oldest demo recording has no text yet: what 转成文字 looks like.
+  shot "$appearance-untranscribed-summary" "${a[@]}" -startTab recordings -openRecording last -startPane summary
+  shot "$appearance-untranscribed-transcript" "${a[@]}" -startTab recordings -openRecording last -startPane transcript
 done
 xcrun simctl terminate "$udid" "$bundle" >/dev/null 2>&1 || true

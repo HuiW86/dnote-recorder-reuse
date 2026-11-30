@@ -128,8 +128,6 @@ public final class HomeModel {
     /// The recording command waiting for the card's reply; other controls are disabled meanwhile.
     public private(set) var pendingCommand: Command?
     public var toast: Toast?
-    /// P04 is shown before the first recording started from the app.
-    public var showsConsent = false
     public var prompt: HomePrompt?
     /// The recording that just ended, while "留着 / 不要" is offered (features.md X10).
     public private(set) var justRecorded: FinishedRecording?
@@ -351,18 +349,9 @@ public final class HomeModel {
         }
     }
 
+    /// The record key starts at once: no confirmation step in front of it (product-spec.md P04,
+    /// removed 2026-11-30). `HomeModelTests.recordKeyStartsAtOnce` holds this.
     public func startTapped() {
-        if preferences.recordingConsentGiven {
-            run(.start)
-        } else {
-            showsConsent = true
-        }
-    }
-
-    /// "开始录音" on P04, after ticking the consent box.
-    public func consentConfirmed() {
-        preferences.recordingConsentGiven = true
-        showsConsent = false
         run(.start)
     }
 

@@ -1,0 +1,39 @@
+name: ui-shots
+
+# Screenshots of every main page (scripts/shots.sh) with the demo library, light and dark, so a
+# UI change can be looked at without a Mac. Runs on pushes to ui/** branches, or by hand.
+on:
+  push:
+    branches: ["ui/**"]
+    paths: ["app/**", "scripts/shots.sh", ".github/workflows/ui-shots.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: ui-shots-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shots:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: app/build/shots-derived/SourcePackages
+          key: shots-spm-${{ runner.os }}-${{ hashFiles('app/ReviveKit/Package.resolved') }}
+      - name: Pick a simulator
+        id: sim
+        run: |
+          name="$(xcrun simctl list devices available | grep -oE 'iPhone 1[6-9] Pro \(' | head -1 | sed 's/ ($//')"
+          echo "name=${name:-iPhone 17 Pro}" >> "$GITHUB_OUTPUT"
+          echo "simulator: ${name}"
+      - name: Screenshots
+        run: |
+          brew install xcodegen
+          SIM="${{ steps.sim.outputs.name }}" WAIT=7 scripts/shots.sh "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shots-${{ github.sha }}
+          path: ${{ runner.temp }}/shots
+          retention-days: 14
