@@ -728,6 +728,7 @@ extension RecordingDetailContent {
             if model.canSummarize || model.summary != nil { Text(model.summaryFootnote) }
         }
         .listRowBackground(Color.clear)
+        .listSectionSeparator(.hidden)
     }
 
     /// 文字稿 (features.md X9): made on this phone; tapping a line plays from there.
@@ -862,6 +863,8 @@ extension RecordingDetailContent {
             }
             .listRowBackground(Color.clear)
         } footer: {
+            // An empty footer still draws a band in the system background (2026-11-30 shots).
+            if hasTranscriptFooter {
             VStack(alignment: .leading, spacing: 4) {
                 if let transcript = model.transcript, !transcript.segments.isEmpty {
                     // The long press is otherwise invisible.
@@ -875,7 +878,14 @@ extension RecordingDetailContent {
                     Text("润色时，文字稿会发送给你在设置里填的 AI 服务；原文保留，可以恢复。")
                 }
             }
+            }
         }
+        .listSectionSeparator(.hidden)
+    }
+
+    private var hasTranscriptFooter: Bool {
+        !(model.transcript?.segments.isEmpty ?? true) || (model.canTranscribe && model.transcript != nil)
+            || model.canPolish || model.transcript?.isPolished == true
     }
 }
 
