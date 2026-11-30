@@ -711,6 +711,26 @@ struct RecordingLibraryTests {
         #expect(try lib.saveSummary(summary([SummaryTodo(text: "c")]), ifStill: nil) == nil)
     }
 
+    /// #153: 恢复原文 after a polish drops the polish and the fixes made to it, so transcribing
+    /// again no longer has the user's work to protect (unless the lines were fixed before).
+    @Test func restoringTheOriginalLeavesNoEditBehind() throws {
+        let (lib, root) = try makeLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID()
+        let path = try lib.store.storeAudio(Data("OggS".utf8), id: id)
+        var r = recording(id, device: UUID(), path: path)
+        r.deviceId = nil
+        try lib.database.writer.write { db in try r.insert(db) }
+        try lib.saveTranscript(Transcript(recordingId: id, engine: "t", language: "zh-CN",
+                                          segments: [TranscriptSegment(startMs: 0, text: "原文")], createdAt: Date()))
+        _ = try lib.savePolishedTranscript(recordingId: id, texts: ["润色后的句子"])
+        try lib.editTranscriptLine(recordingId: id, index: 0, to: "在润色稿上再改一句")
+        #expect(try lib.transcript(recordingId: id)?.hasUserWork == true)  // polished
+        _ = try lib.restoreOriginalTranscript(recordingId: id)
+        let restored = try #require(try lib.transcript(recordingId: id))
+        #expect(restored.segments.first?.text == "原文" && !restored.hasUserWork)
+    }
+
     /// #153: a transcription done again is stored only over the transcript it started on; a line
     /// fixed meanwhile wins.
     @Test func transcriptionDoneAgainYieldsToAFixMadeMeanwhile() throws {

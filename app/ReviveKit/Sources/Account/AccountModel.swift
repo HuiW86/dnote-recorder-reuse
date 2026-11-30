@@ -115,7 +115,9 @@ public final class AccountModel {
     /// A code was sent, but to another number than the one in the field now: 登录 stays off, and
     /// the page says why instead of going grey without a word (#153).
     public var codeIsForAnotherNumber: Bool {
-        guard let codeTarget, let typed = Self.normalizedPhone(phone) else { return false }
+        // Only a code sent to a phone counts; one sent to an email is not about this field.
+        guard let codeTarget, Self.normalizedPhone(codeTarget) != nil,
+              let typed = Self.normalizedPhone(phone) else { return false }
         return codeTarget != typed
     }
 

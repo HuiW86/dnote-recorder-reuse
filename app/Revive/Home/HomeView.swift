@@ -256,6 +256,9 @@ struct RecordingsView: View {
                             .frame(minHeight: 36)
                             .background(selected ? Theme.accent : Theme.surface, in: Capsule())
                             .overlay(Capsule().strokeBorder(selected ? Color.clear : Theme.line))
+                            // 36 to look at, 44 to tap (design-spec.md §2.2, #153).
+                            .padding(.vertical, 4)
+                            .contentShape(Rectangle())
                             // Only the chip animates: the list below changes at once, as a
                             // long list re-laid out under an animation would stutter.
                             .motion(Motion.tap, value: selected)
@@ -274,6 +277,9 @@ struct RecordingsView: View {
                             .frame(minHeight: 36)
                             .background(selected ? Theme.accent : Theme.surface, in: Capsule())
                             .overlay(Capsule().strokeBorder(selected ? Color.clear : Theme.line))
+                            // 36 to look at, 44 to tap (design-spec.md §2.2, #153).
+                            .padding(.vertical, 4)
+                            .contentShape(Rectangle())
                             // Only the chip animates: the list below changes at once, as a
                             // long list re-laid out under an animation would stutter.
                             .motion(Motion.tap, value: selected)
@@ -292,6 +298,9 @@ struct RecordingsView: View {
                             .frame(minHeight: 36)
                             .background(selected ? Theme.accent : Theme.surface, in: Capsule())
                             .overlay(Capsule().strokeBorder(selected ? Color.clear : Theme.line))
+                            // 36 to look at, 44 to tap (design-spec.md §2.2, #153).
+                            .padding(.vertical, 4)
+                            .contentShape(Rectangle())
                             // Only the chip animates: the list below changes at once, as a
                             // long list re-laid out under an animation would stutter.
                             .motion(Motion.tap, value: selected)

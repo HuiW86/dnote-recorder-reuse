@@ -70,6 +70,11 @@ extension EnvironmentValues {
     /// Set on the tabs: the 录音卡 tab's page hands its toasts, with the card they are about, to
     /// MainContent's top stack instead of drawing them where 留着 / 不要 floats.
     @Entry var tabToast: (@MainActor (Toast, UUID) -> Void)?
+
+    /// False while the page's tab is not the one shown. The four tabs' stacks stay alive behind
+    /// the shown one, so switching tabs does not run `onDisappear`; a page that acts on leaving
+    /// (AI 服务's 离开即保存) watches this as well.
+    @Entry var tabIsShown: Bool = true
 }
 
 /// System share sheet for a file (product-spec.md P06 export).

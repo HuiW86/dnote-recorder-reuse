@@ -11,6 +11,9 @@ struct KnowledgeView: View {
     let env: AppEnvironment
     @State private var query = ""
     @State private var question = ""
+    /// The question last sent, until its answer starts: put back if it fails before a word
+    /// arrives (#172 review), unless the user has typed another meanwhile.
+    @State private var sentQuestion: String?
 
     var body: some View {
         List {
@@ -84,6 +87,7 @@ struct KnowledgeView: View {
         // The answer opening under the question, its sources arriving, 停止 turning into
         // 清除回答. Search results are not animated: they change with every key typed.
         .motion(Motion.standard, reduced: .instant, value: questions.isAsking)
+        .onChange(of: questions.isAsking) { _, asking in if !asking { askEnded() } }
         .motion(Motion.standard, reduced: .instant, value: questions.answer?.id)
         .motion(Motion.standard, reduced: .instant, value: questions.answer?.text.isEmpty)
         .motion(Motion.standard, reduced: .instant, value: questions.answer?.sources.count)
@@ -117,6 +121,26 @@ extension KnowledgeView {
     }
 
     /// "问问你的录音": the question, the answer with the recordings it cited (features.md G3).
+    /// Asks, and empties the field once the question is on its way (#153): the answer shows the
+    /// question, and the next one starts from an empty field.
+    fileprivate func send() {
+        // Another question is still being answered: this one is not sent, so its draft stays.
+        guard !questions.isAsking else { return }
+        let asked = question
+        questions.ask(asked)
+        if questions.isAsking {
+            sentQuestion = asked
+            question = ""
+        }
+    }
+
+    /// The ask ended: a failure before any answer text gives the question back.
+    fileprivate func askEnded() {
+        defer { sentQuestion = nil }
+        guard let sent = sentQuestion, question.isEmpty else { return }
+        if questions.answer?.text.isEmpty ?? true { question = sent }
+    }
+
     @ViewBuilder fileprivate var askSection: some View {
         Section {
             if questions.isConfigured {
@@ -124,18 +148,27 @@ extension KnowledgeView {
                     TextField("问问你的录音", text: $question, axis: .vertical)
                         .lineLimit(1...4)
                         .submitLabel(.send)
-                        .onSubmit { questions.ask(question) }
+                        .onSubmit { send() }
                     if questions.isAsking {
                         ProgressView().motionTransition(.fade)
                     } else {
-                        Button("提问") { questions.ask(question) }
+                        Button("提问") { send() }
                             .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                             .motionTransition(.fade)
                     }
                 }
                 if let answer = questions.answer {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(answer.question).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(answer.question).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                            Spacer(minLength: 8)
+                            // 停止 by the question, where it is while the answer grows below (#153).
+                            if answer.isStreaming {
+                                Button("停止") { withMotion(Motion.standard, reduced: .instant) { questions.clear() } }
+                                    .font(.subheadline)
+                                    .buttonStyle(.borderless)
+                            }
+                        }
                         // G3 "SSE 流式": the answer fills in as it arrives.
                         if answer.text.isEmpty, answer.isStreaming {
                             Text("正在生成回答…").font(.subheadline).foregroundStyle(Theme.inkMuted)
@@ -157,9 +190,11 @@ extension KnowledgeView {
                             }
                         }
                     }
-                    Button(answer.isStreaming ? "停止" : "清除回答") { withMotion(Motion.standard, reduced: .instant) { questions.clear() } }
-                        .font(.subheadline)
-                        .contentTransition(.opacity)
+                    if !answer.isStreaming {
+                        Button("清除回答") { withMotion(Motion.standard, reduced: .instant) { questions.clear() } }
+                            .font(.subheadline)
+                            .motionTransition(.fade)
+                    }
                 }
             } else {
                 NavigationLink(value: Route.assistant) {

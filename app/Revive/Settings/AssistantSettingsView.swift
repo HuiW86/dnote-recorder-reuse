@@ -6,6 +6,7 @@ import SwiftUI
 struct AssistantSettingsView: View {
     @State private var model: AssistantSettingsModel
     @State private var confirmingClear = false
+    @Environment(\.tabIsShown) private var tabIsShown
     /// Called once the service is stored; the sheet a task opened this page in closes on it.
     private let onSaved: () -> Void
 
@@ -104,6 +105,8 @@ struct AssistantSettingsView: View {
         .toast($model.toast)
         // A filled-in form is kept even without 保存; half a service is not stored.
         .onDisappear { model.saveOnLeave() }
+        // Switching tabs leaves the page too, without onDisappear (#153).
+        .onChange(of: tabIsShown) { _, shown in if !shown { model.saveOnLeave() } }
         .onChange(of: model.savedCount) { _, _ in if model.isConfigured { onSaved() } }
         .confirmationDialog("清除 AI 服务？", isPresented: $confirmingClear, titleVisibility: .visible) {
             Button("清除", role: .destructive) { model.clear() }

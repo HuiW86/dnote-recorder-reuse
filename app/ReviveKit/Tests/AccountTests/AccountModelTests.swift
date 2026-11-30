@@ -103,6 +103,8 @@ struct AccountModelTests {
         await model.submitEmail()
         clock.advance(60)
         #expect(model.emailStep == .verify && !model.canResendEmailCode)
+        model.phone = "13812345678"
+        #expect(!model.codeIsForAnotherNumber)  // the code went to an email, not to a phone
         await model.resendEmailCode()
         #expect(stub.requests.count == 1)  // nothing sent from 验证邮箱
 
