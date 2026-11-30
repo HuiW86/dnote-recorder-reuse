@@ -530,7 +530,7 @@ extension RecordingDetailContent {
                 if model.transcript == nil, model.summary == nil {
                     if model.canTranscribe {
                         TranscribeCallout(model: model,
-                                          reason: "有了文字，再设置好 AI 服务，就能把这条录音改写成文章、邮件，或直接提问。") {
+                                          reason: "转成文字、再设置好 AI 服务后，就能改写成文章、邮件，或对这条录音提问。") {
                             pane = .transcript
                             model.transcribe()
                         }
@@ -688,14 +688,27 @@ extension RecordingDetailContent {
             if model.isSummarizing {
                 HStack(spacing: 8) {
                     ProgressView()
-                    Text("正在整理纪要…").font(.subheadline).foregroundStyle(Theme.inkMuted)
+                    Text("正在生成纪要").font(.subheadline).foregroundStyle(Theme.inkMuted)
                 }
             } else if model.canSummarize {
                 if model.summary == nil {
                     // The next step on a page with text but no summary: as loud as 转成文字.
-                    Button { model.summarizeAgain() } label: { Label("生成纪要", systemImage: "sparkles") }
-                        .buttonStyle(.primary)
-                        .calloutRow()
+                    VStack(alignment: .leading, spacing: 14) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("还没有纪要")
+                                .font(.headline)
+                                .foregroundStyle(Theme.ink)
+                                .accessibilityAddTraits(.isHeader)
+                            Text("把文字稿整理成摘要、要点和待办。")
+                                .font(.subheadline)
+                                .foregroundStyle(Theme.inkMuted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Button { model.summarizeAgain() } label: { Label("生成纪要", systemImage: "sparkles") }
+                            .buttonStyle(.primary)
+                    }
+                    .card()
+                    .calloutRow()
                 } else {
                     Button("重新生成纪要", systemImage: "arrow.clockwise") { model.summarizeAgain() }
                         .font(.subheadline)
@@ -704,7 +717,7 @@ extension RecordingDetailContent {
                 Text(hint).font(.subheadline).foregroundStyle(Theme.inkMuted)
             } else if model.transcript == nil, model.canTranscribe {
                 // No text yet: the one step that leads to a summary, right here.
-                TranscribeCallout(model: model, reason: "纪要从文字稿整理而来。转成文字后，就能生成纪要和待办。") {
+                TranscribeCallout(model: model, reason: "先转成文字，才能生成纪要和待办。") {
                     pane = .transcript
                     model.transcribe()
                 }
@@ -794,7 +807,7 @@ extension RecordingDetailContent {
             }
             Group {
                 if model.transcript == nil, model.canTranscribe || model.isTranscribing {
-                    TranscribeCallout(model: model, reason: "转成文字后，点任意一句就从那里播放，也能搜索和生成纪要。") {
+                    TranscribeCallout(model: model, reason: "转好后点哪句就从哪句播，也能搜索和生成纪要。") {
                         model.transcribeAgain()
                     }
                     .calloutRow()

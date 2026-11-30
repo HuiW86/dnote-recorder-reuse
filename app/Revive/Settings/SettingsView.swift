@@ -299,7 +299,7 @@ struct AboutView: View {
 
     /// The repository's NOTICE, as it applies to the app.
     static let beanpodLicense = """
-        录音场景分类，总结、改写、提问和跨录音提问的提示词，以及常见服务商地址列表，改编自 andyhuo520/beanpod（commit 0d00fab）。代码由本项目重写。
+        录音场景分类，总结、改写、提问和跨录音提问的提示词，以及常见服务商地址列表，改编自 andyhuo520/beanpod（commit 0d00fab）；界面的底色、卡片样式、圆角和录音键样式参照它的 Theme.swift（commit 0e883bb）。代码由本项目重写。
 
         MIT License
 

@@ -23,7 +23,7 @@ struct TranscribeCallout: View {
                     .motionSymbolReplace()
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(model.isTranscribing ? "正在转成文字" : "这条录音还没有文字")
+                    Text(model.isTranscribing ? "正在转成文字" : "还没转成文字")
                         .font(.headline)
                         .foregroundStyle(Theme.ink)
                         .accessibilityAddTraits(.isHeader)
@@ -38,7 +38,7 @@ struct TranscribeCallout: View {
                     ProgressView()
                     // #75: learned from earlier runs on this phone; refreshed every few seconds.
                     TimelineView(.periodic(from: .now, by: 5)) { _ in
-                        Text(model.transcriptionRemainingText ?? "马上就好")
+                        Text(model.transcriptionRemainingText ?? "正在处理，请稍候")
                             .font(.footnote)
                             .foregroundStyle(Theme.inkMuted)
                     }

@@ -121,19 +121,20 @@ struct OverviewView: View {
         // Its toasts show in MainContent's top stack, under 留着 / 不要.
     }
 
-    /// 早上好 / 中午好 / 下午好 / 晚上好, by the phone's clock.
+    /// 早上好 / 中午好 / 下午好 / 晚上好 / 夜深了, by the phone's clock.
     static func greeting(at date: Date) -> String {
         switch Calendar.current.component(.hour, from: date) {
         case 5..<11: "早上好"
         case 11..<13: "中午好"
         case 13..<18: "下午好"
-        default: "晚上好"
+        case 18..<24: "晚上好"
+        default: "夜深了"
         }
     }
 
     private var waitingText: String {
         let count = overview.openTodoCount + (overview.untranscribedText == nil ? 0 : 1) + (needsAIService ? 1 : 0)
-        return count == 0 ? "没有等你处理的事" : "有 \(count) 件事等你处理"
+        return count == 0 ? "暂时没有要处理的事" : "有 \(count) 件事要处理"
     }
 
     private var hasAttention: Bool {
