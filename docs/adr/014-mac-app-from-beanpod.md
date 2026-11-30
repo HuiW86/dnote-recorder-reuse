@@ -37,7 +37,7 @@ ADR-011 定了 Mac 版用原生 macOS 目标 `app/ReviveMac`，和 iPhone 共用
 采纳 A。
 
 - **代码**：`mac-beanpod/` 是 beanpod `0e883bb` 的 Mac 部分，原样导入为单独一个提交；之后的改动都在它后面的提交里，方便对照上游
-- **和原版豆仓分开**：Bundle ID `com.huiw86.revive.macpod`，显示名「闻笺 Mac（试验）」；数据目录、钥匙串、日志、命令行工具（`~/.local/bin/revivepod`）、MCP 名（`revivepod`）和端口（8792）都换掉，原版豆仓可以装在同一台 Mac 上。本机模型目录（`BeanPod/Models`）不换，两边共用下载好的模型
+- **和原版豆仓分开**：Bundle ID `com.huiw86.revive.macpod`，App 包名 `RevivePod.app`，显示名「闻笺 Mac（试验）」；数据目录、钥匙串、日志、命令行工具（`~/.local/bin/revivepod`）、MCP 名（`revivepod`）和端口（8792）都换掉，原版豆仓可以装在同一台 Mac 上。本机模型目录（`BeanPod/Models`）不换，两边共用下载好的模型
 - **D·NOTE**：`mac-beanpod/App/DNote/` 用 `CardCopyModel` 把卡上的录音只读复制进 Mac 上的一个 `ReviveKit` 库（不绑卡、不遥控录音、不删卡），录音提交入库、音频完整后再转进 beanpod 的录音库（来源 `闻笺录音卡`，界面显示「录音卡」；beanpod 原来的「录音卡」改名「得到录音卡」）。只在调试版里有，和旧 Mac 版一样（#166）
 - **守规则**：`scripts/check-m1-rules.sh` 检查 `mac-beanpod` 里只有 `App/DNote` 能用闻笺的卡模块，而且那里不能出现删卡、配对、遥控录音、危险命令字和联网。卡号、蓝牙地址、bondId 不写进 beanpod 的日志
 - **验证**：`mac-pod-ci` 跑 beanpod 自己的测试、「beanpod 能解码闻笺存的 Ogg」的测试、上面的检查和 Debug 构建；beanpod 的两个测试音频不入库（硬规则 4），CI 按上面那个提交从上游下载

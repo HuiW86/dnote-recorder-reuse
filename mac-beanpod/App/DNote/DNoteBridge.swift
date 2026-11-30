@@ -87,7 +87,9 @@ final class DNoteBridge {
             let url = library.store.url(forAudioPath: recording.audioPath)
             guard let ogg = try? Data(contentsOf: url) else { continue }
             // nil: not stored (beanpod said why); tried again on the next change or launch.
-            if let id = store.storeDNoteRecording(ogg: ogg, startedAt: recording.startedAt) {
+            // Ids this bridge ever handed out stay taken, even after the beanpod copy was deleted
+            // for good, so a later recording never reuses one (#181 review).
+            if let id = store.storeDNoteRecording(ogg: ogg, startedAt: recording.startedAt, taken: Set(mirrored.values)) {
                 mirrored[recording.id.uuidString] = id
             }
         }
@@ -109,13 +111,15 @@ extension BeanStore {
     /// A D·NOTE recording, already stored as Ogg Opus by ReviveKit: kept as .ogg and decoded to
     /// beanpod's 16 kHz WAV for playback and transcription, like `storeCardFile`. Returns the
     /// beanpod id, or nil when it could not be stored.
-    func storeDNoteRecording(ogg: Data, startedAt: Date) -> UInt32? {
+    func storeDNoteRecording(ogg: Data, startedAt: Date, taken: Set<UInt32> = []) -> UInt32? {
         // beanpod numbers 录音豆 recordings by their start second, and its 录音豆 sync matches by
         // that number alone. D·NOTE ids take the upper half (start second | 2^31), which 录音豆
         // seconds do not reach before 2038, so a 录音豆 file never replaces one of these.
         let startSecond = UInt32(max(0, min(Double(Int32.max), startedAt.timeIntervalSince1970)))
         var id = Self.dnoteIDBit | startSecond
-        while recordings.contains(where: { $0.id == id }) { id = Self.dnoteIDBit | (id &+ 1) }
+        // Not one in 最近删除 either: restoring that one would replace this recording's files.
+        let used = taken.union(recordings.map(\.id)).union(trash.map(\.recording.id))
+        while used.contains(id) { id = Self.dnoteIDBit | (id &+ 1) }
         do {
             let packets = OggOpus.packets(fromOgg: ogg)
             guard let first = packets.first, let perPacket = OggOpus.samplesPerPacket(first) else { throw NoOpusAudio() }

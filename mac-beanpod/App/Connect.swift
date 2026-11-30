@@ -159,6 +159,11 @@ final class Connector {
             notes[a] = editDesktopConfig { servers in servers["revivepod"] = ["command": Self.cli, "args": ["mcp"]] }
                 ? (true, String(localized: "接上了。现在打开 Claude 就能用。")) : (false, String(localized: "没能改 Claude 的设置文件。"))
         case .grok:
+            // The web entry is off by default (AppSettings.httpMCP): without it the address does not answer.
+            guard UserDefaults.standard.bool(forKey: "httpMCP") else {
+                notes[a] = (false, String(localized: "Grok Bot 要用网址接入，这个入口默认关着。先到「设置 → 给其他工具用」打开「开启网址入口」，重开 App 后再点一次「连接」。"))
+                return
+            }
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(BeanStore.mcpAddress, forType: .string)
             NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications/Grok Bot.app"))

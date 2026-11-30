@@ -59,6 +59,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.huiw86.revive.macpod
+        # RevivePod.app, not BeanPod.app: the original 豆仓 can sit next to it (docs/adr/014).
+        PRODUCT_NAME: RevivePod
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_IDENTITY: "-"
         ENABLE_HARDENED_RUNTIME: NO
