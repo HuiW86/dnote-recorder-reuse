@@ -36,10 +36,15 @@ struct ToastBanner: View {
             if let current = toast {
                 HStack(spacing: 12) {
                     Text(current.text).foregroundStyle(Theme.ink)
-                    if let action = current.action, let onAction {
+                    // 去设置 opens the system 设置 by itself; any other action is the owner's (撤销).
+                    if let action = current.action, current.opensSettings || onAction != nil {
                         Button(action) {
                             toast = nil
-                            onAction()
+                            if current.opensSettings {
+                                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                            } else {
+                                onAction?()
+                            }
                         }
                         .fontWeight(.semibold)
                     }

@@ -204,13 +204,18 @@ private struct DeviceContent: View {
         Section {
             if model.isConnected {
                 Button("断开连接") { model.disconnect() }
+            } else if model.needsRescan {
+                // As home's 重新搜索: back through 唤醒录音卡 to find the card again (#153).
+                NavigationLink(value: Route.connectGuide) { Text(HomePrompt.rescan.actionTitle) }
             } else if model.canReconnect {
                 Button("重新连接") { model.reconnect() }
             }
             Button("解绑此卡", role: .destructive) { confirmingUnpair = true }
                 .disabled(model.unpairBlockedReason != nil || model.unpairing || phoneRecording)
         } footer: {
-            if let reason = model.unpairBlockedReason {
+            if model.needsRescan, !model.isConnected {
+                Text("现在找不到这张录音卡，卡上和手机里的录音都会保留。点上方「重新搜索」，按提示唤醒后重新连接。")
+            } else if let reason = model.unpairBlockedReason {
                 Text(reason)
             } else if phoneRecording {
                 // Unpairing the last card leaves the tabs, and the way back to 停止.

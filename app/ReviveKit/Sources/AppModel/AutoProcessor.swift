@@ -114,7 +114,7 @@ public final class AutoProcessor {
         }
         guard (try? library.summary(recordingId: id)) == nil,
               let transcript = try? library.transcript(recordingId: id),
-              let config = assistant?.current(), summarizesWithOwnService(config) else { return }
+              let config = assistant?.current(), Self.summarizesWithOwnService(preferences: preferences) else { return }
         recording = (try? library.recording(id: id)) ?? recording
         await summarize(recording, transcript: transcript, config: config)
     }
@@ -122,7 +122,12 @@ public final class AutoProcessor {
     /// 录完自动整理 writes summaries with the way chosen for them (product-spec.md §7.3b): the
     /// user's service. Never chosen yet, or the 闻笺 account (not done here yet), leaves it for
     /// the recording page.
-    private func summarizesWithOwnService(_ config: ServiceConfig) -> Bool {
+    /// 录完自动整理 makes the summary itself now (the 设置 line under the switch says so, #153).
+    public static func summarizes(preferences: Preferences, assistant: AssistantConfigSource?) -> Bool {
+        assistant?.current() != nil && summarizesWithOwnService(preferences: preferences)
+    }
+
+    private static func summarizesWithOwnService(preferences: Preferences) -> Bool {
         let situation = AccountAI.situation(for: .summarize, preferences: preferences, onDeviceSupported: false,
                                             ownTranscription: false, ownService: true, accountSignedIn: nil,
                                             hasTranscript: true)

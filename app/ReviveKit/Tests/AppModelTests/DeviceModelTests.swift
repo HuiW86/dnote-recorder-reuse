@@ -100,6 +100,22 @@ struct DeviceModelTests {
         home.stop()
     }
 
+    /// #153: 重新连接 for a card the phone no longer knows (its Bluetooth id is gone) keeps 断开
+    /// and offers 重新搜索, instead of the button vanishing with nothing to do.
+    @Test func reconnectToAnUnknownCardOffersRescan() async throws {
+        let (h, model) = try await connectedDevice()
+        model.disconnect()
+        await waitUntil("waiting") { model.status == .waiting }
+        #expect(model.canReconnect)
+        let serial = try #require(model.device?.sn)
+        _ = try h.library.upsertDevice(sn: serial) { $0.peripheralId = nil }  // as after a Bluetooth reset
+        h.session.refreshDevices()
+        model.reconnect()
+        #expect(model.needsRescan)
+        #expect(h.session.userDisconnected && model.canReconnect)  // still 断开: nothing is waiting
+        #expect(model.toast == nil)
+    }
+
     @Test func unpairKeepsRecordingsAndCardAdvertisesAgain() async throws {
         let card = FakeCard(files: [.init(name: "20261101090000.opus", content: Data(repeating: 0x08, count: 400))],
                             paired: true)

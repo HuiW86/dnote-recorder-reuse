@@ -99,7 +99,10 @@ private struct SignInView: View {
                 }
             }
         } footer: {
-            Text("目前只支持中国大陆手机号。第一次用手机号登录会自动创建账号。")
+            // The code went to another number than the one typed now: say why 登录 is off (#153).
+            Text(model.codeIsForAnotherNumber
+                 ? "手机号已修改，原来的验证码不能用来登录。请点「重新获取」给新号码发验证码。"
+                 : "目前只支持中国大陆手机号，第一次登录会自动创建账号。")
         }
         .surfaceRows()
         Section {
@@ -146,7 +149,20 @@ private struct SignInView: View {
             case .signIn:
                 Button("注册新账号") { model.show(.register) }
                 Button("忘记密码") { model.show(.forgot) }
-            case .register, .forgot, .verify, .reset:
+            case .verify:
+                Button("返回登录") { model.show(.signIn) }
+            case .reset:
+                // The email did not come: send another (#153).
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    let wait = model.resendWait
+                    Button(wait > 0 ? "\(wait) 秒后可重发验证码" : "重新发送验证码") {
+                        Task { await model.resendEmailCode() }
+                    }
+                    .disabled(!model.canResendEmailCode)
+                    .monospacedDigit()
+                }
+                Button("返回登录") { model.show(.signIn) }
+            case .register, .forgot:
                 Button("返回登录") { model.show(.signIn) }
             }
         } footer: {
@@ -171,7 +187,7 @@ private struct SignInView: View {
         case .register: "注册后会给这个邮箱发一封验证码邮件，验证后才能登录。"
         case .verify: "验证码已发到上面的邮箱，10 分钟内有效。没收到可以看看垃圾邮件。"
         case .forgot: "输入注册时的邮箱，我们会发一个验证码用来重设密码。"
-        case .reset: "重设后，这个账号在其他设备上的登录都会失效。"
+        case .reset: "没收到验证码请查看垃圾邮件，或点下方「重新发送验证码」。重设后，这个账号在其他设备上的登录都会失效。"
         }
     }
 

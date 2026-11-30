@@ -15,6 +15,8 @@ struct SettingsView: View {
     @State private var accountName = "未登录"
     /// 录完自动整理 would use the 闻笺 account: confirm before turning it on (§7.3b).
     @State private var confirmingAutoProcess = false
+    /// What 录完自动整理 would do now (`AppEnvironment.autoProcessPlan`), read when the page shows.
+    var autoProcessPlan: () -> (text: String, needsSpeechPermission: Bool) = { ("", false) }
 
     var body: some View {
         List {
@@ -36,10 +38,16 @@ struct SettingsView: View {
             .surfaceRows()
             Section {
                 Toggle("同步完成时通知", isOn: notificationsBinding)
+                // Refused in the system: the way to change it, as for every refused permission (#153).
+                if notificationsRefused {
+                    Button("去设置打开通知") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    }
+                }
             } footer: {
                 Text(notificationsRefused
-                     ? "系统没有允许闻笺发通知。请到系统「设置」→「通知」→「闻笺」里打开后再试。"
-                     : "闻笺不在前台时，录音同步到手机后提醒你。通知只在这部手机上产生。")
+                     ? "未开启通知权限，不会收到提醒，录音仍会正常同步。点上方「去设置打开通知」，在「通知」里打开后，再回来打开这个开关。"
+                     : "锁屏或切到其他 App 时，录音同步到手机后会提醒你。通知只在这部手机上产生，不经过服务器。")
             }
             .surfaceRows()
             if account != nil {
@@ -90,8 +98,16 @@ struct SettingsView: View {
             }
             Section {
                 Toggle("录完自动整理", isOn: autoProcessBinding)
+                if preferences.autoProcessEnabled, autoProcessPlan().needsSpeechPermission {
+                    Button("去设置打开语音识别") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    }
+                }
             } footer: {
-                Text("仅处理开启后新存入的录音，按上面的默认方式自动转文字并生成纪要（未选默认纪要方式或暂不可用时跳过）。只在闻笺运行时进行。")
+                // On: what it will actually do now, so a skipped step is never silent (#153).
+                Text(preferences.autoProcessEnabled
+                     ? autoProcessPlan().text + "只处理开启后新存入的录音，只在闻笺运行时进行。"
+                     : "开启后，新存入的录音会按上面的默认方式自动转文字、生成纪要。只在闻笺运行时进行。")
             }
             .surfaceRows()
             Section {

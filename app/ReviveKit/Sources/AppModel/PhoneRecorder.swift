@@ -98,7 +98,7 @@ public final class PhoneRecorder: NSObject {
             return false
         }
         guard await AVAudioApplication.requestRecordPermission() else {
-            toast = Toast("没有麦克风权限，请到系统「设置」里为闻笺打开")
+            toast = Toast.permission("没有麦克风权限，打开后才能用这部手机录音")
             return false
         }
         let now = Date()
