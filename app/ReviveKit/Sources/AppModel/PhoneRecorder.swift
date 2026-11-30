@@ -48,6 +48,8 @@ public final class PhoneRecorder: NSObject {
     public static let spaceRanOutText = "手机存储空间快满了，录音已自动停止并保存"
     /// The recorder stopped on its own (an encoding or write error, or iOS reset its media services).
     public static let failedText = "录音意外中断，已保存中断前录到的部分"
+    /// The recorder produced zero audio frames (e.g., iOS media services wedged before reset).
+    public static let noAudioText = "没有录到声音，请检查麦克风或重试"
 
     @ObservationIgnored private let library: RecordingLibrary
     @ObservationIgnored private var recorder: AVAudioRecorder?
@@ -235,9 +237,24 @@ public final class PhoneRecorder: NSObject {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         #endif
         defer { isSaving = false }
-        let stored = await store(url, startedAt: startedAt)
-        toast = Toast(stored != nil ? savedText : Self.saveFailedText)
-        return stored
+        let outcome = await store(url, startedAt: startedAt)
+        toast = Toast(Self.toastText(for: outcome, savedText: savedText))
+        if case let .stored(recording) = outcome { return recording }
+        return nil
+    }
+
+    enum StoreOutcome {
+        case stored(Recording)
+        case empty
+        case failed
+    }
+
+    static func toastText(for outcome: StoreOutcome, savedText: String) -> String {
+        switch outcome {
+        case .stored: savedText
+        case .empty: noAudioText
+        case .failed: saveFailedText
+        }
     }
 
     /// Stores phone recordings that were cut off before they were stored (the app was closed or
@@ -253,10 +270,15 @@ public final class PhoneRecorder: NSObject {
         for file in files where !storing.contains(file) {
             let started = Self.startedAt(fileName: file.lastPathComponent)
                 ?? (try? file.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? Date()
-            if await store(file, startedAt: started, skipEmpty: true) != nil {
+            switch await store(file, startedAt: started) {
+            case .stored:
                 recovered += 1
-            } else if FileManager.default.fileExists(atPath: file.path) {
-                try? FileManager.default.moveItem(at: file, to: file.appendingPathExtension("unreadable"))
+            case .empty:
+                break
+            case .failed:
+                if FileManager.default.fileExists(atPath: file.path) {
+                    try? FileManager.default.moveItem(at: file, to: file.appendingPathExtension("unreadable"))
+                }
             }
         }
         if recovered > 0 {
@@ -266,26 +288,26 @@ public final class PhoneRecorder: NSObject {
     }
 
     /// Converts `caf` to `.m4a` and stores it; removes the CAF only once the recording is in the
-    /// library. With `skipEmpty`, a file with no sound in it is removed instead.
-    private func store(_ caf: URL, startedAt: Date, skipEmpty: Bool = false) async -> Recording? {
-        guard storing.insert(caf).inserted else { return nil }
+    /// library. A CAF with zero audio frames is discarded instead of saving a silent 0 s entry.
+    func store(_ caf: URL, startedAt: Date) async -> StoreOutcome {
+        guard storing.insert(caf).inserted else { return .failed }
         defer { storing.remove(caf) }
         do {
             let prepared = try await AudioImporter.prepare(caf)
             defer { try? FileManager.default.removeItem(at: prepared.file.deletingLastPathComponent()) }
-            if skipEmpty, prepared.durationMs == 0 {
+            if prepared.durationMs == 0 {
                 try? FileManager.default.removeItem(at: caf)
                 try? FileManager.default.removeItem(at: Self.marksURL(for: caf))
-                return nil
+                return .empty
             }
             let stored = try library.addPhoneRecording(file: prepared.file, startedAt: startedAt,
                                                        durationMs: prepared.durationMs,
                                                        marksMs: Self.readMarks(for: caf))
             try? FileManager.default.removeItem(at: caf)
             try? FileManager.default.removeItem(at: Self.marksURL(for: caf))
-            return stored
+            return .stored(stored)
         } catch {
-            return nil
+            return .failed
         }
     }
 

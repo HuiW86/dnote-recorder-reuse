@@ -152,6 +152,28 @@ struct PhoneRecorderTests {
         #expect(try f.library.recordings().isEmpty)
     }
 
+    /// If the audio daemon writes zero frames (e.g., iOS media services wedged), stopping does
+    /// not save a 0 s empty M4A to the library and explains why instead of claiming success.
+    @Test func emptyRecordingOnStopIsDiscardedWithWarning() async throws {
+        let f = try fixture()
+        defer { try? FileManager.default.removeItem(at: f.root) }
+        let started = Date(timeIntervalSince1970: 1_800_000_000)
+        let caf = f.library.store.phoneDir.appendingPathComponent(PhoneRecorder.fileName(startedAt: started))
+        try Self.writeCutOffCAF(to: caf, seconds: 0)
+        PhoneRecorder.writeMarks([5_000], for: caf)
+
+        let outcome = await f.recorder.store(caf, startedAt: started)
+        guard case .empty = outcome else {
+            Issue.record("Expected .empty outcome for 0-frame CAF")
+            return
+        }
+        #expect(PhoneRecorder.toastText(for: outcome, savedText: "已保存到录音列表") == PhoneRecorder.noAudioText)
+        #expect(!FileManager.default.fileExists(atPath: caf.path))
+        #expect(!FileManager.default.fileExists(atPath: PhoneRecorder.marksURL(for: caf).path))
+        #expect(try f.library.recordings().isEmpty)
+        #expect(f.library.store.storedAudioFiles().isEmpty)
+    }
+
     /// 标重点 while recording with the phone (X7): not while idle; a double tap within 2 s is one
     /// mark; the marks are written next to the CAF, so a recovered recording keeps them.
     @Test func marksAreKeptThroughRecovery() async throws {

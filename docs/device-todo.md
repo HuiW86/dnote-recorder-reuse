@@ -72,6 +72,9 @@ Claude 的会话跑在云端容器里，碰不到你的 Mac、iPhone 和卡。�
 - 先不连卡（T-M15-60）部分通过：独立 DEBUG 109 的空白容器证实蓝牙只在 P01 点「继续」后询问，手机录音和音频导入可用。本机转写失败；正式 TestFlight 干净安装、`.txt` 导入、配对解绑、连续录屏待验收。[v70-cardless-first-use](../evidence/v70-cardless-first-use/README.md)
 - T-M5-60 部分通过：DEBUG 109 真机从公开网页导入小宇宙、Apple 播客单集和 NASA RSS，RSS 音频播放到尾；待复测原生分享与本机转写。见 [v72-link-import-device](../evidence/v72-link-import-device/README.md#t-m5-60-小宇宙apple-播客与-rss)
 - ✅ T-M5-61 关掉「无线数据」时的提示：国行 iPhone 16 的独立 DEBUG 109 立即给出正确设置路径，重新允许 Wi-Fi 后同一链接成功入库。[v72-link-import-device](../evidence/v72-link-import-device/README.md#t-m5-61-关闭无线数据)
+- ✅ T-M2-10 关掉「无线数据」测 AI 服务：国行 iPhone 16 / iOS 27.0 独立 DEBUG 110（`1dea514`）验证通过——允许无线数据时「测试连接」正常到达接口，关闭无线数据后立即提示「这部手机连不上网，请检查网络或『设置 › 闻笺 › 无线数据』」。[v166-cardless-device-check](../evidence/v166-cardless-device-check/README.md#2-t-m2-10-关闭无线数据测-ai-服务)
+- ✅ T-M4-21 手机录音意外中断（还原媒体服务）：国行 iPhone 16 / iOS 27.0 确认「设置 › 开发者 › 媒体服务测试 › 还原媒体服务」存在；录音中触发「还原音频服务」后返回 App 自动停止、收起页面并写入库，随后新录 32.316 秒正常保存。[v166-cardless-device-check](../evidence/v166-cardless-device-check/README.md#3-t-m4-21-手机录音意外中断还原媒体服务)
+- ✅ PR #166 启动恢复（`f7a48b1`、`767ac70`、`f87bdeb`）：真机 iPhone 16 空白容器完成 `v1`～`v17` 迁移，冷启动清除 `tmp/` 及超 10 分钟孤立音频、保留 10 分钟宽限期内新音频。[v166-cardless-device-check](../evidence/v166-cardless-device-check/README.md#1-pr-166-启动恢复f7a48b1767ac70f87bdeb)
 - T-M5-62 部分通过：取消和切后台均未留半截条目，下拉不能关页；后台返回后显示通用链接错误，待确认失败原因。见 [v72-link-import-device](../evidence/v72-link-import-device/README.md#t-m5-62-下载中取消和离开)
 
 ## 1. 方向一：Claude 独立完成
