@@ -44,9 +44,12 @@ public final class BluetoothCardLink: NSObject, CardLink {
     public init(restoreIdentifier: String = "revive.central") {
         (events, continuation) = AsyncStream.makeStream(of: LinkEvent.self)
         super.init()
-        central = CBCentralManager(delegate: self, queue: .main, options: [
-            CBCentralManagerOptionRestoreIdentifierKey: restoreIdentifier,
-        ])
+        var options: [String: Any] = [:]
+        #if os(iOS)
+        // State restoration is an iOS background mechanism; a Mac app is not relaunched for a card.
+        options[CBCentralManagerOptionRestoreIdentifierKey] = restoreIdentifier
+        #endif
+        central = CBCentralManager(delegate: self, queue: .main, options: options)
     }
 
     // MARK: - CardLink

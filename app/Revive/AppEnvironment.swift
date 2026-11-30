@@ -56,6 +56,8 @@ final class AppEnvironment {
     /// Nil until Bluetooth is started: creating the stack is what shows the permission prompt,
     /// so first use waits for "继续" on P01 (product-spec.md §3.1).
     private(set) var session: CardSession?
+    /// Launch recovery ran; until it has, no card syncs (partial downloads are not trusted).
+    @ObservationIgnored private var libraryRecovered = false
     /// At least one card paired from this phone; false shows the first-use flow, unless the
     /// user chose 先不连卡 (`Preferences.usesWithoutCard`).
     private(set) var hasPairedDevice: Bool
@@ -95,6 +97,9 @@ final class AppEnvironment {
             #if DEBUG
             if LaunchOptions.demoLibrary { DemoLibrary.seedIfEmpty(opened) }
             #endif
+            // Here, at launch: not when the Bluetooth stack starts later (#166). A failure leaves the
+            // library open and is retried before the card syncs (`startBluetooth`).
+            libraryRecovered = (try? opened.recoverAfterLaunch()) != nil
             library = opened
             libraryError = nil
         } catch {
@@ -136,6 +141,11 @@ final class AppEnvironment {
     func startBluetooth() -> CardSession? {
         if let session { return session }
         guard let library else { return nil }
+        if !libraryRecovered { libraryRecovered = (try? library.recoverAfterLaunch()) != nil }
+        guard libraryRecovered else {
+            diagnostics.add("app", "library recovery failed; card not started")
+            return nil
+        }
         var link: any CardLink
         #if DEBUG
         if LaunchOptions.demoLibrary {

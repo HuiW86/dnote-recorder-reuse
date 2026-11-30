@@ -45,12 +45,23 @@ public struct AudioStore: Sendable {
     public func removePart(_ itemId: Int64) { try? FileManager.default.removeItem(at: partURL(itemId)) }
 
     /// After a crash nothing in tmp/ or staging/ is trusted: it may not have reached the disk.
-    public func clearTemporary() {
-        for dir in [tmpDir, stagingDir] {
-            for url in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] {
-                try? FileManager.default.removeItem(at: url)
-            }
+    /// Staged files changed after `stagedBefore` are left: another process (`revive`) may be
+    /// storing one right now (#166). tmp/ holds only this app's partial downloads.
+    public func clearTemporary(stagedBefore cutoff: Date = .distantFuture) {
+        for url in (try? FileManager.default.contentsOfDirectory(at: tmpDir, includingPropertiesForKeys: nil)) ?? [] {
+            try? FileManager.default.removeItem(at: url)
         }
+        for url in (try? FileManager.default.contentsOfDirectory(at: stagingDir, includingPropertiesForKeys: nil)) ?? []
+        where Self.modified(url) < cutoff {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    /// When the file at `path` (relative to `root`) last changed; distant past when unknown.
+    public func modified(audioPath path: String) -> Date { Self.modified(url(forAudioPath: path)) }
+
+    private static func modified(_ url: URL) -> Date {
+        ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date) ?? .distantPast
     }
 
     // MARK: Stored audio
@@ -88,6 +99,9 @@ public struct AudioStore: Sendable {
         let final = audioDir.appendingPathComponent(name)
         try? FileManager.default.removeItem(at: final)
         try FileManager.default.moveItem(at: source, to: final)
+        // A move keeps the source's date; launch recovery spares an orphan by its date (#166), so
+        // the file must look as new as it is here until its row is stored.
+        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: final.path)
         return "audio/\(name)"
     }
 

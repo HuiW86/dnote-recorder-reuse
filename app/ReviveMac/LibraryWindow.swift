@@ -27,10 +27,15 @@ struct LibraryWindow: View {
                         ContentUnavailableView.search(text: model.query)
                     } else {
                         ContentUnavailableView("还没有录音", systemImage: "waveform",
-                                               description: Text("点工具栏的「导入」，或把音频、文字文件拖进窗口。"))
+                                               description: Text(Self.emptyHint))
                     }
                 }
             }
+            #if DEBUG
+            // Card copying is DEBUG-only (#166) until a card can be authorized from its iPhone:
+            // the card serves its files to any device, so a release build would copy anyone's card.
+            .safeAreaInset(edge: .top, spacing: 0) { CardStatusBar(env: env) }
+            #endif
             .searchable(text: $model.query, placement: .sidebar, prompt: "搜索标题、文字稿、纪要")
             .navigationSplitViewColumnWidth(min: 240, ideal: 300)
             .toolbar {
@@ -45,7 +50,7 @@ struct LibraryWindow: View {
                 RecordingPane(recordingId: id, library: model.library, player: player, env: env).id(id)
             } else {
                 ContentUnavailableView("选一条录音", systemImage: "waveform",
-                                       description: Text("这里只有这台 Mac 上的录音：可以导入音频或文字文件。连接录音卡和同步还没有在 Mac 上验证，之后再加。"))
+                                       description: Text(Self.detailHint))
             }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: Self.importTypes,
@@ -72,8 +77,21 @@ struct LibraryWindow: View {
             }
         }
         .motion(Motion.overlay, value: model.toast?.id)
-        .onAppear { model.start() }
+        .onAppear {
+            model.start()
+            #if DEBUG
+            env.startCardsIfRemembered()
+            #endif
+        }
     }
+
+    #if DEBUG
+    private static let emptyHint = "连接录音卡把录音同步过来，或点工具栏的「导入」，也可以把音频、文字文件拖进窗口。"
+    private static let detailHint = "这里是这台 Mac 上的录音：从录音卡复制过来的，和导入的音频、文字文件。"
+    #else
+    private static let emptyHint = "点工具栏的「导入」，或把音频、文字文件拖进窗口。"
+    private static let detailHint = "这里是这台 Mac 上的录音：导入的音频和文字文件。"
+    #endif
 
     /// Audio, plain text and Markdown (features.md E2).
     private static let importTypes: [UTType] = [.audio, .plainText] + [UTType(filenameExtension: "md")].compactMap { $0 }

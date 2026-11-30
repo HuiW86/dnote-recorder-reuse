@@ -846,7 +846,7 @@ struct RecordingLibraryTests {
 
         let orphan = lib.store.url(forAudioPath: "audio/\(UUID().uuidString).m4a")
         try Data("x".utf8).write(to: orphan)
-        try lib.recoverAfterLaunch()
+        try lib.recoverAfterLaunch(now: Date().addingTimeInterval(RecordingLibrary.orphanGrace + 60))
         #expect(!FileManager.default.fileExists(atPath: orphan.path))
         #expect(FileManager.default.fileExists(atPath: audio.path))
     }
@@ -988,6 +988,30 @@ struct RecordingLibraryTests {
         #expect(try lib.database.writer.read { try ServerRecordingLink.fetchCount($0) } == 0)
     }
 
+    /// #166: a file moved in by an import keeps its source's date; the store marks it new, so a
+    /// launch while another process imports it does not take it for an old orphan.
+    @Test func importedAudioIsNewToLaunchRecovery() throws {
+        let (lib, root) = try makeLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = FileManager.default.temporaryDirectory.appendingPathComponent("old-\(UUID().uuidString).m4a")
+        try Data("m4a".utf8).write(to: source)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_000_000)],
+                                              ofItemAtPath: source.path)
+        let path = try lib.store.importAudio(from: source, id: UUID())  // moved in, row not stored yet
+        try lib.recoverAfterLaunch()
+        #expect(FileManager.default.fileExists(atPath: lib.store.url(forAudioPath: path).path))
+    }
+
+    /// #166: the Mac never removes audio without a row at launch, however old it is.
+    @Test func macRecoveryKeepsOrphans() throws {
+        let (lib, root) = try makeLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let orphan = try lib.store.storeAudio(Data("OggS".utf8), id: UUID())
+        try lib.recoverAfterLaunch(now: Date().addingTimeInterval(RecordingLibrary.orphanGrace + 60),
+                                   removesOrphans: false)
+        #expect(FileManager.default.fileExists(atPath: lib.store.url(forAudioPath: orphan).path))
+    }
+
     @Test func recoveryResetsDownloadsAndRemovesOrphans() throws {
         let (lib, root) = try makeLibrary()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -1009,7 +1033,11 @@ struct RecordingLibraryTests {
         let unfinished = keptDecoded.deletingLastPathComponent().appendingPathComponent("\(UUID().uuidString).part")
         for url in [keptDecoded, orphanDecoded, unfinished] { try Data("pcm".utf8).write(to: url) }
 
+        // A fresh orphan may be an import still running in another process (#166): left alone.
         try lib.recoverAfterLaunch()
+        #expect(FileManager.default.fileExists(atPath: lib.store.url(forAudioPath: orphan).path))
+        // A launch past the grace period removes it.
+        try lib.recoverAfterLaunch(now: Date().addingTimeInterval(RecordingLibrary.orphanGrace + 60))
         #expect(FileManager.default.fileExists(atPath: keptDecoded.path))
         #expect(!FileManager.default.fileExists(atPath: orphanDecoded.path))
         #expect(!FileManager.default.fileExists(atPath: unfinished.path))

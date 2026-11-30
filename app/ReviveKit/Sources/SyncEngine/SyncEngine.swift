@@ -41,10 +41,15 @@ public final class SyncEngine {
         /// The app's build number (`CFBundleVersion`). A file that failed to decrypt in another
         /// build is downloaded once more at launch (#59); nil turns that off (tests).
         public var appBuild: String?
+        /// Copies files off a card bonded to another device and never deletes one (the Mac, #165):
+        /// no `isPairedWithThisPhone` check, and no `0x91` whatever `deleteAfterSync` or a
+        /// discard asks. The device that owns the card is the only one that deletes from it.
+        public var downloadsOnly: Bool
 
         public init(deleteAfterSync: Bool = false, retryDelays: [Duration] = [.seconds(5), .seconds(30), .seconds(120)],
                     recordingStoppedDelay: Duration = .seconds(1), spaceMargin: Int64 = 20_000_000,
-                    appBuild: String? = nil) {
+                    appBuild: String? = nil, downloadsOnly: Bool = false) {
+            self.downloadsOnly = downloadsOnly
             self.deleteAfterSync = deleteAfterSync
             self.retryDelays = retryDelays
             self.recordingStoppedDelay = recordingStoppedDelay
@@ -123,7 +128,10 @@ public final class SyncEngine {
     @ObservationIgnored private var passCard: UUID?
     @ObservationIgnored private var passDeletesAfterSync = false
 
-    /// Recovers from a previous crash before anything else touches the library (prd.md §4.3).
+    /// The app runs `library.recoverAfterLaunch()` (prd.md §4.3) once, when it opens the library and
+    /// before anything can import: an engine may be created later (先不连卡, the Mac's 连接录音卡),
+    /// while an import has moved its audio in but not yet stored its row, and recovering then
+    /// would delete that audio as an orphan (#166).
     public init(source: any SyncSource, library: RecordingLibrary, options: Options = Options(),
                 freeSpace: (() -> Int64)? = nil, now: @escaping () -> Date = Date.init) throws {
         self.source = source
@@ -131,7 +139,6 @@ public final class SyncEngine {
         self.options = options
         self.freeSpace = freeSpace ?? { library.store.availableCapacity() }
         self.now = now
-        try library.recoverAfterLaunch()
         if let build = options.appBuild {
             let reset = try library.retryFailures(SyncFailure.decryptFailed.rawValue, notFailedIn: build)
             if reset > 0 { log.notice("retrying \(reset) undecryptable file(s) in build \(build, privacy: .public)") }
@@ -201,7 +208,7 @@ public final class SyncEngine {
         // A pass belongs to the card it started on: after a switch it must not list, download
         // or delete on the next card with this card's file names, nor use that card's setting.
         passCard = source.connectionId
-        passDeletesAfterSync = options.deleteAfterSync
+        passDeletesAfterSync = options.deleteAfterSync && !options.downloadsOnly
         do {
             let device = try await currentDevice()
             if failuresDeviceId != device.id {
@@ -210,7 +217,10 @@ public final class SyncEngine {
             }
             // The card serves files whether or not it is paired (#38 E): never sync, let alone
             // delete, on a card that was re-bound to another phone.
-            guard try await source.isPairedWithThisPhone() else { throw SourceError.notPaired }
+            // Downloads only (#165): copying a card that stays bonded to its phone is the point.
+            if !options.downloadsOnly {
+                guard try await source.isPairedWithThisPhone() else { throw SourceError.notPaired }
+            }
             guard try await cardIsIdle() else { return false }
             let files: [SourceFile]
             do {
@@ -265,7 +275,7 @@ public final class SyncEngine {
             failures = try failureCounts(device, listed: listed)
 
             // With "同步后删除" off this only deletes files the user discarded (features.md X10).
-            try await deletePending(device)
+            if !options.downloadsOnly { try await deletePending(device) }
             try checkSameCard()
             status = .idle
             let completed = now()
@@ -500,6 +510,7 @@ public final class SyncEngine {
 
     /// Deletes items already committed, then lists again to confirm (prd.md §4.1; `0x91` on the card).
     private func deletePending(_ device: Device) async throws {
+        guard !options.downloadsOnly else { return }  // never 0x91 from a device that only copies (#165)
         // An item is deleted from the card because "同步后删除" is on, or because the user asked
         // not to keep this recording. Items left `deletePending` by a setting since turned off stay.
         let pending = try library.syncItems(deviceId: device.id).filter { item in

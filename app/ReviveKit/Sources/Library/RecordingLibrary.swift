@@ -14,16 +14,28 @@ public final class RecordingLibrary: Sendable {
 
     // MARK: Startup recovery (prd.md §4.3)
 
+    /// How old an audio file without a recording must be before launch recovery removes it.
+    public static let orphanGrace: TimeInterval = 10 * 60
+
     /// After a launch, possibly following a crash: `downloading` goes back to `discovered`,
-    /// temporary files are dropped, and OGG files with no Recording row are removed.
-    public func recoverAfterLaunch() throws {
+    /// temporary files are dropped, and audio files with no Recording row older than
+    /// `orphanGrace` are removed.
+    /// `removesOrphans` false (the Mac): leave audio without a row alone. Another process (`revive`,
+    /// including versions that do not mark imports as new) may be storing one, and there is no
+    /// lock shared with it yet (#167); an orphan only costs disk space.
+    public func recoverAfterLaunch(now: Date = Date(), removesOrphans: Bool = true) throws {
         try database.writer.write { db in
             try db.execute(sql: "UPDATE sync_item SET state = ? WHERE state = ?",
                            arguments: [SyncState.discovered.rawValue, SyncState.downloading.rawValue])
         }
-        store.clearTemporary()
+        // A file younger than this may belong to an import still running in another process (the
+        // `revive` command or its MCP server writing the Mac library, #166): it is left for the
+        // next launch. A crash's leftovers are simply removed one launch later.
+        let cutoff = now.addingTimeInterval(-Self.orphanGrace)
+        store.clearTemporary(stagedBefore: cutoff)
         let known = Set(try database.writer.read { try Recording.fetchAll($0) }.map(\.id))
-        for file in store.storedAudioFiles() where !known.contains(file.id) {
+        for file in store.storedAudioFiles() where removesOrphans && !known.contains(file.id)
+            && store.modified(audioPath: file.path) < cutoff {
             store.removeAudio(file.path)
         }
         store.removeDecoded(except: known)

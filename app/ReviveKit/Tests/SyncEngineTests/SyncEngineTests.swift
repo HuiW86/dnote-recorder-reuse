@@ -119,6 +119,9 @@ private final class Harness {
 
     /// A new engine on the same database and files, as after the app was killed.
     func restart(options: SyncEngine.Options = testOptions) throws {
+        // What the app does when it opens the library, here as a launch past the orphan grace
+        // period (#166): a crash's leftover audio within it is removed one launch later.
+        try library.recoverAfterLaunch(now: Date().addingTimeInterval(RecordingLibrary.orphanGrace + 60))
         engine = try SyncEngine(source: CardSyncSource(service), library: library, options: options, freeSpace: { [freeSpace] in freeSpace })
     }
 
@@ -897,6 +900,44 @@ struct SyncEngineTests {
         #expect(h.downloads.count == 1)
         #expect(h.deletes.count == deletesBefore)
         #expect(h.card.files.map(\.name) == ["b.opus"])
+        h.checkNoForbiddenWrites()
+    }
+
+    /// #166: an engine created after launch (先不连卡, the Mac's 连接录音卡) must not clean up the
+    /// library: an import may have moved its audio in without having stored its row yet.
+    @Test func creatingAnEngineLeavesAnImportInProgressAlone() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("sync-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let library = RecordingLibrary(database: try AppDatabase.inMemory(), store: try AudioStore(root: root))
+        let importing = try library.store.storeAudio(Data("OggS".utf8), id: UUID())  // no row yet
+        _ = try SyncEngine(source: CardSyncSource(CardService(link: FakeCard(), bondStore: InMemoryBondStore(),
+                                                               timing: fastTiming)),
+                           library: library, options: testOptions)
+        #expect(FileManager.default.fileExists(atPath: library.store.url(forAudioPath: importing).path))
+    }
+
+    /// #165: the Mac copies a card bonded to the iPhone and never deletes from it, whatever
+    /// "同步后删除" or a discard asks, and never writes a bond or a key.
+    @Test func downloadsOnlyCopiesACardBondedElsewhereAndNeverDeletes() async throws {
+        var options = testOptions
+        options.deleteAfterSync = true
+        options.downloadsOnly = true
+        let h = try await Harness(files: [.init(name: "a.opus", content: encrypted)], options: options)
+        #expect(try h.items.first?.state == .stored)
+        h.card.bondId = Data(repeating: 0x77, count: 16)  // the iPhone's bond, not this device's
+        h.card.files.append(.init(name: "b.opus", content: plainOpus(frames: 5, seed: 3)))
+        let deviceId = try #require(try h.items.first?.deviceId)
+        try h.library.requestDiscard(deviceId: deviceId, cardFileName: "a.opus")
+        await h.engine.syncNow()
+        #expect(h.engine.status == .idle)
+        #expect(try h.recordings.count == 2)
+        // The discard leaves a.opus waiting to be deleted by the device that owns the card.
+        #expect(try h.items.first { $0.cardFileName == "b.opus" }?.state == .stored)
+        #expect(try !h.items.contains { $0.state == .deletedOnCard })
+        #expect(h.deletes.isEmpty)
+        #expect(h.card.files.map(\.name) == ["a.opus", "b.opus"])
+        let written = Set(h.card.writtenFrames.map { $0[$0.startIndex + 1] })
+        #expect(written.isDisjoint(with: [0x91, 0xA0, 0xA2]))  // no delete, bond or key
         h.checkNoForbiddenWrites()
     }
 
