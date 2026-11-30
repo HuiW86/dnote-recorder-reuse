@@ -51,6 +51,8 @@ public final class CardService {
     /// Settable so a test can connect with patient timeouts and then shorten only the one it
     /// exercises; the app sets it once, at init.
     var timing: Timing
+    /// Monotonic clock for request/stall timers; overridden in tests for deterministic timeouts.
+    var clock: ServiceClock = .live
     private let now: () -> Date
     private let timeZone: () -> TimeZone
     private let continuation: AsyncStream<CardEvent>.Continuation
@@ -388,9 +390,9 @@ public final class CardService {
         defer { release(cmd) }
         guard link.state == .connected else { throw CardServiceError.disconnected }
 
-        let clock = ContinuousClock()
+        let clock = self.clock
         let waiter = Waiter(onFrame: onFrame,
-                            deadline: clock.now.advanced(by: timeout),
+                            deadline: clock.now() + timeout,
                             stallTimeout: resetOnFrame ? timeout : nil,
                             clock: clock)
         waiters[cmd] = waiter
@@ -403,12 +405,12 @@ public final class CardService {
         let timer = Task { [weak waiter] in
             while !Task.isCancelled {
                 guard let deadline = waiter?.deadline else { return }
-                let remaining = clock.now.duration(to: deadline)
-                if remaining <= .zero {
+                let now = clock.now()
+                if now >= deadline {
                     waiter?.complete(.failure(.requestTimeout(req.command)))
                     return
                 }
-                try? await Task.sleep(for: remaining, clock: clock)
+                await clock.sleep(deadline - now)
             }
         }
         defer { timer.cancel() }
@@ -435,18 +437,31 @@ public final class CardService {
     }
 }
 
+/// Monotonic clock used by `CardService.exchange`; tests substitute a manual clock to avoid wall-clock races.
+@MainActor
+struct ServiceClock {
+    private static let epoch = ContinuousClock.now
+    var now: @MainActor () -> Duration
+    var sleep: @MainActor (Duration) async -> Void
+
+    static let live = ServiceClock(
+        now: { epoch.duration(to: .now) },
+        sleep: { try? await Task.sleep(for: $0) }
+    )
+}
+
 /// One in-flight request. Completed by its frames, a link drop, or its timer, whichever is first.
 @MainActor
 private final class Waiter {
     private let onFrame: (Frame) throws -> Bool
     private let stallTimeout: Duration?
-    private let clock: ContinuousClock
-    private(set) var deadline: ContinuousClock.Instant?
+    private let clock: ServiceClock
+    private(set) var deadline: Duration?
     private var result: Result<Void, CardServiceError>?
     private var continuation: CheckedContinuation<Void, Error>?
 
-    init(onFrame: @escaping (Frame) throws -> Bool, deadline: ContinuousClock.Instant,
-         stallTimeout: Duration?, clock: ContinuousClock) {
+    init(onFrame: @escaping (Frame) throws -> Bool, deadline: Duration,
+         stallTimeout: Duration?, clock: ServiceClock) {
         self.onFrame = onFrame
         self.deadline = deadline
         self.stallTimeout = stallTimeout
@@ -459,7 +474,7 @@ private final class Waiter {
             if try onFrame(frame) {
                 complete(.success(()))
             } else if let stallTimeout {
-                deadline = clock.now.advanced(by: stallTimeout)
+                deadline = clock.now() + stallTimeout
             }
         } catch {
             complete(.failure(CardServiceError.from(error)))

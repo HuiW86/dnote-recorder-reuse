@@ -16,6 +16,51 @@ private let fastTiming = CardService.Timing(request: .seconds(30), listFiles: .s
                                             downloadStall: .seconds(30))
 
 @MainActor
+private final class ManualClock {
+    private var current: Duration = .zero
+    private var sleepers: [(id: UUID, wakeAt: Duration, resume: CheckedContinuation<Void, Never>)] = []
+
+    var serviceClock: ServiceClock {
+        ServiceClock(
+            now: { self.current },
+            sleep: { duration in await self.sleep(for: duration) }
+        )
+    }
+
+    func sleep(for duration: Duration) async {
+        let target = current + duration
+        guard target > current else { return }
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { cont in
+                if Task.isCancelled {
+                    cont.resume()
+                } else {
+                    sleepers.append((id, target, cont))
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in
+                self.cancel(id)
+            }
+        }
+    }
+
+    private func cancel(_ id: UUID) {
+        guard let i = sleepers.firstIndex(where: { $0.id == id }) else { return }
+        sleepers.remove(at: i).resume.resume()
+    }
+
+    func advance(by duration: Duration) async {
+        current += duration
+        let due = sleepers.filter { $0.wakeAt <= current }
+        sleepers.removeAll { $0.wakeAt <= current }
+        for s in due { s.resume.resume() }
+        await Task.yield()
+    }
+}
+
+@MainActor
 private final class EventReader {
     private var buffer: [CardEvent] = []
     private var waiter: CheckedContinuation<CardEvent, Never>?
@@ -314,10 +359,28 @@ struct CardServiceTests {
         let content = Data((0..<800).map { UInt8($0 % 251) })
         let card = FakeCard(files: [.init(name: "slow.opus", content: content)])
         let service = try await connected(card)
-        service.timing.downloadStall = .milliseconds(300)
-        // 4 chunks × 120 ms = 480 ms total (> 300 ms), each gap well under 300 ms.
-        card.faults = [.paceDownload(milliseconds: 120)]
-        let downloaded = try await service.download(CardFile(name: "slow.opus", size: content.count))
+        let clock = ManualClock()
+        service.clock = clock.serviceClock
+        service.timing.downloadStall = .seconds(15)
+        card.faults = [.noResponse(.fileData)]
+
+        let file = CardFile(name: "slow.opus", size: content.count)
+        let before = card.writtenFrames.count
+        let downloadTask = Task { try await service.download(file) }
+        while !commands(card, from: before).contains(Command.fileData.rawValue) {
+            await Task.yield()
+        }
+
+        // 4 chunks × 10 s apart = 40 s virtual time (> 15 s stall limit), each gap < 15 s.
+        for i in 0..<4 {
+            await clock.advance(by: .seconds(10))
+            let start = i * 200
+            let chunk = content.subdata(in: start..<(start + 200))
+            let status: UInt8 = (i == 3) ? 0x28 : UInt8(0x10 + (i % 16))
+            card.replay([Self.chunkFrame(status: status, offset: UInt32(start), chunk)])
+            await Task.yield()
+        }
+        let downloaded = try await downloadTask.value
         #expect(downloaded == content)
     }
 
@@ -326,13 +389,31 @@ struct CardServiceTests {
         let content = Data((0..<1000).map { UInt8($0 % 241) })
         let card = FakeCard(files: [.init(name: "stall.opus", content: content)])
         let service = try await connected(card)
-        service.timing.downloadStall = .milliseconds(100)
+        let clock = ManualClock()
+        service.clock = clock.serviceClock
+        service.timing.downloadStall = .seconds(15)
         card.faults = [.stallDownloadAfterChunks(2)]
+
         var partial = Data()
-        await #expect(throws: CardServiceError.requestTimeout(.fileData)) {
+        let downloadTask = Task {
             try await service.download(CardFile(name: "stall.opus", size: content.count)) { partial.append($0) }
         }
+        while partial.count < 2 * card.chunkSize {
+            await Task.yield()
+        }
+        await clock.advance(by: .seconds(15))
+        await #expect(throws: CardServiceError.requestTimeout(.fileData)) {
+            try await downloadTask.value
+        }
         #expect(partial == content.prefix(2 * card.chunkSize))
+    }
+
+    private static func chunkFrame(status: UInt8, offset: UInt32, _ data: Data) -> Data {
+        var body = Data([status])
+        var be = offset.bigEndian
+        withUnsafeBytes(of: &be) { body.append(contentsOf: $0) }
+        body.append(data)
+        return FakeCard.frame(Command.fileData.rawValue, body)
     }
 
     @Test func deleteRemovesFile() async throws {

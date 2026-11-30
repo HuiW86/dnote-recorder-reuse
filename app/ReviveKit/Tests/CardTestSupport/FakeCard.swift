@@ -26,8 +26,6 @@ public final class FakeCard: CardLink {
         case disconnectAfterChunks(Int)
         /// Stop sending `0x70` chunks after this many without dropping the link (simulates a mid-transfer stall).
         case stallDownloadAfterChunks(Int)
-        /// Deliver each `0x70` download chunk spaced by this many milliseconds.
-        case paceDownload(milliseconds: Int)
         /// Never answer this command (the write itself succeeds).
         case noResponse(Command)
         /// Carry out this command but lose its reply; the pushes it triggers (`0x56` on stop) still arrive.
@@ -173,22 +171,6 @@ public final class FakeCard: CardLink {
             Task {
                 try? await Task.sleep(for: .milliseconds(delay))
                 for f in frames { continuation.yield(.notification(f)) }
-            }
-            return
-        }
-        if request.command == .fileData,
-           let paceMs = faults.lazy.compactMap({ f -> Int? in
-               if case .paceDownload(let ms) = f { ms } else { nil }
-           }).first {
-            let paced = replies
-            Task {
-                for r in paced {
-                    try? await Task.sleep(for: .milliseconds(paceMs))
-                    switch r {
-                    case .frame(let data): continuation.yield(.notification(data))
-                    case .drop: dropLink(); return
-                    }
-                }
             }
             return
         }
