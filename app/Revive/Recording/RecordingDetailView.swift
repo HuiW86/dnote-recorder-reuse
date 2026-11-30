@@ -531,7 +531,7 @@ extension RecordingDetailContent {
                     if model.canTranscribe {
                         TranscribeCallout(model: model,
                                           reason: "转成文字、再设置好 AI 服务后，就能改写成文章、邮件，或对这条录音提问。") {
-                            pane = .transcript
+                            // Stays on this pane: the card shows the progress in place (#178).
                             model.transcribe()
                         }
                         .calloutRow()
@@ -718,7 +718,7 @@ extension RecordingDetailContent {
             } else if model.transcript == nil, model.canTranscribe {
                 // No text yet: the one step that leads to a summary, right here.
                 TranscribeCallout(model: model, reason: "先转成文字，才能生成纪要和待办。") {
-                    pane = .transcript
+                    // Stays on this pane: the card shows the progress in place (#178).
                     model.transcribe()
                 }
                 .calloutRow()
@@ -1162,24 +1162,6 @@ private struct Bullet: View {
                 .accessibilityHidden(true)
             Text(text).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
         }
-    }
-}
-
-/// A person or a tag under a summary; one line, cut short when wider than the page.
-private struct Chip: View {
-    let text: String
-    let symbol: String?
-
-    var body: some View {
-        HStack(spacing: 4) {
-            if let symbol { Image(systemName: symbol).imageScale(.small) }
-            Text(text).lineLimit(1)
-        }
-        .font(.footnote)
-        .foregroundStyle(Theme.ink)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(Theme.amberWash, in: RoundedRectangle(cornerRadius: Theme.Radius.chip))
     }
 }
 
