@@ -155,7 +155,8 @@ private struct RecordingDetailContent: View {
         .sheet(item: $model.assistantOutput) { output in
             AssistantOutputSheet(output: output)
         }
-        .sheet(item: $model.aiPrompt) { prompt in
+        // Closing it lets a task that waited for a sign-in or a service go ahead (#153).
+        .sheet(item: $model.aiPrompt, onDismiss: { model.promptClosed() }) { prompt in
             AIPathSheet(model: model, prompt: prompt, env: env)
         }
     }

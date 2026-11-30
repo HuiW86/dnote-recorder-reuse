@@ -8,12 +8,16 @@ import SwiftUI
 struct AccountView: View {
     @State private var model: AccountModel
     @State private var toast: Toast?
+    /// Called when someone signs in here; the sheet a task opened this page in closes on it.
+    private let onSignIn: () -> Void
 
     /// `onLeave` gets the account that signed out (false) or was deleted (true).
-    init(session: AccountSession, onLeave: @escaping (UUID, Bool) -> Void = { _, _ in }) {
+    init(session: AccountSession, onLeave: @escaping (UUID, Bool) -> Void = { _, _ in },
+         onSignIn: @escaping () -> Void = {}) {
         let model = AccountModel(session: session)
         model.onLeave = onLeave
         _model = State(initialValue: model)
+        self.onSignIn = onSignIn
     }
 
     var body: some View {
@@ -27,6 +31,7 @@ struct AccountView: View {
         .navigationTitle("账号")
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.load() }
+        .onChange(of: model.user?.id) { old, new in if old == nil, new != nil { onSignIn() } }
         .onChange(of: model.notice) { _, notice in
             guard let notice else { return }
             toast = Toast(notice)

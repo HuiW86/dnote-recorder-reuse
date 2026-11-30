@@ -132,6 +132,42 @@ struct AIPathPageTests {
         #expect(f.used.isEmpty)
     }
 
+    /// #153: signing in from the sheet resumes the transcription that sent the user there; it
+    /// asks only what it would ask anyway (the upload consent), not the list again.
+    @Test func signingInResumesTheTask() async throws {
+        let f = try await PathFixture()
+        f.signedIn = false
+        f.preferences.defaultTranscriptionPath = .account
+        let model = f.model()
+        model.transcribe()
+        await waitUntil("list") { model.aiPrompt != nil }
+        model.pick(.account)
+        await waitUntil("sign in") { model.aiPrompt == .signIn }
+        f.signedIn = true
+        model.aiPrompt = nil  // the sheet closes once signed in
+        model.promptClosed()
+        await waitUntil("resumed") { model.aiPrompt != nil || !f.used.isEmpty }
+        #expect(model.aiPrompt == .confirm(.transcribe, .account, .uploadAudio) || f.used == [.account])
+    }
+
+    /// Closing the sheet without signing in asks nothing more and runs nothing.
+    @Test func closingTheSheetWithoutSigningInStaysQuiet() async throws {
+        let f = try await PathFixture()
+        f.signedIn = false
+        f.preferences.defaultTranscriptionPath = .account
+        let model = f.model()
+        model.transcribe()
+        await waitUntil("list") { model.aiPrompt != nil }
+        model.pick(.account)
+        await waitUntil("sign in") { model.aiPrompt == .signIn }
+        model.aiPrompt = nil
+        model.promptClosed()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(model.aiPrompt == nil && f.used.isEmpty && !model.isTranscribing)
+        model.promptClosed()  // closing again is nothing to resume
+        #expect(model.aiPrompt == nil)
+    }
+
     @Test func firstSummaryAsksAndRemembersTheWay() async throws {
         let f = try await PathFixture()
         let model = f.model()

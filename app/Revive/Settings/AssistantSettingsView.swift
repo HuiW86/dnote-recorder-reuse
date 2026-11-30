@@ -6,9 +6,12 @@ import SwiftUI
 struct AssistantSettingsView: View {
     @State private var model: AssistantSettingsModel
     @State private var confirmingClear = false
+    /// Called once the service is stored; the sheet a task opened this page in closes on it.
+    private let onSaved: () -> Void
 
-    init(preferences: Preferences) {
+    init(preferences: Preferences, onSaved: @escaping () -> Void = {}) {
         _model = State(initialValue: AssistantSettingsModel(preferences: preferences, keyStore: KeychainKeyStore()))
+        self.onSaved = onSaved
     }
 
     var body: some View {
@@ -101,6 +104,7 @@ struct AssistantSettingsView: View {
         .toast($model.toast)
         // A filled-in form is kept even without 保存; half a service is not stored.
         .onDisappear { model.saveOnLeave() }
+        .onChange(of: model.savedCount) { _, _ in if model.isConfigured { onSaved() } }
         .confirmationDialog("清除 AI 服务？", isPresented: $confirmingClear, titleVisibility: .visible) {
             Button("清除", role: .destructive) { model.clear() }
         } message: {

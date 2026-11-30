@@ -104,8 +104,13 @@ public final class AssistantSettingsModel {
         preferences.assistantTranscriptionModel = form.transcriptionModel
         preferences.assistantProfession = form.profession
         opened = form
+        savedCount += 1
         return true
     }
+
+    /// Goes up each time the service is stored (保存, a passing 测试连接, leaving the page): a page
+    /// opened for a task that needed the service closes and lets it go ahead (#153).
+    public private(set) var savedCount = 0
 
     /// What the service settings hold, or what the form says, in stored (trimmed) form.
     private struct Stored: Equatable {

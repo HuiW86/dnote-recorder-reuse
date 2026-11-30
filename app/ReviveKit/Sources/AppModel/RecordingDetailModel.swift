@@ -301,14 +301,42 @@ public final class RecordingDetailModel {
         run(work, path)
     }
 
-    /// Works out what to do for `work` now and either does it or shows the prompt.
-    private func route(_ work: AIWork, _ decide: @escaping @MainActor (AISituation) -> AIRouteDecision) {
+    /// Works out what to do for `work` now and either does it or shows the prompt. `onlyIfReady`
+    /// (the settings sheet just closed): go ahead or confirm, but never open a prompt the user
+    /// has just closed again.
+    private func route(_ work: AIWork, onlyIfReady: Bool = false,
+                       _ decide: @escaping @MainActor (AISituation) -> AIRouteDecision) {
         guard let paths else { return }
         let hasTranscript = transcript != nil
         Task {
             let situation = await paths.situation(work, hasTranscript)
-            show(decide(situation), for: work, remember: work == .summarize && situation.defaultPath == nil)
+            let decision = decide(situation)
+            // Sign-in and service setup open settings in the sheet; closing it resumes this work.
+            switch decision {
+            case .signIn, .setUp:
+                if onlyIfReady { return }
+                waiting = (work, decide)
+            case .choose(let options, _):
+                if onlyIfReady { return }
+                if options.isEmpty { waiting = (work, decide) }  // shown as the service setup
+            case .run, .confirm:
+                break
+            }
+            show(decision, for: work, remember: work == .summarize && situation.defaultPath == nil)
         }
+    }
+
+    /// The work a sign-in or a service setup in `aiPrompt` was opened for, with the rule that
+    /// sent the user there (#153).
+    @ObservationIgnored private var waiting: (work: AIWork, decide: @MainActor (AISituation) -> AIRouteDecision)?
+
+    /// The AI sheet closed (done, cancelled, or after signing in or saving a service): work that
+    /// was waiting for a sign-in or a service goes ahead if it now can, without being asked
+    /// again; if it still cannot, nothing more happens.
+    public func promptClosed() {
+        guard aiPrompt == nil, let waiting else { return }
+        self.waiting = nil
+        route(waiting.work, onlyIfReady: true, waiting.decide)
     }
 
     private func show(_ decision: AIRouteDecision, for work: AIWork, remember: Bool) {
@@ -331,6 +359,7 @@ public final class RecordingDetailModel {
         switch work {
         case .transcribe:
             guard let transcriber = paths?.transcriber(path) else {
+                waiting = (work, { AIRoute.pick(path, for: work, in: $0) })
                 aiPrompt = .setUp
                 return
             }
