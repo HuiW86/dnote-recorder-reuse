@@ -101,7 +101,7 @@ nonisolated enum SocialDL {
 
     static var home: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("BeanPod/social-dl", isDirectory: true)
+            .appendingPathComponent("RevivePod/social-dl", isDirectory: true)
     }
     static var python: URL { home.appendingPathComponent("venv/bin/python") }
     static var marker: URL { home.appendingPathComponent("venv/.beanpod-ready") }

@@ -16,7 +16,7 @@ import Network
 
 // MARK: - 数据
 
-let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("BeanPod")
+let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("RevivePod")
 let libraryURL = root.appendingPathComponent("Recordings/library.json")
 let inboxURL = root.appendingPathComponent("Inbox", isDirectory: true)
 
@@ -53,7 +53,7 @@ func load() -> [Rec] {
     guard let data = try? Data(contentsOf: libraryURL),
           let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
     // 语音输入（按住键说的话）默认不给 AI 助手查，和豆仓里知识库的设置一致
-    let withDictation = UserDefaults(suiteName: "com.andyhu.beanpod")?.bool(forKey: "dictationInKnowledge") ?? false
+    let withDictation = UserDefaults(suiteName: "com.huiw86.revive.macpod")?.bool(forKey: "dictationInKnowledge") ?? false
     return list.filter { withDictation || ($0["origin"] as? String) != "语音输入" }
         .map(Rec.init).sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
 }
@@ -370,7 +370,7 @@ func option(_ name: String) -> String? {
 let command = args.isEmpty ? "help" : args.removeFirst()
 switch command {
 case "mcp": runMCP()
-case "serve": runHTTP(port: option("--port").flatMap(UInt16.init) ?? 8791)
+case "serve": runHTTP(port: option("--port").flatMap(UInt16.init) ?? 8792)
 case "search":
     var q = Query()
     q.scene = option("--scene"); q.person = option("--person"); q.tag = option("--tag")

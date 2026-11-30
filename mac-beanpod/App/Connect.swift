@@ -113,19 +113,19 @@ final class Connector {
             case .claudeCode:
                 s.installed = found.contains("claude")
                 let servers = Self.json(Self.home.appendingPathComponent(".claude.json"))?["mcpServers"] as? [String: Any]
-                s.connected = servers?["beanpod"] != nil
+                s.connected = servers?["revivepod"] != nil
             case .claudeDesktop:
                 s.installed = fm.fileExists(atPath: "/Applications/Claude.app")
                 let servers = Self.json(Self.desktopConfig)?["mcpServers"] as? [String: Any]
-                s.connected = servers?["beanpod"] != nil
+                s.connected = servers?["revivepod"] != nil
             case .codex:
                 s.installed = found.contains("codex")
                 let toml = (try? String(contentsOf: Self.home.appendingPathComponent(".codex/config.toml"), encoding: .utf8)) ?? ""
-                s.connected = toml.contains("[mcp_servers.beanpod]")
+                s.connected = toml.contains("[mcp_servers.revivepod]")
             case .openclaw:
                 s.installed = found.contains("openclaw")
                 let mcp = Self.json(Self.home.appendingPathComponent(".openclaw/openclaw.json"))?["mcp"] as? [String: Any]
-                s.connected = (mcp?["servers"] as? [String: Any])?["beanpod"] != nil
+                s.connected = (mcp?["servers"] as? [String: Any])?["revivepod"] != nil
             case .grok:
                 s.installed = fm.fileExists(atPath: "/Applications/Grok Bot.app")
                 s.connected = nil
@@ -141,13 +141,13 @@ final class Connector {
         let cli = "'\(Self.cli)'"
         switch a {
         case .claudeCode:
-            let r = await Self.shell("claude mcp add --scope user beanpod -- \(cli) mcp")
+            let r = await Self.shell("claude mcp add --scope user revivepod -- \(cli) mcp")
             notes[a] = r.ok ? (true, String(localized: "接上了。新开一个 Claude Code 会话就能用。")) : (false, String(localized: "没接上：\(Self.tail(r.output))"))
         case .codex:
-            let r = await Self.shell("codex mcp add beanpod -- \(cli) mcp")
+            let r = await Self.shell("codex mcp add revivepod -- \(cli) mcp")
             notes[a] = r.ok ? (true, String(localized: "接上了。新开一个 Codex 会话就能用。")) : (false, String(localized: "没接上：\(Self.tail(r.output))"))
         case .openclaw:
-            let r = await Self.shell("openclaw mcp add beanpod --command \(cli) --arg mcp")
+            let r = await Self.shell("openclaw mcp add revivepod --command \(cli) --arg mcp")
             notes[a] = r.ok ? (true, String(localized: "接上了。")) : (false, String(localized: "没接上：\(Self.tail(r.output))"))
         case .claudeDesktop:
             // Claude 开着的时候会用自己内存里的设置把文件写回去，这条改动会被冲掉：要先退出它
@@ -156,7 +156,7 @@ final class Connector {
                 notes[a] = (false, String(localized: "Claude 现在开着。它开着的时候会把设置文件写回原样，连接留不住。请先完全退出 Claude，再回来点一次「连接」。"))
                 return
             }
-            notes[a] = editDesktopConfig { servers in servers["beanpod"] = ["command": Self.cli, "args": ["mcp"]] }
+            notes[a] = editDesktopConfig { servers in servers["revivepod"] = ["command": Self.cli, "args": ["mcp"]] }
                 ? (true, String(localized: "接上了。现在打开 Claude 就能用。")) : (false, String(localized: "没能改 Claude 的设置文件。"))
         case .grok:
             NSPasteboard.general.clearContents()
@@ -171,16 +171,16 @@ final class Connector {
         busy.insert(a); defer { busy.remove(a) }
         switch a {
         case .claudeCode:
-            let r = await Self.shell("claude mcp remove --scope user beanpod")
+            let r = await Self.shell("claude mcp remove --scope user revivepod")
             notes[a] = r.ok ? (true, String(localized: "已经断开。")) : (false, String(localized: "没断开：\(Self.tail(r.output))"))
         case .codex:
-            let r = await Self.shell("codex mcp remove beanpod")
+            let r = await Self.shell("codex mcp remove revivepod")
             notes[a] = r.ok ? (true, String(localized: "已经断开。")) : (false, String(localized: "没断开：\(Self.tail(r.output))"))
         case .openclaw:
-            let r = await Self.shell("openclaw mcp unset beanpod")
+            let r = await Self.shell("openclaw mcp unset revivepod")
             notes[a] = r.ok ? (true, String(localized: "已经断开。")) : (false, String(localized: "没断开：\(Self.tail(r.output))"))
         case .claudeDesktop:
-            notes[a] = editDesktopConfig { $0["beanpod"] = nil } ? (true, String(localized: "已经断开。重开 Claude 之后生效。")) : (false, String(localized: "没能改 Claude 的设置文件。"))
+            notes[a] = editDesktopConfig { $0["revivepod"] = nil } ? (true, String(localized: "已经断开。重开 Claude 之后生效。")) : (false, String(localized: "没能改 Claude 的设置文件。"))
         case .grok:
             notes[a] = (true, String(localized: "到 Grok Bot 的设置里把豆仓那一条删掉就行。"))
         }
@@ -201,7 +201,7 @@ final class Connector {
         }
         switch a {
         case .claudeCode:
-            let r = await Self.shell("claude mcp get beanpod")
+            let r = await Self.shell("claude mcp get revivepod")
             notes[a] = r.output.contains("Connected") ? (true, String(localized: "通了：Claude Code 报告已连接，豆仓给了它 \(max(tools - 1, 1)) 个可用的动作。"))
                 : (false, String(localized: "豆仓这边正常，但 Claude Code 说没连上：\(Self.tail(r.output))"))
         case .grok:
@@ -218,7 +218,7 @@ final class Connector {
         let url = Self.desktopConfig
         var root = Self.json(url) ?? [:]
         if FileManager.default.fileExists(atPath: url.path) {
-            let backup = url.deletingLastPathComponent().appendingPathComponent("claude_desktop_config.backup-by-beanpod.json")
+            let backup = url.deletingLastPathComponent().appendingPathComponent("claude_desktop_config.backup-by-revivepod.json")
             try? FileManager.default.removeItem(at: backup)
             guard (try? FileManager.default.copyItem(at: url, to: backup)) != nil else { return false }
         }
@@ -254,7 +254,7 @@ struct ConnectView: View {
 
                 if !connector.cliInstalled {
                     HStack(spacing: 12) {
-                        Label("豆仓的命令行工具还没装好（应该在 ~/.local/bin/beanpod），下面的连接暂时都用不了。", systemImage: "exclamationmark.triangle.fill")
+                        Label("豆仓的命令行工具还没装好（应该在 ~/.local/bin/revivepod），下面的连接暂时都用不了。", systemImage: "exclamationmark.triangle.fill")
                             .foregroundStyle(Theme.accent).frame(maxWidth: .infinity, alignment: .leading)
                         if BeanStore.bundledCLI != nil {
                             Button("装上") {

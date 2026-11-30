@@ -956,7 +956,7 @@ private struct ConnectPane: View {
                     }
                 }
                 SettingRow(icon: "terminal", title: String(localized: "命令行"), detail: String(localized: "在终端里也能查录音、存内容。")) {
-                    Text("beanpod").font(.callout.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                    Text("revivepod").font(.callout.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
                 }
             }
         }

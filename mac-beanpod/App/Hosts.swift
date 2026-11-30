@@ -34,7 +34,7 @@ final class HostLibrary {
 
     static var root: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return base.appendingPathComponent("BeanPod/Hosts", isDirectory: true)
+        return base.appendingPathComponent("RevivePod/Hosts", isDirectory: true)
     }
     private static var index: URL { root.appendingPathComponent("hosts.json") }
     static func thumb(_ material: String) -> URL { root.appendingPathComponent("\(material).jpg") }
