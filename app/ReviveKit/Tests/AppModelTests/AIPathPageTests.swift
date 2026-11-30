@@ -147,8 +147,13 @@ struct AIPathPageTests {
         model.setupDone()     // signed in, in the sheet
         model.aiPrompt = nil  // which then closes
         model.promptClosed()
-        await waitUntil("resumed") { model.aiPrompt != nil || !f.used.isEmpty }
-        #expect(model.aiPrompt == .confirm(.transcribe, .account, .uploadAudio) || f.used == [.account])
+        // It asks the upload consent it would ask anyway, and sends nothing before the yes.
+        await waitUntil("resumed") { model.aiPrompt != nil }
+        #expect(model.aiPrompt == .confirm(.transcribe, .account, .uploadAudio))
+        #expect(f.used.isEmpty)
+        model.agree()
+        await waitUntil("transcribed") { !f.used.isEmpty && !model.isTranscribing }
+        #expect(f.used == [.account])
     }
 
     /// Closing the sheet is not a setup, even if what it needed is there by now (leaving the

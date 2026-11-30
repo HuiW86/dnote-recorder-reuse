@@ -263,6 +263,7 @@ public final class RecordingDetailModel {
 
     /// Recognizes the recording on this phone and stores the text. Replaces an earlier transcript.
     public func transcribe(language: String = "zh-CN") {
+        transcriptAsked = .some(try? library.transcript(recordingId: recordingId))
         guard let paths else {
             if let transcriber { transcribe(with: transcriber, path: nil, language: language) }
             return
@@ -289,6 +290,8 @@ public final class RecordingDetailModel {
     /// 「重新转写」, 「用其他方式重新转写」: asks first when lines were fixed by hand or polished,
     /// and goes ahead at once otherwise (nothing of the user's is lost).
     public func transcribeAgain(choosing: Bool = false) {
+        // As stored now: another page (总览, another tab) may have fixed a line since this one loaded.
+        transcript = try? library.transcript(recordingId: recordingId)
         if transcript?.hasUserWork == true {
             replacementToConfirm = .transcript(choosing: choosing)
         } else if choosing {
@@ -300,6 +303,7 @@ public final class RecordingDetailModel {
 
     /// 「重新生成纪要」: asks first when a todo has been ticked.
     public func summarizeAgain(scene: RecordingScene? = nil) {
+        reloadSummary()  // as stored now: a todo may have been ticked on another page
         if summary?.todos.contains(where: \.done) == true {
             replacementToConfirm = .summary(scene)
         } else {
@@ -332,6 +336,7 @@ public final class RecordingDetailModel {
     /// P06 ⋯ → 「选择转写方式」 (「用其他方式重新转写」 once there is a transcript): the list of
     /// ways; the pick is for this recording only.
     public func chooseTranscriptionPath() {
+        transcriptAsked = .some(try? library.transcript(recordingId: recordingId))
         route(.transcribe) { situation in
             .choose(situation.options, because: nil)
         }
@@ -435,14 +440,20 @@ public final class RecordingDetailModel {
 
     /// The scene asked for when the summary had to wait for a prompt (「按场景重新生成」).
     @ObservationIgnored private var pendingScene: RecordingScene?
+    /// The stored transcript when the user asked to transcribe (#153); the result replaces only it.
+    @ObservationIgnored private var transcriptAsked: Transcript??
+    /// The stored todos when the user asked for a summary (#153); the result replaces only them.
+    @ObservationIgnored private var summaryAsked: [SummaryTodo]??
 
     private func transcribe(with transcriber: any SpeechTranscribing, path: AIPath?, language: String) {
         guard let recording,
               jobs.begin(recording.id, audioMs: recording.durationMs, usesNetwork: transcriber.usesNetwork)
         else { return }
         transcriptionPath = path
-        // As stored, not this page's copy: dates come back from SQLite at millisecond precision.
-        let startedOn = try? library.transcript(recordingId: recording.id)
+        // What was stored when the user asked (through any prompt or sign-in since), read from the
+        // database so the dates compare; a fix made since, on any page, then wins.
+        let startedOn = transcriptAsked ?? (try? library.transcript(recordingId: recording.id))
+        transcriptAsked = nil
         Task { [jobs] in
             var succeeded = false
             defer {
@@ -523,6 +534,7 @@ public final class RecordingDetailModel {
             return
         }
         pendingScene = scene
+        summaryAsked = .some((try? library.summary(recordingId: recordingId))?.todos)
         route(.summarize) { situation in AIRoute.decide(.summarize, in: situation) }
     }
 
@@ -535,7 +547,8 @@ public final class RecordingDetailModel {
         guard let transcript, let recording, let config = assistant?.current(),
               jobs.beginSummary(recording.id) else { return }
         let material = Summarizer.material(from: transcript)
-        let asked = summary?.todos
+        let asked = summaryAsked ?? (try? library.summary(recordingId: recording.id))?.todos
+        summaryAsked = nil
         Task { [jobs] in
             defer { jobs.endSummary(recording.id) }
             do {
@@ -562,7 +575,8 @@ public final class RecordingDetailModel {
     private func summarizeWithAccount(scene: RecordingScene?) {
         guard let transcript, let recording, let make = paths?.accountSummary,
               jobs.beginSummary(recording.id) else { return }
-        let asked = summary?.todos
+        let asked = summaryAsked ?? (try? library.summary(recordingId: recording.id))?.todos
+        summaryAsked = nil
         Task { [jobs] in
             defer { jobs.endSummary(recording.id) }
             do {

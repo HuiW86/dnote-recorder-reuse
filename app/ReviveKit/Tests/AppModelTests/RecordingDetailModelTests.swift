@@ -295,7 +295,9 @@ struct RecordingDetailModelTests {
         #expect(model.replacementToConfirm == nil)
         await waitUntil("transcribed") { model.transcript?.segments.first?.text == "新的" && !model.isTranscribing }
 
-        model.editLine(0, to: "我改过的")
+        // Fixed on another page (总览, another tab): this page still holds the old text, yet asks.
+        let other = RecordingDetailModel(recordingId: f.recording.id, library: f.library, player: f.player)
+        other.editLine(0, to: "我改过的")
         // The fix taught 纠错词库 a swap that would turn the next 「新的」 back into it: forget it.
         for correction in try f.library.corrections() { try f.library.deleteCorrection(wrong: correction.wrong) }
         model.transcribeAgain()
@@ -313,6 +315,12 @@ struct RecordingDetailModelTests {
                                           sections: [], todos: [SummaryTodo(text: "发通知", done: true)],
                                           tags: [], people: [], model: "m", createdAt: Date()))
         let reopened = RecordingDetailModel(recordingId: f.recording.id, library: f.library, player: f.player)
+        // A page that loaded before the tick still asks: it reads what is stored now (#169 review).
+        try f.library.setTodoDone(recordingId: f.recording.id, index: 0, text: "发通知", done: false)
+        let stale = RecordingDetailModel(recordingId: f.recording.id, library: f.library, player: f.player)
+        try f.library.setTodoDone(recordingId: f.recording.id, index: 0, text: "发通知", done: true)
+        stale.summarizeAgain()
+        #expect(stale.replacementToConfirm == .summary(nil))
         reopened.summarizeAgain()
         #expect(reopened.replacementToConfirm == .summary(nil))
         #expect(reopened.replacementText?.message.contains("待办") == true)

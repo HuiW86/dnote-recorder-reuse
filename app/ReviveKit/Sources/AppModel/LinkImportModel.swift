@@ -157,6 +157,8 @@ public final class LinkImportModel {
     }
 
     private func download(_ episode: PodcastEpisode, run: UUID) async {
+        // Stopped before this task even ran: it must not put the page back to 下载中.
+        guard self.run == run, !Task.isCancelled else { return }
         phase = .downloading(episode, received: 0, total: episode.sizeBytes)
         var downloaded: URL?
         defer { if let downloaded { try? FileManager.default.removeItem(at: downloaded.deletingLastPathComponent()) } }
