@@ -948,7 +948,8 @@ private struct PlayerCard: View {
                         .accessibilityLabel("播放进度")
                         .overlay(alignment: .leading) { markTicks }
                         HStack {
-                            Text(Self.clock(position, hours: duration >= 3600))
+                            // Said in words while the audio is being decoded, not only a spinner.
+                            Text(model.isPreparing ? "正在准备播放" : Self.clock(position, hours: duration >= 3600))
                             Spacer()
                             // Decoded length is a few ms short of the stored one (Opus pre-skip); round so
                             // it reads like 时长 instead of dropping a second once loaded.

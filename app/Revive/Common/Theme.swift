@@ -18,7 +18,7 @@ enum Theme {
     /// text on `paper` still reaches 4.5:1.
     static let accent = dynamic(light: 0xD7261E, dark: 0xFF7A5C)
     /// Behind accent glyphs: the sentence being played, the 转成文字 card, selected chips.
-    static let accentWash = dynamic(light: 0xFDECEA, dark: 0x3B201B)
+    static let accentWash = dynamic(light: 0xFEF2F0, dark: 0x3B201B)
     /// Recording-row icon tiles and scene icons: warm amber, so the list is not all red.
     static let amber = dynamic(light: 0xC2620A, dark: 0xF5B041)
     static let amberWash = dynamic(light: 0xFDF1E1, dark: 0x3A2A15)

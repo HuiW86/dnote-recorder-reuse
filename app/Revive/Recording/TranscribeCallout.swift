@@ -29,7 +29,8 @@ struct TranscribeCallout: View {
                         .accessibilityAddTraits(.isHeader)
                     Text(model.isTranscribing ? model.transcriptionProgressText : reason)
                         .font(.subheadline)
-                        .foregroundStyle(Theme.inkMuted)
+                        // `inkMuted` is under 4.5:1 on `accentWash`; the card's text uses `ink`.
+                        .foregroundStyle(Theme.ink)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -40,7 +41,7 @@ struct TranscribeCallout: View {
                     TimelineView(.periodic(from: .now, by: 5)) { _ in
                         Text(model.transcriptionRemainingText ?? "正在处理，请稍候")
                             .font(.footnote)
-                            .foregroundStyle(Theme.inkMuted)
+                            .foregroundStyle(Theme.ink)
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: 50)
@@ -54,7 +55,7 @@ struct TranscribeCallout: View {
                 // Where the audio goes, before the tap.
                 Text(model.transcriptionFootnote)
                     .font(.caption)
-                    .foregroundStyle(Theme.inkMuted)
+                    .foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
