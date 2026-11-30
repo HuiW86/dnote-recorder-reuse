@@ -60,4 +60,13 @@
 - 重开后自动从截断 `.caf` 恢复并入库 `2026-11-30 11:35`：`duration_ms = 14671`，保留 1 处重点（`phone_mark.offset_ms = 8705`），`phone/` 目录已清空。
 - `afinfo` 核验恢复后的 `.m4a`（SHA-256 `f0ab144f00cdd75af79e320b846039e12e968d342166007e8ce7a98df1a5f493`，音频不入库）：`1 ch, 16000 Hz, aac`，`232` 个音频包，`45,307` 音频字节，`estimated duration: 14.671437 sec`。
 
+## 8. 真卡实时闭环与吞吐核验（v1.50 卡，T-M1-54 / T-M15-52 / T-M15-53 子项）
+
+在原「闻笺」（`com.huiw86.revive`，DEBUG 0.1.0 (110)）连接已配对的 v1.50 卡（名称尾号 `2FDC`，电量 `90%`，剩余 `7.5 GB`）：
+
+- App 发起录音（`0x51` 返回 `20261130114307.opus`）→ 标第 1 个重点（`9,203 ms`）→ 暂停（`0x52`）→ 继续（`0x53`）→ 标第 2 个重点（`119,110 ms`）→ 停止（`0x50`）→ 自动蓝牙同步入库。
+- 入库记录：`card_file_name = 20261130114307.opus`（与 `0x51` 报回一致），`duration_ms = 125000`，`card_file_size = 250060`，2 处 `recording_mark` 完整保留。
+- 脱敏协议日志切片见 [live-card-20261130-card-debug.log](live-card-20261130-card-debug.log)；`python3 client/check_log.py` 自动判读：`250060 B, eof, 9.2 s, 26.4 KB/s [fg]`（高于 24 KB/s 基线），白名单命令合规、无禁发命令字、无删卡（`0x91`），`result: pass`。
+
+
 
