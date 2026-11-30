@@ -90,31 +90,30 @@ struct AccountModelTests {
         #expect(model.user != nil && model.emailStep == .signIn && model.password.isEmpty)
     }
 
-    /// #153: 重新发送验证码 on 验证邮箱 and 重设密码, after the server's wait.
-    @Test func emailCodesCanBeSentAgain() async {
+    /// #153: 重新发送验证码 on 重设密码, after the server's wait. Not on 验证邮箱: sending that code
+    /// again means registering again, which would also reset the pending password (#170 review).
+    @Test func resetCodesCanBeSentAgain() async {
         let stub = StubTransport([.json(202, #"{"resend_after_seconds":60}"#), .json(202, #"{"resend_after_seconds":60}"#),
-                                  .json(202, #"{"resend_after_seconds":60}"#), .json(202, #"{"resend_after_seconds":60}"#)])
+                                  .json(202, #"{"resend_after_seconds":60}"#)])
         let model = model(stub)
         model.method = .email
         model.show(.register)
         model.email = "a@example.com"
         model.password = "correct horse"
         await model.submitEmail()
-        #expect(model.emailStep == .verify && !model.canResendEmailCode)  // the server's minute
+        clock.advance(60)
+        #expect(model.emailStep == .verify && !model.canResendEmailCode)
+        await model.resendEmailCode()
+        #expect(stub.requests.count == 1)  // nothing sent from 验证邮箱
+
+        model.show(.forgot)
+        await model.submitEmail()
+        #expect(model.emailStep == .reset && !model.canResendEmailCode && stub.requests.count == 2)
         clock.advance(60)
         #expect(model.canResendEmailCode)
         await model.resendEmailCode()
-        #expect(stub.requests.map(\.url!.path) == ["/v1/auth/email/register", "/v1/auth/email/register"])
-        #expect(model.emailStep == .verify && model.resendWait == 60)
-
-        clock.advance(60)  // 忘记密码 waits out the same minute before sending
-        model.show(.forgot)
-        await model.submitEmail()
-        #expect(model.emailStep == .reset && !model.canResendEmailCode && stub.requests.count == 3)
-        clock.advance(60)
-        await model.resendEmailCode()
-        #expect(stub.requests.count == 4 && stub.requests[3].url?.path == stub.requests[2].url?.path)
-        #expect(model.emailStep == .reset)
+        #expect(stub.requests.count == 3 && stub.requests[2].url?.path == stub.requests[1].url?.path)
+        #expect(model.emailStep == .reset && model.resendWait == 60)
     }
 
     @Test func signingInBeforeVerifyingSendsANewCode() async {

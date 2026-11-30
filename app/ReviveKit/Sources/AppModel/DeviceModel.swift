@@ -146,19 +146,25 @@ public final class DeviceModel {
 
     public func reconnect() {
         guard canReconnect, let device else { return }
-        needsRescan = false
+        rescanFor = nil
         do {
             try session.connectWhenSeen(device)
         } catch CardServiceError.unknownCard {
             // The phone no longer knows this card's Bluetooth id: find it again (#153), as home does.
-            needsRescan = true
+            rescanFor = .some(device.peripheralId)
         } catch {
             toast = Toast((error as? CardServiceError)?.userText ?? "连接失败，请重试")
         }
     }
 
-    /// 重新连接 could not find the card: the page offers 重新搜索 (HomePrompt.rescan's words).
-    public private(set) var needsRescan = false
+    /// 重新连接 could not find the card: the page offers 重新搜索 (HomePrompt.rescan's words), until
+    /// the card is found again (a new pairing gives it a Bluetooth id: the old state is gone).
+    public var needsRescan: Bool {
+        guard case .some(let peripheral) = rescanFor else { return false }
+        return peripheral == device?.peripheralId && !isConnected
+    }
+    /// The card's Bluetooth id when 重新连接 could not find it.
+    private var rescanFor: String??
 
     /// Why "解绑此卡" is disabled; nil when it can be used (product-spec.md §5.3).
     public var unpairBlockedReason: String? {

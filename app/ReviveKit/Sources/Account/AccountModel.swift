@@ -119,23 +119,16 @@ public final class AccountModel {
         return codeTarget != typed
     }
 
-    /// 重新发送验证码 on 验证邮箱 and 重设密码 (#153): the email did not arrive.
+    /// 重新发送验证码 on 重设密码 (#153): the email did not arrive. Not on 验证邮箱: the only way
+    /// to send that code again is registering again, which would also put back this phone's
+    /// password over one set since on another phone; that needs its own server call (#171).
     public var canResendEmailCode: Bool {
-        guard !isBusy, resendWait == 0 else { return false }
-        switch emailStep {
-        case .verify: return !password.isEmpty  // registering again sends a new code
-        case .reset: return true
-        case .signIn, .register, .forgot: return false
-        }
+        !isBusy && resendWait == 0 && emailStep == .reset
     }
 
     public func resendEmailCode() async {
         guard canResendEmailCode else { return }
-        switch emailStep {
-        case .verify: await register()
-        case .reset: await sendReset()
-        case .signIn, .register, .forgot: break
-        }
+        await sendReset()
     }
 
     public var canSubmitEmail: Bool {

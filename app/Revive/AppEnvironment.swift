@@ -67,9 +67,16 @@ final class AppEnvironment {
         } else {
             transcribes = "现在不会自动转文字：还没有能用的默认转写方式"
         }
-        let summarizes = AutoProcessor.summarizes(preferences: preferences, assistant: assistantConfig)
-            ? "，再用「你的 AI 服务」生成纪要。"
-            : "；纪要不会自动生成（默认纪要方式要是「你的 AI 服务」并且已设好），可以在录音页点「生成纪要」。"
+        let canSummarize = AutoProcessor.summarizes(preferences: preferences, assistant: assistantConfig)
+        let summarizes: String
+        if canSummarize, automaticTranscriptionPath() != nil {
+            summarizes = "，再用「你的 AI 服务」生成纪要。"
+        } else if canSummarize {
+            // A summary needs text: only recordings that come with it (imported text) get one.
+            summarizes = "；导入的文字仍会用「你的 AI 服务」生成纪要。"
+        } else {
+            summarizes = "；纪要不会自动生成（默认纪要方式要是「你的 AI 服务」并且已设好），可以在录音页点「生成纪要」。"
+        }
         return (transcribes + summarizes, needsPermission)
     }
 

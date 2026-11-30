@@ -149,7 +149,9 @@ private struct SignInView: View {
             case .signIn:
                 Button("注册新账号") { model.show(.register) }
                 Button("忘记密码") { model.show(.forgot) }
-            case .verify, .reset:
+            case .verify:
+                Button("返回登录") { model.show(.signIn) }
+            case .reset:
                 // The email did not come: send another (#153).
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
                     let wait = model.resendWait
