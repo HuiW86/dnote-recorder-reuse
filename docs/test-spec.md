@@ -309,6 +309,19 @@ T-M15-50、54 会删除卡上文件，只用测试录音，不用有价值的录
 
 实现：T-M5-10 是 `LinkTextTests`（6 个）和 `LinkResolverTests` `failuresReadAsAdvice` 里的视频网站一项。T-M5-11 是 `FeedParserTests`（4 个）、`PageScannerTests`（5 个）、`ApplePodcastsTests`（3 个）、`LinkResolverTests` 的前 9 个。T-M5-12 是 `LinkResolverTests` `failuresReadAsAdvice`、`everyErrorHasText`。T-M5-13 是 `EpisodeDownloaderTests`（6 个）。以上 35 个在 `LinkImportTests`，只用 Foundation，Linux 上也能跑。T-M5-14 是 `LinkImportModelTests`（6 个，要 `AudioImporter`，只在 macOS 上跑）。2026-11-21 另用同一个模块对真实的小宇宙单集页、Apple 播客的节目和单集链接、一个 RSS 地址各解析了一次，结果都对（不是自动用例，没有入库）。
 
+### 3.7b M5 Mac 连卡：只复制，不绑卡（X13，#165）
+
+Mac 不绑卡、不删卡上的文件、不遥控录音，只把录音复制过来（`SyncEngine.Options.downloadsOnly`、`CardCopyModel`）。连卡入口目前只在 DEBUG 构建里（#167 做完授权前）。真卡的做法见 `device-todo.md`「Mac 连卡」。
+
+| 编号 | 对象 | 判据 |
+|---|---|---|
+| T-M5-30 📜 | 不绑定也能复制 | 卡绑在 iPhone 上，Mac 断网复制：协议日志里没有 `0xA0`、`0xA2`、`0x91` 和禁发命令字；Mac 上的录音能播放、导出，和 iPhone 上同一条的校验和一致；之后 iPhone 不用重新配对 |
+| T-M5-31 | 同时只连一台？ | iPhone 连着卡时 Mac 能否找到、连上；iPhone 断开后 Mac 是否随即找到。结论写进 `PROTOCOL.md` |
+| T-M5-32 📜 | Mac 上的同步速度 | 按 T-M1-53 的判据算速度，和 iPhone 的结果对照（#42） |
+| T-M5-33 | 从没设过密钥的卡 | Mac 直接连、同步；能复制就改掉 `PROTOCOL.md` §8 的「待验证」 |
+
+自动用例：`SyncEngineTests` `downloadsOnlyCopiesACardBondedElsewhereAndNeverDeletes`、`creatingAnEngineLeavesAnImportInProgressAlone`；`CardCopyTests`（4 个：复制绑在别处的卡且不改绑定、复制没配对过的卡、取消连接不复制、记住的卡再次出现即连）；`AppDatabaseTests` `importedAudioIsNewToLaunchRecovery`、`macRecoveryKeepsOrphans`。
+
 ### 3.8 M5 接入 AI 助手（X19，#72）
 
 自动用例在临时文件夹里的录音库上跑，不启动任何助手。编号接着 §3.7：20～49 自动，70 起要真的 Mac 和助手。
