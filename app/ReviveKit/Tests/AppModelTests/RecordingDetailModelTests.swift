@@ -281,6 +281,41 @@ struct RecordingDetailModelTests {
         #expect(corrections.corrections.isEmpty)
     }
 
+    /// #153: doing it again asks first only when it would replace the user's own work.
+    @Test func doingItAgainAsksOnlyWhenTheUsersWorkWouldGo() async throws {
+        let f = try await DetailFixture()
+        try f.library.saveTranscript(Transcript(recordingId: f.recording.id, engine: "t", language: "zh-CN",
+                                                segments: [TranscriptSegment(startMs: 0, text: "汇款率还在排查")],
+                                                createdAt: Date()))
+        let fake = FakeTranscriber(result: .success([TranscriptSegment(startMs: 0, text: "新的")]))
+        let model = RecordingDetailModel(recordingId: f.recording.id, library: f.library, player: f.player,
+                                         transcriber: fake)
+        // As transcribed: nothing of the user's to lose, so it just runs.
+        model.transcribeAgain()
+        #expect(model.replacementToConfirm == nil)
+        await waitUntil("transcribed") { model.transcript?.segments.first?.text == "新的" && !model.isTranscribing }
+
+        model.editLine(0, to: "我改过的")
+        model.transcribeAgain()
+        #expect(model.replacementToConfirm == .transcript(choosing: false))
+        #expect(model.replacementText?.button == "重新转写")
+        #expect(!model.isTranscribing && model.transcript?.segments.first?.text == "我改过的")
+        model.replacementToConfirm = nil  // 取消
+        #expect(model.transcript?.segments.first?.text == "我改过的")
+        model.transcribeAgain()
+        model.confirmReplacement()
+        await waitUntil("replaced") { model.transcript?.segments.first?.text == "新的" && !model.isTranscribing }
+
+        // A summary with a ticked todo asks before it is made again.
+        try f.library.saveSummary(Summary(recordingId: f.recording.id, scene: "meeting", title: "T", summary: "S",
+                                          sections: [], todos: [SummaryTodo(text: "发通知", done: true)],
+                                          tags: [], people: [], model: "m", createdAt: Date()))
+        let reopened = RecordingDetailModel(recordingId: f.recording.id, library: f.library, player: f.player)
+        reopened.summarizeAgain()
+        #expect(reopened.replacementToConfirm == .summary(nil))
+        #expect(reopened.replacementText?.message.contains("待办") == true)
+    }
+
     /// D1c: "移到文件夹" puts the recording in a folder, a new one or none.
     @Test func movesBetweenFolders() async throws {
         let f = try await DetailFixture()

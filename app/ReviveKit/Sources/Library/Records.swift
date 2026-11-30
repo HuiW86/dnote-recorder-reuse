@@ -219,9 +219,12 @@ public struct Transcript: Codable, Equatable, Sendable, FetchableRecord, Persist
     /// The lines as transcribed, kept after 逐句润色 (#75) replaced the text of `segments` so the
     /// user can go back to them; nil when the text was never polished. Same count and times.
     public var originalSegments: [TranscriptSegment]?
+    /// When the user last fixed a line by hand; nil for text as transcribed or polished.
+    public var editedAt: Date?
 
     public init(recordingId: UUID, engine: String, language: String, segments: [TranscriptSegment], createdAt: Date,
-                originalSegments: [TranscriptSegment]? = nil) {
+                originalSegments: [TranscriptSegment]? = nil, editedAt: Date? = nil) {
+        self.editedAt = editedAt
         self.recordingId = recordingId
         self.engine = engine
         self.language = language
@@ -232,6 +235,10 @@ public struct Transcript: Codable, Equatable, Sendable, FetchableRecord, Persist
 
     /// True when the text shown is the polished one.
     public var isPolished: Bool { originalSegments != nil }
+
+    /// Holds work of the user's that transcribing again would replace: lines fixed by hand, or
+    /// the text 逐句润色 made (#153).
+    public var hasUserWork: Bool { editedAt != nil || isPolished }
 
     public static let databaseTableName = "transcript"
     public static let databaseColumnDecodingStrategy = DatabaseColumnDecodingStrategy.convertFromSnakeCase

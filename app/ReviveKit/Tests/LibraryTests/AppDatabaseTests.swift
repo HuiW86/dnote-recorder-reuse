@@ -516,10 +516,15 @@ struct RecordingLibraryTests {
                                           segments: [TranscriptSegment(startMs: 0, text: "汇款率还在排查"),
                                                      TranscriptSegment(startMs: 900, text: "好的")],
                                           createdAt: Date()))
+        #expect(try lib.transcript(recordingId: id)?.hasUserWork == false)  // as transcribed
         #expect(try lib.editTranscriptLine(recordingId: id, index: 5, to: "x") == nil)
         #expect(try lib.editTranscriptLine(recordingId: id, index: 0, to: "  ") == nil)
+        #expect(try lib.transcript(recordingId: id)?.editedAt == nil)  // nothing changed
         let edited = try #require(try lib.editTranscriptLine(recordingId: id, index: 0, to: " 回款率还在排查 "))
         #expect(edited.segments.map(\.text) == ["回款率还在排查", "好的"])
+        // #153: a hand fix is the user's work; transcribing again would replace it.
+        #expect(edited.editedAt != nil && edited.hasUserWork)
+        #expect(try lib.transcript(recordingId: id)?.hasUserWork == true)
         #expect(edited.segments[0].startMs == 0)
         #expect(try lib.corrections().map(\.wrong) == ["汇款"])
         try lib.editTranscriptLine(recordingId: id, index: 1, to: "好的。")  // not a swap: nothing learned

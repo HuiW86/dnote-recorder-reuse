@@ -273,6 +273,62 @@ public final class RecordingDetailModel {
         }
     }
 
+    // MARK: - Doing it again (#153)
+
+    /// Something done again that would replace work of the user's: asked about first.
+    public enum Replacement: Equatable, Sendable {
+        /// Transcribe again: the default way, or the list of ways (「用其他方式重新转写」).
+        case transcript(choosing: Bool)
+        /// Make the summary again, with this scene or the one the model picks.
+        case summary(RecordingScene?)
+    }
+
+    /// Waiting for the user's yes in a confirmation; nil when nothing is.
+    public var replacementToConfirm: Replacement?
+
+    /// 「重新转写」, 「用其他方式重新转写」: asks first when lines were fixed by hand or polished,
+    /// and goes ahead at once otherwise (nothing of the user's is lost).
+    public func transcribeAgain(choosing: Bool = false) {
+        if transcript?.hasUserWork == true {
+            replacementToConfirm = .transcript(choosing: choosing)
+        } else if choosing {
+            chooseTranscriptionPath()
+        } else {
+            transcribe()
+        }
+    }
+
+    /// 「重新生成纪要」: asks first when a todo has been ticked.
+    public func summarizeAgain(scene: RecordingScene? = nil) {
+        if summary?.todos.contains(where: \.done) == true {
+            replacementToConfirm = .summary(scene)
+        } else {
+            summarize(scene: scene)
+        }
+    }
+
+    /// The confirmation's wording for `replacementToConfirm`.
+    public var replacementText: (title: String, message: String, button: String)? {
+        switch replacementToConfirm {
+        case .transcript?:
+            ("重新转写？", "会换成新的文字稿，你改过的句子和润色过的文字都会被替换。", "重新转写")
+        case .summary?:
+            ("重新生成纪要？", "会换成新的纪要，已经勾掉的待办会重新出现。", "重新生成")
+        case nil:
+            nil
+        }
+    }
+
+    /// The yes in the confirmation.
+    public func confirmReplacement() {
+        guard let replacement = replacementToConfirm else { return }
+        replacementToConfirm = nil
+        switch replacement {
+        case .transcript(let choosing): choosing ? chooseTranscriptionPath() : transcribe()
+        case .summary(let scene): summarize(scene: scene)
+        }
+    }
+
     /// P06 ⋯ → 「选择转写方式」 (「用其他方式重新转写」 once there is a transcript): the list of
     /// ways; the pick is for this recording only.
     public func chooseTranscriptionPath() {

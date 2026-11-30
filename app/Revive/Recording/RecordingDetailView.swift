@@ -155,6 +155,16 @@ private struct RecordingDetailContent: View {
         .sheet(item: $model.assistantOutput) { output in
             AssistantOutputSheet(output: output)
         }
+        // Doing it again would replace the user's own fixes or ticks (#153): asked first.
+        .confirmationDialog(model.replacementText?.title ?? "",
+                            isPresented: Binding(get: { model.replacementToConfirm != nil },
+                                                 set: { if !$0 { model.replacementToConfirm = nil } }),
+                            titleVisibility: .visible) {
+            Button(model.replacementText?.button ?? "", role: .destructive) { model.confirmReplacement() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text(model.replacementText?.message ?? "")
+        }
         // Closing it lets a task that waited for a sign-in or a service go ahead (#153).
         .sheet(item: $model.aiPrompt, onDismiss: { model.promptClosed() }) { prompt in
             AIPathSheet(model: model, prompt: prompt, env: env)
@@ -187,7 +197,7 @@ private struct RecordingDetailContent: View {
             if model.choosesPaths, model.canTranscribe, !model.isTranscribing {
                 // §7.3b: another way for this recording only.
                 Button(model.choosePathTitle, systemImage: "arrow.triangle.branch") {
-                    model.chooseTranscriptionPath()
+                    model.transcribeAgain(choosing: true)
                 }
             }
             if model.canSummarize {
@@ -202,12 +212,12 @@ private struct RecordingDetailContent: View {
                     Menu("重新生成纪要", systemImage: "sparkles") {
                         Button("自动判断场景") {
                             pane = .summary
-                            model.summarize()
+                            model.summarizeAgain()
                         }
                         ForEach(model.scenes) { scene in
                             Button("按「\(scene.name)」") {
                                 pane = .summary
-                                model.summarize(scene: scene)
+                                model.summarizeAgain(scene: scene)
                             }
                         }
                     }
@@ -561,7 +571,7 @@ extension RecordingDetailContent {
                     Text("正在整理纪要…").font(.subheadline).foregroundStyle(Theme.inkMuted)
                 }
             } else if model.canSummarize {
-                Button(model.summary == nil ? "生成纪要" : "重新生成纪要") { model.summarize() }
+                Button(model.summary == nil ? "生成纪要" : "重新生成纪要") { model.summarizeAgain() }
             } else if let hint = model.summaryHint {
                 Text(hint).font(.subheadline).foregroundStyle(Theme.inkMuted)
             } else if model.transcript == nil, model.canTranscribe {
@@ -677,7 +687,7 @@ extension RecordingDetailContent {
                         }
                     }
                 } else if model.canTranscribe {
-                    Button(model.transcript == nil ? "转成文字" : "重新转写") { model.transcribe() }
+                    Button(model.transcript == nil ? "转成文字" : "重新转写") { model.transcribeAgain() }
                 }
                 // 逐句润色 (#75): optional, through the user's AI service; the transcribed text is kept.
                 if model.isPolishing {

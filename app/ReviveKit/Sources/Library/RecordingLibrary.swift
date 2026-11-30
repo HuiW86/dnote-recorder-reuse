@@ -670,6 +670,7 @@ public final class RecordingLibrary: Sendable {
             let original = transcript.segments[index].text
             guard original != trimmed else { return transcript }
             transcript.segments[index].text = trimmed
+            transcript.editedAt = now
             try transcript.update(db)
             if let pair = Correction.between(original, trimmed) {
                 try Correction(wrong: pair.wrong, right: pair.right, createdAt: now).save(db)
