@@ -95,13 +95,15 @@ struct AccountClientTests {
 
     @Test func everyEndpointGoesWhereTheServerExpects() async throws {
         let stub = StubTransport([
-            .json(202, #"{"resend_after_seconds":60}"#), .json(200, tokens(1)), .json(200, tokens(2)),
+            .json(202, #"{"resend_after_seconds":60}"#), .json(200, tokens(1)),
+            .json(202, #"{"resend_after_seconds":60}"#), .json(200, tokens(2)),
             .json(202, #"{"resend_after_seconds":60}"#), .empty(204), .json(200, tokens(3)), .empty(204),
             .json(200, userJSON), .json(200, tokens(4)), .empty(204),
         ])
         let client = AccountClient(baseURL: base, transport: stub)
         _ = try await client.register(email: "a@example.com", password: "correct horse")
         _ = try await client.verify(email: "a@example.com", code: "654321")
+        _ = try await client.resendVerification(email: "a@example.com")
         _ = try await client.signIn(email: "a@example.com", password: "correct horse")
         _ = try await client.sendPasswordReset(email: "a@example.com")
         try await client.resetPassword(email: "a@example.com", code: "111111", newPassword: "new password")
@@ -113,16 +115,18 @@ struct AccountClientTests {
 
         let calls = stub.requests.map { "\($0.httpMethod!) \($0.url!.path)" }
         #expect(calls == [
-            "POST /v1/auth/email/register", "POST /v1/auth/email/verify", "POST /v1/auth/password/login",
+            "POST /v1/auth/email/register", "POST /v1/auth/email/verify", "POST /v1/auth/email/resend",
+            "POST /v1/auth/password/login",
             "POST /v1/auth/password/reset/send", "POST /v1/auth/password/reset", "POST /v1/auth/refresh",
             "POST /v1/auth/logout", "GET /v1/me", "POST /v1/me/password", "DELETE /v1/me",
         ])
-        #expect(stub.body(4) == ["email": "a@example.com", "code": "111111", "new_password": "new password"])
-        #expect(stub.body(5) == ["refresh_token": "r2"])
-        #expect(stub.requests[5].value(forHTTPHeaderField: "Idempotency-Key") == "k1")
-        #expect(stub.requests[7].value(forHTTPHeaderField: "Authorization") == "Bearer a3")
-        #expect(stub.body(8) == ["current_password": "old password", "new_password": "new password"])
-        #expect(stub.requests[9].value(forHTTPHeaderField: "Authorization") == "Bearer a4")
+        #expect(stub.body(2) == ["email": "a@example.com"])
+        #expect(stub.body(5) == ["email": "a@example.com", "code": "111111", "new_password": "new password"])
+        #expect(stub.body(6) == ["refresh_token": "r2"])
+        #expect(stub.requests[6].value(forHTTPHeaderField: "Idempotency-Key") == "k1")
+        #expect(stub.requests[8].value(forHTTPHeaderField: "Authorization") == "Bearer a3")
+        #expect(stub.body(9) == ["current_password": "old password", "new_password": "new password"])
+        #expect(stub.requests[10].value(forHTTPHeaderField: "Authorization") == "Bearer a4")
     }
 
     @Test func errorsReadAsAdvice() async throws {

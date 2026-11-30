@@ -121,16 +121,20 @@ public final class AccountModel {
         return codeTarget != typed
     }
 
-    /// 重新发送验证码 on 重设密码 (#153): the email did not arrive. Not on 验证邮箱: the only way
-    /// to send that code again is registering again, which would also put back this phone's
-    /// password over one set since on another phone; that needs its own server call (#171).
+    /// 重新发送验证码 on 验证邮箱 and 重设密码 (#153, #171): the email did not arrive. 验证邮箱
+    /// asks for the code alone, never registering again, so a password set since on another
+    /// phone is not put back.
     public var canResendEmailCode: Bool {
-        !isBusy && resendWait == 0 && emailStep == .reset
+        !isBusy && resendWait == 0 && (emailStep == .verify || emailStep == .reset)
     }
 
     public func resendEmailCode() async {
         guard canResendEmailCode else { return }
-        await sendReset()
+        switch emailStep {
+        case .verify: await resendVerification()
+        case .reset: await sendReset()
+        case .signIn, .register, .forgot: break
+        }
     }
 
     public var canSubmitEmail: Bool {
@@ -188,8 +192,9 @@ public final class AccountModel {
             do {
                 try await self.adopt(try await self.session.client.signIn(email: address, password: self.password))
             } catch let error as AccountError where error.code == "email_not_verified" {
-                // Registered but never verified: send a fresh code (this keeps the password just typed).
-                let sent = try await self.session.client.register(email: address, password: self.password)
+                // Registered but never verified: send a fresh code. Only the code, so the password
+                // stays the stored one (the server only says this after the password matched).
+                let sent = try await self.session.client.resendVerification(email: address)
                 self.codeSent(to: address, wait: sent.resendAfterSeconds)
                 self.emailStep = .verify
                 self.notice = "这个邮箱还没有验证，验证码已发到 \(address)"
@@ -204,6 +209,15 @@ public final class AccountModel {
             self.codeSent(to: address, wait: sent.resendAfterSeconds)
             self.emailStep = .verify
             self.notice = "验证码已发到 \(address)"
+        }
+    }
+
+    private func resendVerification() async {
+        let address = trimmedEmail
+        await run {
+            let sent = try await self.session.client.resendVerification(email: address)
+            self.codeSent(to: address, wait: sent.resendAfterSeconds)
+            self.notice = "验证码已重新发到 \(address)"
         }
     }
 

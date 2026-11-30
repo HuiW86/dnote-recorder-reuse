@@ -98,6 +98,16 @@ async def email_register(body: RegisterIn, db: DB, run: Run) -> CodeSent:
     return await issue_code(db, run, email, EMAIL_VERIFY, deliver=True)
 
 
+@router.post("/email/resend", status_code=202)
+async def email_resend(body: EmailIn, db: DB, run: Run) -> CodeSent:
+    """A new verification code for an account still waiting to be verified. Leaves the stored
+    password alone, so it never undoes a later registration from another phone. Same reply and
+    throttle for unknown and already verified addresses; a code is only sent to a pending one."""
+    email = normalize_email(body.email)
+    user = await db.scalar(select(User).where(User.email == email, User.email_verified_at.is_(None)))
+    return await issue_code(db, run, email, EMAIL_VERIFY, deliver=user is not None)
+
+
 @router.post("/email/verify")
 async def email_verify(body: VerifyIn, db: DB, run: Run) -> TokenOut:
     email = normalize_email(body.email)
