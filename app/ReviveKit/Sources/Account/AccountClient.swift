@@ -148,13 +148,21 @@ public struct AccountClient: Sendable {
     }
 
     /// Starts an email account; a code goes to the address. Until verified, registering again
-    /// replaces the password.
+    /// replaces the password, so to only send the code again use `resendVerification`.
     public func register(email: String, password: String) async throws -> CodeSent {
         try await post("/v1/auth/email/register", ["email": email, "password": password])
     }
 
-    public func verify(email: String, code: String) async throws -> AccountTokens {
-        try await post("/v1/auth/email/verify", ["email": email, "code": code])
+    /// A new code for an account waiting to be verified; the stored password stays as it is (#171).
+    /// The server answers the same for unknown and already verified addresses.
+    public func resendVerification(email: String) async throws -> CodeSent {
+        try await post("/v1/auth/email/resend", ["email": email])
+    }
+
+    /// `password` is the one this phone registered with: the server refuses the code if the
+    /// address was registered again since with another password (`password_changed`, #175).
+    public func verify(email: String, code: String, password: String) async throws -> AccountTokens {
+        try await post("/v1/auth/email/verify", ["email": email, "code": code, "password": password])
     }
 
     public func signIn(email: String, password: String) async throws -> AccountTokens {

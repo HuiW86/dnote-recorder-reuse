@@ -1,5 +1,7 @@
 """K1 accounts (prd.md §7.1, §7.2): SMS login, email sign-up, passwords, refresh rotation."""
 
+import asyncio
+
 from conftest import bearer
 
 
@@ -95,7 +97,8 @@ async def test_email_sign_up_verify_and_password_login(h):
     )
     assert early.status_code == 403 and early.json()["error"]["code"] == "email_not_verified"
     verified = await h.http.post(
-        "/v1/auth/email/verify", json={"email": "ann@example.com", "code": h.email.last("ann@example.com")}
+        "/v1/auth/email/verify",
+        json={"email": "ann@example.com", "code": h.email.last("ann@example.com"), "password": "second password"},
     )
     assert verified.status_code == 200 and verified.json()["user"]["email_verified"] is True
     ok = await h.http.post("/v1/auth/password/login", json={"email": "ANN@example.com", "password": "second password"})
@@ -106,6 +109,112 @@ async def test_email_sign_up_verify_and_password_login(h):
     assert old.json() == unknown.json()
     taken = await h.http.post("/v1/auth/email/register", json={"email": "ann@example.com", "password": "another one"})
     assert taken.status_code == 409 and taken.json()["error"]["code"] == "email_taken"
+
+
+async def test_resend_keeps_the_latest_password(h):
+    """#171: phone A registers with password A, phone B re-registers with password B; A then asks
+    for a new code. The code arrives, the password stays B."""
+    email = "c@example.com"
+    await h.http.post("/v1/auth/email/register", json={"email": email, "password": "password A"})
+    h.clock.advance(seconds=61)
+    await h.http.post("/v1/auth/email/register", json={"email": email, "password": "password B"})
+    soon = await h.http.post("/v1/auth/email/resend", json={"email": email})
+    assert soon.status_code == 429 and soon.json()["error"]["code"] == "code_too_frequent"
+    h.clock.advance(seconds=61)
+    resent = await h.http.post("/v1/auth/email/resend", json={"email": "C@Example.com"})
+    assert resent.status_code == 202 and resent.json() == {"resend_after_seconds": 60}
+    assert [t for t, purpose, _ in h.email.sent if purpose == "email_verify"] == [email] * 3
+    verified = await h.http.post(
+        "/v1/auth/email/verify", json={"email": email, "code": h.email.last(email), "password": "password B"}
+    )
+    assert verified.status_code == 200
+    login_b = await h.http.post("/v1/auth/password/login", json={"email": email, "password": "password B"})
+    login_a = await h.http.post("/v1/auth/password/login", json={"email": email, "password": "password A"})
+    assert login_b.status_code == 200 and login_a.status_code == 401
+
+
+async def test_a_code_does_not_switch_on_a_password_set_by_someone_else(h):
+    """#175 review: the owner registers, someone else registers the same address with their own
+    password, the owner resends and types the code. Not verified: the owner registers again."""
+    email = "e@example.com"
+    await h.http.post("/v1/auth/email/register", json={"email": email, "password": "owner password"})
+    h.clock.advance(seconds=61)
+    await h.http.post("/v1/auth/email/register", json={"email": email, "password": "other password"})
+    h.clock.advance(seconds=61)
+    await h.http.post("/v1/auth/email/resend", json={"email": email})
+    code = h.email.last(email)
+    refused = await h.http.post(
+        "/v1/auth/email/verify", json={"email": email, "code": code, "password": "owner password"}
+    )
+    assert refused.status_code == 409 and refused.json()["error"]["code"] == "password_changed"
+    other = await h.http.post("/v1/auth/password/login", json={"email": email, "password": "other password"})
+    assert other.status_code == 403 and other.json()["error"]["code"] == "email_not_verified"
+    h.clock.advance(seconds=61)
+    await h.http.post("/v1/auth/email/register", json={"email": email, "password": "owner password"})
+    verified = await h.http.post(
+        "/v1/auth/email/verify", json={"email": email, "code": h.email.last(email), "password": "owner password"}
+    )
+    assert verified.status_code == 200
+    stolen = await h.http.post("/v1/auth/password/login", json={"email": email, "password": "other password"})
+    assert stolen.status_code == 401
+
+
+async def test_codes_asked_for_at_once_send_one_email(h):
+    """#175 review: two phones resending at the same moment both passed the throttle."""
+    email = "f@example.com"
+    await h.http.post("/v1/auth/email/register", json={"email": email, "password": "correct horse"})
+    h.clock.advance(seconds=61)
+    sent_before = len(h.email.sent)
+    replies = await asyncio.gather(*(h.http.post("/v1/auth/email/resend", json={"email": email}) for _ in range(4)))
+    assert sorted(r.status_code for r in replies) == [202, 429, 429, 429]
+    assert len(h.email.sent) == sent_before + 1
+
+
+async def test_a_failed_email_does_not_tell_who_is_waiting_to_verify(h):
+    """#175 review: a 502 only pending accounts got gave them away. Resend and reset/send answer
+    the same when the email provider fails, and the code still counts for the throttle."""
+    await h.http.post("/v1/auth/email/register", json={"email": "g@example.com", "password": "correct horse"})
+    await h.email_account("v@example.com", "correct horse")
+    h.clock.advance(seconds=61)
+    h.email.fail = True
+    pending = await h.http.post("/v1/auth/email/resend", json={"email": "g@example.com"})
+    unknown = await h.http.post("/v1/auth/email/resend", json={"email": "ghost@example.com"})
+    reset = await h.http.post("/v1/auth/password/reset/send", json={"email": "v@example.com"})
+    reset_unknown = await h.http.post("/v1/auth/password/reset/send", json={"email": "ghost2@example.com"})
+    assert pending.status_code == unknown.status_code == reset.status_code == reset_unknown.status_code == 202
+    assert pending.json() == unknown.json() == reset.json() == reset_unknown.json()
+    again = await h.http.post("/v1/auth/email/resend", json={"email": "g@example.com"})
+    assert again.status_code == 429 and again.json()["error"]["code"] == "code_too_frequent"
+
+
+async def test_a_resend_racing_a_verify_sends_nothing_to_a_verified_address(h):
+    """#175 review: a resend read 'not verified', waited for the verify to commit, then sent."""
+    email = "r@example.com"
+    await h.http.post("/v1/auth/email/register", json={"email": email, "password": "correct horse"})
+    code = h.email.last(email)
+    h.clock.advance(seconds=61)
+    sent_before = len(h.email.sent)
+    verify, resend = await asyncio.gather(
+        h.http.post("/v1/auth/email/verify", json={"email": email, "code": code, "password": "correct horse"}),
+        h.http.post("/v1/auth/email/resend", json={"email": email}),
+    )
+    assert resend.status_code == 202
+    if verify.status_code == 200:  # verify went first: the address was verified, nothing is sent
+        assert len(h.email.sent) == sent_before
+    else:  # resend went first: the new code replaced the one typed
+        assert verify.json()["error"]["code"] == "code_invalid" and len(h.email.sent) == sent_before + 1
+
+
+async def test_resend_looks_the_same_for_unknown_and_verified_addresses(h):
+    await h.email_account("d@example.com", "correct horse")
+    sent_before = len(h.email.sent)
+    unknown = await h.http.post("/v1/auth/email/resend", json={"email": "ghost@example.com"})
+    verified = await h.http.post("/v1/auth/email/resend", json={"email": "d@example.com"})
+    assert unknown.status_code == verified.status_code == 202 and unknown.json() == verified.json()
+    assert len(h.email.sent) == sent_before
+    # Still throttled, so the reply time does not tell them apart either.
+    again = await h.http.post("/v1/auth/email/resend", json={"email": "ghost@example.com"})
+    assert again.status_code == 429 and again.json()["error"]["code"] == "code_too_frequent"
 
 
 async def test_short_passwords_and_bad_emails_are_refused(h):

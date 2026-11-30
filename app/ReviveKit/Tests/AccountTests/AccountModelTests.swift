@@ -86,35 +86,40 @@ struct AccountModelTests {
         #expect(stub.body(0) == ["email": "a@example.com", "password": "correct horse"])
         model.code = "654321"
         await model.submitEmail()
-        #expect(stub.body(1) == ["email": "a@example.com", "code": "654321"])
+        #expect(stub.body(1) == ["email": "a@example.com", "code": "654321", "password": "correct horse"])
         #expect(model.user != nil && model.emailStep == .signIn && model.password.isEmpty)
     }
 
-    /// #153: 重新发送验证码 on 重设密码, after the server's wait. Not on 验证邮箱: sending that code
-    /// again means registering again, which would also reset the pending password (#170 review).
-    @Test func resetCodesCanBeSentAgain() async {
-        let stub = StubTransport([.json(202, #"{"resend_after_seconds":60}"#), .json(202, #"{"resend_after_seconds":60}"#),
-                                  .json(202, #"{"resend_after_seconds":60}"#)])
+    /// #153, #171: 重新发送验证码 on 验证邮箱 and 重设密码, after the server's wait. 验证邮箱 asks
+    /// for the code alone and never registers again, which would reset the pending password.
+    @Test func emailCodesCanBeSentAgain() async {
+        let sent = StubTransport.Answer.json(202, #"{"resend_after_seconds":60}"#)
+        let stub = StubTransport([sent, sent, sent, sent])
         let model = model(stub)
         model.method = .email
         model.show(.register)
         model.email = "a@example.com"
         model.password = "correct horse"
         await model.submitEmail()
-        clock.advance(60)
         #expect(model.emailStep == .verify && !model.canResendEmailCode)
+        clock.advance(60)
         model.phone = "13812345678"
         #expect(!model.codeIsForAnotherNumber)  // the code went to an email, not to a phone
+        #expect(model.canResendEmailCode)
         await model.resendEmailCode()
-        #expect(stub.requests.count == 1)  // nothing sent from 验证邮箱
+        #expect(stub.requests.map(\.url!.path) == ["/v1/auth/email/register", "/v1/auth/email/resend"])
+        #expect(stub.body(1) == ["email": "a@example.com"])  // no password: the stored one stays
+        #expect(model.emailStep == .verify && model.resendWait == 60 && !model.canResendEmailCode)
+        #expect(model.notice == "验证码已重新发到 a@example.com")
 
+        clock.advance(60)
         model.show(.forgot)
         await model.submitEmail()
-        #expect(model.emailStep == .reset && !model.canResendEmailCode && stub.requests.count == 2)
+        #expect(model.emailStep == .reset && !model.canResendEmailCode && stub.requests.count == 3)
         clock.advance(60)
         #expect(model.canResendEmailCode)
         await model.resendEmailCode()
-        #expect(stub.requests.count == 3 && stub.requests[2].url?.path == stub.requests[1].url?.path)
+        #expect(stub.requests.count == 4 && stub.requests[3].url?.path == stub.requests[2].url?.path)
         #expect(model.emailStep == .reset && model.resendWait == 60)
     }
 
@@ -130,7 +135,9 @@ struct AccountModelTests {
         await model.submitEmail()
         #expect(model.emailStep == .verify && model.errorText == nil)
         #expect(model.notice == "这个邮箱还没有验证，验证码已发到 a@example.com")
-        #expect(stub.requests.map(\.url!.path) == ["/v1/auth/password/login", "/v1/auth/email/register"])
+        // Only the code is sent again; registering would rewrite the password (#171).
+        #expect(stub.requests.map(\.url!.path) == ["/v1/auth/password/login", "/v1/auth/email/resend"])
+        #expect(stub.body(1) == ["email": "a@example.com"])
     }
 
     @Test func resettingAForgottenPassword() async {

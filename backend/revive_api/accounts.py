@@ -1,5 +1,6 @@
 """Verification codes, sign-in and refresh-token rotation (prd.md §7.1, features.md K1)."""
 
+import logging
 import re
 import uuid
 from datetime import timedelta
@@ -14,6 +15,8 @@ from .errors import AppError
 from .models import RefreshToken, User, VerificationCode
 from .runtime import DB, Run, Runtime
 from .security import ExpiredToken, InvalidToken, Tokens, sha256_hex
+
+log = logging.getLogger("revive_api")
 
 SMS_LOGIN = "sms_login"
 EMAIL_VERIFY = "email_verify"
@@ -69,13 +72,27 @@ def normalize_email(raw: str) -> str:
 # MARK: Codes
 
 
-async def issue_code(db: AsyncSession, run: Runtime, target: str, purpose: str, deliver: bool) -> CodeSent:
+async def lock_target(db: AsyncSession, target: str) -> str:
+    """Holds `target` (a normalized phone number or email) to the end of the transaction. Every
+    request that reads or changes an account's sign-in state or codes takes it first, so two
+    such requests for one target run one after the other: a resend cannot read 'not verified'
+    while a verify is about to commit, and two code requests cannot both pass the throttle."""
+    await db.execute(select(func.pg_advisory_xact_lock(func.hashtext(target))))
+    return target
+
+
+async def issue_code(
+    db: AsyncSession, run: Runtime, target: str, purpose: str, deliver: bool, quiet: bool = False
+) -> CodeSent:
     """A new code for `target`, replacing any unused one. Throttled per target: one per
     `code_resend_seconds`, at most `code_daily_limit` a day across purposes. With `deliver` false
     (password reset for an unknown email) the code is recorded but sent nowhere, so the reply and
-    the throttle look the same whether or not the account exists."""
+    the throttle look the same whether or not the account exists. With `quiet` (the reply must
+    not tell whether the account exists) a failed delivery is logged, the code still counts for
+    the throttle, and the reply is the usual one: a 502 only accounts get would give them away."""
     s = run.settings
     now = run.clock.now()
+    await lock_target(db, target)
     last = await db.scalar(
         select(VerificationCode.created_at)
         .where(VerificationCode.target == target, VerificationCode.purpose == purpose)
@@ -118,6 +135,9 @@ async def issue_code(db: AsyncSession, run: Runtime, target: str, purpose: str, 
         try:
             await sender.send(target, purpose, code)
         except Exception as error:
+            if quiet:
+                log.warning("code delivery failed (%s); reply kept the same", purpose, exc_info=error)
+                return CodeSent(resend_after_seconds=s.code_resend_seconds)
             raise AppError(502, "code_send_failed", "验证码发送失败，请稍后再试", retryable=True) from error
     return CodeSent(resend_after_seconds=s.code_resend_seconds)
 

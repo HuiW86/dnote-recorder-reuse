@@ -84,7 +84,9 @@ class Harness:
         assert (
             await self.http.post("/v1/auth/email/register", json={"email": email, "password": password})
         ).status_code == 202
-        reply = await self.http.post("/v1/auth/email/verify", json={"email": email, "code": self.email.last(email)})
+        reply = await self.http.post(
+            "/v1/auth/email/verify", json={"email": email, "code": self.email.last(email), "password": password}
+        )
         assert reply.status_code == 200, reply.text
         self.clock.advance(seconds=61)
         return reply.json()

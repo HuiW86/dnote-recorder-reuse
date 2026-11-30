@@ -149,10 +149,8 @@ private struct SignInView: View {
             case .signIn:
                 Button("注册新账号") { model.show(.register) }
                 Button("忘记密码") { model.show(.forgot) }
-            case .verify:
-                Button("返回登录") { model.show(.signIn) }
-            case .reset:
-                // The email did not come: send another (#153).
+            case .verify, .reset:
+                // The email did not come: send another (#153, #171).
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
                     let wait = model.resendWait
                     Button(wait > 0 ? "\(wait) 秒后可重发验证码" : "重新发送验证码") {
@@ -185,7 +183,7 @@ private struct SignInView: View {
         switch model.emailStep {
         case .signIn: "用注册时的邮箱和密码登录。"
         case .register: "注册后会给这个邮箱发一封验证码邮件，验证后才能登录。"
-        case .verify: "验证码已发到上面的邮箱，10 分钟内有效。没收到可以看看垃圾邮件。"
+        case .verify: "验证码已发到上面的邮箱，10 分钟内有效。没收到请查看垃圾邮件，或点下方「重新发送验证码」。"
         case .forgot: "输入注册时的邮箱，我们会发一个验证码用来重设密码。"
         case .reset: "没收到验证码请查看垃圾邮件，或点下方「重新发送验证码」。重设后，这个账号在其他设备上的登录都会失效。"
         }
