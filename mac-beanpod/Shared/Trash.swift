@@ -86,9 +86,9 @@ extension BeanStore {
 
     /// 原样恢复：文件挪回去，记录（文字稿、纪要、标签……）放回录音库。
     ///
-    /// All or nothing per entry (#181 review): the trash copy is removed only after every file is
-    /// back and library.json is on disk. A failure moves the files back into the trash, keeps the
-    /// entry, and says so; the recording's only copy is never deleted.
+    /// All or nothing per entry (#181 review): files are copied back, and the trash copy is removed
+    /// only after every file is back and library.json is on disk. A failure, or the app stopping
+    /// half way, leaves the full copy in 最近删除; the recording's only copy is never deleted.
     func restore(_ entryIDs: [UUID]) {
         var restored = 0
         var failed = 0
@@ -108,7 +108,7 @@ extension BeanStore {
                     do { try fm.moveItem(at: to, to: aside); replaced.append((to, aside)) }
                     catch { addLog("恢复文件失败 \(name)：\(error.localizedDescription)"); ok = false; break }
                 }
-                do { try fm.moveItem(at: src.appendingPathComponent(name), to: to); moved.append(name) }
+                do { try fm.copyItem(at: src.appendingPathComponent(name), to: to); moved.append(name) }
                 catch { addLog("恢复文件失败 \(name)：\(error.localizedDescription)"); ok = false; break }
             }
             var rec = entry.recording
@@ -130,8 +130,8 @@ extension BeanStore {
                 }
             }
             if !ok {
-                // Put everything back where it was: the restored files into the trash, the set-aside ones home.
-                for name in moved { try? fm.moveItem(at: folder.appendingPathComponent(name), to: src.appendingPathComponent(name)) }
+                // Put everything back where it was: drop the copies (the trash still has the files), the set-aside ones home.
+                for name in moved { try? fm.removeItem(at: folder.appendingPathComponent(name)) }
                 for r in replaced { try? fm.moveItem(at: r.aside, to: r.original) }
                 failed += 1
                 continue

@@ -92,6 +92,11 @@ final class DNoteBridge {
     private func mirror(_ recordings: [Library.Recording]) {
         guard let store, let library else { return }
         for recording in recordings where recording.source == .card && mirrored[recording.id.uuidString] == nil {
+            // Already in beanpod from a run that stopped before noting it (same source, same start).
+            if let existing = store.recordings.first(where: { $0.origin == Self.origin && $0.date == recording.startedAt }) {
+                mirrored[recording.id.uuidString] = existing.id
+                continue
+            }
             let url = library.store.url(forAudioPath: recording.audioPath)
             guard let ogg = try? Data(contentsOf: url) else { continue }
             // nil: not stored (beanpod said why); tried again on the next change or launch.

@@ -209,7 +209,7 @@ struct DashboardView: View {
                     HStack {
                         Label("\(rough) 条录音只有粗略分类，还没出完整纪要", systemImage: "sparkles")
                         Spacer()
-                        Button("全部整理") { store.upgradeRoughNotes() }
+                        Button("全部整理") { store.upgradeRoughNotes(userAsked: true) }
                     }
                 }
                 if working > 0 {

@@ -891,10 +891,22 @@ extension BeanStore {
     #endif
 
     /// 有了分析模型之后，把之前只按关键词粗分过类的录音补上完整纪要。
-    func upgradeRoughNotes() {
+    /// Run by itself (at launch, after a model test) it skips D·NOTE card recordings unless the
+    /// card panel's switch is on (#181 review); the dashboard's 「全部整理」 is the user asking.
+    func upgradeRoughNotes(userAsked: Bool = false) {
         guard analysisAvailable else { return }
         recordings.filter { $0.transcript != nil && ($0.analyzedBy == nil || $0.analyzedBy == "关键词规则") && stages[$0.id] == nil && !$0.isDictation }
+            .filter { userAsked || mayProcessWithoutAsking($0) }
             .forEach { process($0.id) }
+    }
+
+    /// D·NOTE card recordings go to a service on their own only when the card panel's
+    /// 「复制过来后自动转写并整理」 is on (docs/adr/014); everything else as before.
+    func mayProcessWithoutAsking(_ r: Recording) -> Bool {
+        #if DEBUG
+        if r.origin == DNoteBridge.origin { return dnote.autoProcess }
+        #endif
+        return true
     }
 
     var roughCount: Int { recordings.filter { $0.transcript != nil && $0.analyzedBy == "关键词规则" && !$0.isDictation }.count }

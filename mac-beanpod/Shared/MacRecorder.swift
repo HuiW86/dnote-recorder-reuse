@@ -200,20 +200,36 @@ extension BeanStore {
                                   detail: String(localized: "\(reason)\n原始音轨没有删，在「\(kept?.path ?? FileManager.default.temporaryDirectory.path)」。腾出空间后可以把它们导入。"))
                 return
             }
-            for u in tracks { try? FileManager.default.removeItem(at: u) }
             let mixed = mixedURL
             let before = Set(recordings.map(\.id))
-            // 开着「录完先问一句」时先不整理，等用户说留着再整理
-            importFile(mixed, consume: true, processNow: !settings.askKeep)
+            // 开着「录完先问一句」时先不整理，等用户说留着再整理。Not consumed: the temporary files go
+            // only once the recording is in library.json (#181 review).
+            importFile(mixed, consume: false, processNow: !settings.askKeep)
             // 刚导进来的那一条：标上来源和重点标记，标题留空（先显示时间，整理完会自动起名）
-            if let i = recordings.firstIndex(where: { !before.contains($0.id) }) {
-                recordings[i].origin = Self.deviceShort + " · " + source.storedName
-                recordings[i].title = nil
-                recordings[i].marks = marks.filter { $0 <= recordings[i].duration + 1 }
-                saveLibrary()
-                addLog("Mac 录音结束（\(source.name)）：\(Int(recordings[i].duration)) 秒，\(marks.count) 个标记")
-                if settings.askKeep { offerKeep(id: recordings[i].id, seconds: recordings[i].duration, from: Self.thisDevice, onMac: true) }
+            guard let i = recordings.firstIndex(where: { !before.contains($0.id) }) else {
+                // Not imported (import said why): keep what was recorded.
+                let kept = keepUnsavedTracks(tracks + [mixed])
+                addLog("Mac 录音没能导入；音轨留在 \(kept?.path ?? "临时目录")")
+                return
             }
+            recordings[i].origin = Self.deviceShort + " · " + source.storedName
+            recordings[i].title = nil
+            recordings[i].marks = marks.filter { $0 <= recordings[i].duration + 1 }
+            let id = recordings[i].id
+            guard saveLibrary() else {
+                // The index is not on disk: after a restart this recording would be gone. Take it out
+                // of the list and keep the files where the user can find them.
+                recordings.removeAll { $0.id == id }
+                try? FileManager.default.removeItem(at: wavURL(id))
+                let kept = keepUnsavedTracks(tracks + [mixed])
+                addLog("Mac 录音的索引没能写盘；音轨留在 \(kept?.path ?? "临时目录")")
+                problem = Problem(title: String(localized: "这次录音没能保存"),
+                                  detail: String(localized: "录音库的索引写不进磁盘（可能满了）。录到的声音没有删，在「\(kept?.path ?? FileManager.default.temporaryDirectory.path)」，腾出空间后可以导入。"))
+                return
+            }
+            for u in tracks + [mixed] { try? FileManager.default.removeItem(at: u) }
+            addLog("Mac 录音结束（\(source.name)）：\(Int(recordings[i].duration)) 秒，\(marks.count) 个标记")
+            if settings.askKeep { offerKeep(id: id, seconds: recordings[i].duration, from: Self.thisDevice, onMac: true) }
         }
     }
 }
