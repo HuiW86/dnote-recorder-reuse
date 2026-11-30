@@ -18,6 +18,15 @@ public struct Toast: Equatable, Identifiable, Sendable {
         self.text = text
         self.action = action
     }
+
+    /// The action of a toast about a permission the user refused: it opens this app's page in the
+    /// system 设置, wherever the toast shows (#153: one way for every refused permission).
+    public static let settingsAction = "去设置"
+
+    /// A refused permission (microphone, speech recognition, notifications), with 去设置.
+    public static func permission(_ text: String) -> Toast { Toast(text, action: settingsAction) }
+
+    public var opensSettings: Bool { action == Self.settingsAction }
 }
 
 /// An error the user has to act on, shown as a Modal (product-spec.md §7.1).

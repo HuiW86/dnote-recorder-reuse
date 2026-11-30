@@ -477,7 +477,7 @@ public final class RecordingDetailModel {
             } catch let error as TranscriptionError where path == .onDevice && error.offersOtherPaths {
                 // 本机转写失败 (§7.3b): say why and offer the other ways; the user picks one.
                 if case .failed(let failure) = error { diagnostics?.add("asr", failure) }
-                toast = Toast(Self.text(for: error))
+                toast = Self.toast(for: error)
                 if let paths {
                     let situation = await paths.situation(.transcribe, transcript != nil)
                     let other = AIRoute.alternatives(to: .onDevice, for: .transcribe, in: situation)
@@ -492,7 +492,7 @@ public final class RecordingDetailModel {
                 if !transcriber.usesNetwork, case .failed(let failure) = error {
                     diagnostics?.add("asr", failure)
                 }
-                toast = Toast(Self.text(for: error))
+                toast = Self.toast(for: error)
             } catch let error as AccountError {
                 // Transcribing with the 闻笺 account: its message says what to do (额度用完, 没网…).
                 toast = Toast(error.userText)
@@ -505,9 +505,14 @@ public final class RecordingDetailModel {
         }
     }
 
+    /// The toast for a failed transcription; a refused permission comes with 去设置 (#153).
+    static func toast(for error: TranscriptionError) -> Toast {
+        error == .permissionDenied ? Toast.permission(text(for: error)) : Toast(text(for: error))
+    }
+
     private static func text(for error: TranscriptionError) -> String {
         switch error {
-        case .permissionDenied: "没有语音识别权限，请到系统「设置」里为闻笺打开"
+        case .permissionDenied: "没有语音识别权限，打开后才能在这部手机上转写"
         case .unsupportedLanguage: "这部手机不支持离线识别这种语言"
         case .noSpeech: "没有识别到说话声"
         case .audioMissing: "找不到这条录音的音频文件"

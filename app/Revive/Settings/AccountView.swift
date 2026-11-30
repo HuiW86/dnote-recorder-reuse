@@ -99,7 +99,10 @@ private struct SignInView: View {
                 }
             }
         } footer: {
-            Text("目前只支持中国大陆手机号。第一次用手机号登录会自动创建账号。")
+            // The code went to another number than the one typed now: say why 登录 is off (#153).
+            Text(model.codeIsForAnotherNumber
+                 ? "手机号改过了，验证码是发给原来那个号码的。请点「重新获取」给这个号码发一个。"
+                 : "目前只支持中国大陆手机号。第一次用手机号登录会自动创建账号。")
         }
         .surfaceRows()
         Section {
@@ -146,7 +149,18 @@ private struct SignInView: View {
             case .signIn:
                 Button("注册新账号") { model.show(.register) }
                 Button("忘记密码") { model.show(.forgot) }
-            case .register, .forgot, .verify, .reset:
+            case .verify, .reset:
+                // The email did not come: send another (#153).
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    let wait = model.resendWait
+                    Button(wait > 0 ? "\(wait) 秒后可重新发送" : "重新发送验证码") {
+                        Task { await model.resendEmailCode() }
+                    }
+                    .disabled(!model.canResendEmailCode)
+                    .monospacedDigit()
+                }
+                Button("返回登录") { model.show(.signIn) }
+            case .register, .forgot:
                 Button("返回登录") { model.show(.signIn) }
             }
         } footer: {

@@ -112,6 +112,32 @@ public final class AccountModel {
             && codeTarget != nil && codeTarget == Self.normalizedPhone(phone)
     }
 
+    /// A code was sent, but to another number than the one in the field now: 登录 stays off, and
+    /// the page says why instead of going grey without a word (#153).
+    public var codeIsForAnotherNumber: Bool {
+        guard let codeTarget, let typed = Self.normalizedPhone(phone) else { return false }
+        return codeTarget != typed
+    }
+
+    /// 重新发送验证码 on 验证邮箱 and 重设密码 (#153): the email did not arrive.
+    public var canResendEmailCode: Bool {
+        guard !isBusy, resendWait == 0 else { return false }
+        switch emailStep {
+        case .verify: return !password.isEmpty  // registering again sends a new code
+        case .reset: return true
+        case .signIn, .register, .forgot: return false
+        }
+    }
+
+    public func resendEmailCode() async {
+        guard canResendEmailCode else { return }
+        switch emailStep {
+        case .verify: await register()
+        case .reset: await sendReset()
+        case .signIn, .register, .forgot: break
+        }
+    }
+
     public var canSubmitEmail: Bool {
         guard !isBusy, Self.looksLikeEmail(email) else { return false }
         switch emailStep {

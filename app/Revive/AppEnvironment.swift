@@ -36,6 +36,12 @@ final class AppEnvironment {
     /// (`AIRoute.automatic`). The phone only once speech recognition was allowed, so no prompt
     /// appears without a tap; the 闻笺 account is left for the page.
     func automaticTranscriber(library: RecordingLibrary) -> (any SpeechTranscribing)? {
+        guard let path = automaticTranscriptionPath() else { return nil }
+        return aiPaths(library: library).transcriber(path)
+    }
+
+    /// The way 录完自动整理 transcribes a new recording now; nil when it would skip that step.
+    private func automaticTranscriptionPath() -> AIPath? {
         let situation = AccountAI.situation(
             for: .transcribe, preferences: preferences,
             onDeviceSupported: OnDeviceTranscriber.isSupported() && OnDeviceTranscriber.isAuthorized,
@@ -44,8 +50,27 @@ final class AppEnvironment {
         // A phone that had 录完自动整理 on with no way to transcribe kept skipping that step; it
         // keeps doing so until a 默认转写方式 is chosen, so the upgrade sends nothing new.
         if preferences.defaultTranscriptionPath == nil, preferences.autoTranscriptionSkippedBefore { return nil }
-        guard let path = AIRoute.automatic(.transcribe, in: situation) else { return nil }
-        return aiPaths(library: library).transcriber(path)
+        return AIRoute.automatic(.transcribe, in: situation)
+    }
+
+    /// What 录完自动整理 would do with a new recording now, by the same rules it follows, for the
+    /// line under the switch (#153: it never skips a step without saying so).
+    func autoProcessPlan() -> (text: String, needsSpeechPermission: Bool) {
+        var needsPermission = false
+        let transcribes: String
+        if let path = automaticTranscriptionPath() {
+            transcribes = "新录音会用「\(path.title)」转文字"
+        } else if preferences.defaultTranscriptionPath == .onDevice, OnDeviceTranscriber.isSupported(),
+                  !OnDeviceTranscriber.isAuthorized {
+            transcribes = "现在不会自动转文字：没有语音识别权限"
+            needsPermission = true
+        } else {
+            transcribes = "现在不会自动转文字：还没有能用的默认转写方式"
+        }
+        let summarizes = AutoProcessor.summarizes(preferences: preferences, assistant: assistantConfig)
+            ? "，再用「你的 AI 服务」生成纪要。"
+            : "；纪要不会自动生成（默认纪要方式要是「你的 AI 服务」并且已设好），可以在录音页点「生成纪要」。"
+        return (transcribes + summarizes, needsPermission)
     }
 
     /// 录完自动整理 (features.md X22); nil without a library.
