@@ -396,6 +396,9 @@ nonisolated struct Recording: Identifiable, Equatable, Codable {
     var origin: String?
     /// 从链接导入的：原来的网址。
     var source: String?
+    /// D·NOTE card recordings: the ReviveKit recording this was copied from. The bridge matches by
+    /// this, never by start time: two cards can each start a recording in the same second (#181 review).
+    var cardRecording: UUID?
     /// 归在哪个项目里（没归就是 nil）。
     var project: UUID?
     /// 文字稿的译文（见 Translate.swift）。
@@ -501,7 +504,7 @@ nonisolated struct Recording: Identifiable, Equatable, Codable {
 
     private enum CodingKeys: String, CodingKey {
         case id, size, date, duration, title, titleEdited, tagsEdited, downloaded, onDevice, transcript, segments, transcribedBy, speakers, rewrites
-        case scene, sceneLocked, summary, sections, todos, tags, people, analyzedBy, starred, origin, source, project, translation, textOnly, marks, videos, typedInto, studyMode, study
+        case scene, sceneLocked, summary, sections, todos, tags, people, analyzedBy, starred, origin, source, cardRecording, project, translation, textOnly, marks, videos, typedInto, studyMode, study
     }
 
     /// 每个字段都容错读取：以后加字段，旧的记录文件照样能打开。
@@ -532,6 +535,7 @@ nonisolated struct Recording: Identifiable, Equatable, Codable {
         starred = try c.decodeIfPresent(Bool.self, forKey: .starred) ?? false
         origin = try c.decodeIfPresent(String.self, forKey: .origin)
         source = try c.decodeIfPresent(String.self, forKey: .source)
+        cardRecording = try? c.decodeIfPresent(UUID.self, forKey: .cardRecording)
         project = try? c.decodeIfPresent(UUID.self, forKey: .project)
         translation = try? c.decodeIfPresent(Translation.self, forKey: .translation)
         textOnly = try c.decodeIfPresent(Bool.self, forKey: .textOnly) ?? false

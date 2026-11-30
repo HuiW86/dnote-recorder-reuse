@@ -92,8 +92,11 @@ final class DNoteBridge {
     private func mirror(_ recordings: [Library.Recording]) {
         guard let store, let library else { return }
         for recording in recordings where recording.source == .card && mirrored[recording.id.uuidString] == nil {
-            // Already in beanpod from a run that stopped before noting it (same source, same start).
-            if let existing = store.recordings.first(where: { $0.origin == Self.origin && $0.date == recording.startedAt }) {
+            // Already in beanpod (or its 最近删除) from a run that stopped before noting it. Matched by
+            // the ReviveKit id stored with it, not the start time: two cards can start in the same
+            // second (#181 review).
+            if let existing = store.recordings.first(where: { $0.cardRecording == recording.id })
+                ?? store.trash.map(\.recording).first(where: { $0.cardRecording == recording.id }) {
                 mirrored[recording.id.uuidString] = existing.id
                 continue
             }
@@ -102,8 +105,8 @@ final class DNoteBridge {
             // nil: not stored (beanpod said why); tried again on the next change or launch.
             // Ids this bridge ever handed out stay taken, even after the beanpod copy was deleted
             // for good, so a later recording never reuses one (#181 review).
-            if let id = store.storeDNoteRecording(ogg: ogg, startedAt: recording.startedAt, taken: Set(mirrored.values),
-                                                  process: autoProcess) {
+            if let id = store.storeDNoteRecording(ogg: ogg, startedAt: recording.startedAt, cardRecording: recording.id,
+                                                  taken: Set(mirrored.values), process: autoProcess) {
                 mirrored[recording.id.uuidString] = id
             }
         }
@@ -125,7 +128,8 @@ extension BeanStore {
     /// A D·NOTE recording, already stored as Ogg Opus by ReviveKit: kept as .ogg and decoded to
     /// beanpod's 16 kHz WAV for playback and transcription, like `storeCardFile`. Returns the
     /// beanpod id, or nil when it could not be stored.
-    func storeDNoteRecording(ogg: Data, startedAt: Date, taken: Set<UInt32> = [], process processNow: Bool = false) -> UInt32? {
+    func storeDNoteRecording(ogg: Data, startedAt: Date, cardRecording: UUID? = nil, taken: Set<UInt32> = [],
+                             process processNow: Bool = false) -> UInt32? {
         // beanpod numbers 录音豆 recordings by their start second, and its 录音豆 sync matches by
         // that number alone. D·NOTE ids take the upper half (start second | 2^31), which 录音豆
         // seconds do not reach before 2038, so a 录音豆 file never replaces one of these.
@@ -142,6 +146,7 @@ extension BeanStore {
             var rec = Recording(id: id, size: UInt32(ogg.count), date: startedAt, duration: seconds)
             rec.downloaded = true
             rec.origin = DNoteBridge.origin
+            rec.cardRecording = cardRecording
             recordings.append(rec)
             recordings.sort { ($0.date ?? .distantPast, $0.id) > ($1.date ?? .distantPast, $1.id) }
             // Not on disk: undo, so the bridge tries again instead of marking it copied.

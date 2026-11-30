@@ -1,3 +1,4 @@
+import BeanKit
 import Foundation
 
 /// 「最近删除」里的一条：删掉时整条录音的记录（文字稿、纪要、标签、标记、改写、做的视频都在里面）
@@ -103,8 +104,10 @@ extension BeanStore {
             for name in entry.files {
                 let to = folder.appendingPathComponent(name)
                 // 这期间又从录音豆下载过同一条：用回删掉前的那份（同一段录音），新下的那份先挪到一边，成功后再删
+                // The name is new on every attempt, so one left behind by a run that stopped half way
+                // never blocks a retry (#181 review); `recoverInterruptedRestores` sorts those out.
                 if fm.fileExists(atPath: to.path) {
-                    let aside = to.appendingPathExtension("replaced-\(entryID.uuidString)")
+                    let aside = RestoreAside.url(for: to, entry: entryID)
                     do { try fm.moveItem(at: to, to: aside); replaced.append((to, aside)) }
                     catch { addLog("恢复文件失败 \(name)：\(error.localizedDescription)"); ok = false; break }
                 }
@@ -147,6 +150,41 @@ extension BeanStore {
             problem = Problem(title: String(localized: "有 \(failed) 条没能恢复"),
                               detail: String(localized: "录音还在「最近删除」里，没有丢。可能是磁盘满了或录音文件夹暂时写不进去，稍后再试一次。"))
         }
+    }
+
+    /// A restore that stopped half way (the app quit or crashed) leaves `RestoreAside` files: what
+    /// was in the library before. Run at launch, after the library and trash are loaded.
+    /// library.json is the commit point: if it already describes the restored recording, the
+    /// set-aside files are stale; otherwise they go back in place of the half-copied ones.
+    func recoverInterruptedRestores() {
+        let fm = FileManager.default
+        for name in (try? fm.contentsOfDirectory(atPath: folder.path)) ?? [] {
+            guard let parsed = RestoreAside.parse(name) else { continue }
+            let aside = folder.appendingPathComponent(name)
+            let original = folder.appendingPathComponent(parsed.original)
+            let entry = parsed.entry.flatMap { id in trash.first { $0.id == id } }
+            // No entry any more (deleted for good since): the library still describes the set-aside
+            // file, so that one goes back too.
+            let rollBack = !fm.fileExists(atPath: original.path) || (entry.map { !restoreCommitted($0) } ?? true)
+            if rollBack {
+                // `original` is a copy of a file the trash entry holds (or held), so this drops nothing.
+                try? fm.removeItem(at: original)
+                if (try? fm.moveItem(at: aside, to: original)) != nil { addLog("中断的恢复已撤回：\(original.lastPathComponent)") }
+            } else {
+                try? fm.removeItem(at: aside)
+                addLog("中断的恢复已收尾：\(original.lastPathComponent)")
+            }
+        }
+    }
+
+    /// library.json holds the trashed recording as it was restored (`restore` writes it before
+    /// touching the trash).
+    func restoreCommitted(_ entry: TrashedRecording) -> Bool {
+        guard var current = recordings.first(where: { $0.id == entry.recording.id }) else { return false }
+        current.downloaded = entry.recording.downloaded
+        current.onDevice = entry.recording.onDevice
+        current.inProgress = entry.recording.inProgress
+        return current == entry.recording
     }
 
     /// 彻底删除（不能恢复）。

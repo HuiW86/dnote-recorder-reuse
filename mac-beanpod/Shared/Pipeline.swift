@@ -334,8 +334,9 @@ extension BeanStore {
         recordings[i].scene = scene
         recordings[i].sceneLocked = true
         saveLibrary()
-        // 场景换了，栏目也跟着换，重新整理一遍
-        if recordings[i].transcript != nil, analysisAvailable { process(id) }
+        // 场景换了，栏目也跟着换，重新整理一遍。Picking a scene is not asking to send a card
+        // recording to a service: with the card switch off it waits for 「重新整理纪要」 (#181 review).
+        if recordings[i].transcript != nil, analysisAvailable, mayProcessWithoutAsking(recordings[i]) { process(id) }
     }
 
     func toggleTodo(_ id: UInt32, _ todo: UUID) {
@@ -938,7 +939,12 @@ extension BeanStore {
     }
 
     /// consume：处理完把原文件删掉。收件箱里的文件是这样；用户自己选的文件不动它。
-    func importFile(_ file: URL, consume: Bool = true, processNow: Bool = true) {
+    /// prepare: changes to the new recording that go into the same library.json write (a Mac
+    /// recording's origin and marks, #181 review). Returns the new id and whether the index is on
+    /// disk, or nil when nothing was imported.
+    @discardableResult
+    func importFile(_ file: URL, consume: Bool = true, processNow: Bool = true,
+                    prepare: ((inout Recording) -> Void)? = nil) -> (id: UInt32, saved: Bool)? {
         let fm = FileManager.default
         var id = UInt32(Date.now.timeIntervalSince1970)
         while recordings.contains(where: { $0.id == id }) { id += 1 }
@@ -948,32 +954,35 @@ extension BeanStore {
         if let dash = name.firstIndex(of: "-"), name[..<dash].allSatisfy(\.isNumber) { name = String(name[name.index(after: dash)...]) }
 
         if ["md", "txt"].contains(ext) {
-            guard var text = try? String(contentsOf: file, encoding: .utf8) else { reject(file, String(localized: "读不出文字"), consume); return }
+            guard var text = try? String(contentsOf: file, encoding: .utf8) else { reject(file, String(localized: "读不出文字"), consume); return nil }
             var title: String?
             if text.hasPrefix("# "), let end = text.firstIndex(of: "\n") {
                 title = String(text[text.index(text.startIndex, offsetBy: 2)..<end]).trimmingCharacters(in: .whitespaces)
                 text = String(text[end...])
             }
             text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty else { reject(file, String(localized: "内容是空的"), consume); return }
+            guard !text.isEmpty else { reject(file, String(localized: "内容是空的"), consume); return nil }
             var rec = Recording(id: id, size: UInt32(text.utf8.count), date: .now, duration: 0)
             rec.downloaded = true; rec.textOnly = true; rec.origin = "文字笔记"
             rec.title = title; rec.transcript = text; rec.transcribedBy = "外部文字"
+            prepare?(&rec)
             recordings.insert(rec, at: 0)
             if consume { try? fm.removeItem(at: file) }
             addLog("导入文字笔记 \(id)")
         } else {
             let source = file
-            guard let samples = Self.decodeAnyAudio(source), samples.count > 1600 else { reject(file, String(localized: "不是能识别的音频"), consume); return }
-            do { try QwenASR.wav(samples).write(to: wavURL(id), options: .atomic) } catch { reject(file, String(localized: "写不进磁盘"), consume); return }
+            guard let samples = Self.decodeAnyAudio(source), samples.count > 1600 else { reject(file, String(localized: "不是能识别的音频"), consume); return nil }
+            do { try QwenASR.wav(samples).write(to: wavURL(id), options: .atomic) } catch { reject(file, String(localized: "写不进磁盘"), consume); return nil }
             var rec = Recording(id: id, size: UInt32(samples.count * 2), date: .now, duration: Double(samples.count) / 16000)
             rec.downloaded = true; rec.origin = "导入的音频"; rec.title = name
+            prepare?(&rec)
             recordings.insert(rec, at: 0)
             if consume { try? fm.removeItem(at: file) }
             addLog("导入音频 \(file.lastPathComponent) → \(id)")
         }
-        saveLibrary()
+        let saved = saveLibrary()
         if processNow, settings.autoProcess || recordings.first?.textOnly == true { process(id) }
+        return (id, saved)
     }
 
     /// 处理不了的文件挪到「没能导入」里，不删，也不反复重试。

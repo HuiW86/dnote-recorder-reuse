@@ -201,24 +201,24 @@ extension BeanStore {
                 return
             }
             let mixed = mixedURL
-            let before = Set(recordings.map(\.id))
-            // 开着「录完先问一句」时先不整理，等用户说留着再整理。Not consumed: the temporary files go
-            // only once the recording is in library.json (#181 review).
-            importFile(mixed, consume: false, processNow: !settings.askKeep)
-            // 刚导进来的那一条：标上来源和重点标记，标题留空（先显示时间，整理完会自动起名）
-            guard let i = recordings.firstIndex(where: { !before.contains($0.id) }) else {
+            let origin = Self.deviceShort + " · " + source.storedName
+            // One library.json write holds the WAV, its origin and the marks (#181 review); the
+            // temporary files go only after it is on disk. 标题留空（先显示时间，整理完会自动起名）.
+            let result = importFile(mixed, consume: false, processNow: false) { rec in
+                rec.origin = origin
+                rec.title = nil
+                rec.marks = marks.filter { $0 <= rec.duration + 1 }
+            }
+            guard let result else {
                 // Not imported (import said why): keep what was recorded.
                 let kept = keepUnsavedTracks(tracks + [mixed])
                 addLog("Mac 录音没能导入；音轨留在 \(kept?.path ?? "临时目录")")
                 return
             }
-            recordings[i].origin = Self.deviceShort + " · " + source.storedName
-            recordings[i].title = nil
-            recordings[i].marks = marks.filter { $0 <= recordings[i].duration + 1 }
-            let id = recordings[i].id
-            guard saveLibrary() else {
-                // The index is not on disk: after a restart this recording would be gone. Take it out
-                // of the list and keep the files where the user can find them.
+            let id = result.id
+            guard result.saved else {
+                // The index is not on disk, so nothing on disk refers to this WAV: take the recording
+                // out of the list and keep the raw files where the user can find them.
                 recordings.removeAll { $0.id == id }
                 try? FileManager.default.removeItem(at: wavURL(id))
                 let kept = keepUnsavedTracks(tracks + [mixed])
@@ -228,8 +228,11 @@ extension BeanStore {
                 return
             }
             for u in tracks + [mixed] { try? FileManager.default.removeItem(at: u) }
-            addLog("Mac 录音结束（\(source.name)）：\(Int(recordings[i].duration)) 秒，\(marks.count) 个标记")
-            if settings.askKeep { offerKeep(id: id, seconds: recordings[i].duration, from: Self.thisDevice, onMac: true) }
+            let seconds = recordings.first(where: { $0.id == id })?.duration ?? 0
+            addLog("Mac 录音结束（\(source.name)）：\(Int(seconds)) 秒，\(marks.count) 个标记")
+            // 开着「录完先问一句」时先不整理，等用户说留着再整理
+            if settings.askKeep { offerKeep(id: id, seconds: seconds, from: Self.thisDevice, onMac: true) }
+            else if settings.autoProcess { process(id) }
         }
     }
 }

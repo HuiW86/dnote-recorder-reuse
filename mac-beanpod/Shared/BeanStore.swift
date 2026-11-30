@@ -284,6 +284,7 @@ final class BeanStore {
     init() {
         loadLibrary()
         loadTrash()
+        recoverInterruptedRestores()
         loadProjects()
         refreshASRAvailability()
         watchInbox()
