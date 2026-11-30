@@ -251,7 +251,7 @@ struct RecordingsView: View {
                     } label: {
                         Text(filter.title)
                             .font(.subheadline.weight(selected ? .semibold : .regular))
-                            .foregroundStyle(selected ? Theme.onDark : Theme.ink)
+                            .foregroundStyle(selected ? Theme.onAccent : Theme.ink)
                             .padding(.horizontal, 16)
                             .frame(minHeight: 36)
                             .background(selected ? Theme.accent : Theme.surface, in: Capsule())
@@ -272,7 +272,7 @@ struct RecordingsView: View {
                     Button { model.sourceFilter = selected ? nil : source } label: {
                         Text(RecordingText.sourceName(source))
                             .font(.subheadline.weight(selected ? .semibold : .regular))
-                            .foregroundStyle(selected ? Theme.onDark : Theme.ink)
+                            .foregroundStyle(selected ? Theme.onAccent : Theme.ink)
                             .padding(.horizontal, 14)
                             .frame(minHeight: 36)
                             .background(selected ? Theme.accent : Theme.surface, in: Capsule())
@@ -293,7 +293,7 @@ struct RecordingsView: View {
                     Button { model.folderFilter = selected ? nil : folder.id } label: {
                         Label(folder.name, systemImage: "folder")
                             .font(.subheadline.weight(selected ? .semibold : .regular))
-                            .foregroundStyle(selected ? Theme.onDark : Theme.ink)
+                            .foregroundStyle(selected ? Theme.onAccent : Theme.ink)
                             .padding(.horizontal, 14)
                             .frame(minHeight: 36)
                             .background(selected ? Theme.accent : Theme.surface, in: Capsule())

@@ -634,7 +634,7 @@ extension RecordingDetailContent {
                                         .strikethrough(todo.done, color: Theme.inkMuted)
                                         .multilineTextAlignment(.leading)
                                 }
-                                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.borderless)
@@ -901,7 +901,7 @@ private struct PlayerCard: View {
                     Image(systemName: "gobackward.15").font(.body.weight(.medium))
                         .motionNod(value: backSkips, down: true)
                         .foregroundStyle(Theme.ink)
-                        .frame(width: 36, height: 44)
+                        .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel("后退 15 秒")
@@ -909,12 +909,12 @@ private struct PlayerCard: View {
                     ZStack {
                         Circle().fill(Theme.accent)
                         if model.isPreparing {
-                            ProgressView().tint(Theme.onDark).motionTransition(.fade)
+                            ProgressView().tint(Theme.onAccent).motionTransition(.fade)
                         } else {
                             // Play and pause are one key: the glyph morphs, the key stays put.
                             Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
                                 .font(.title3.weight(.semibold))
-                                .foregroundStyle(Theme.onDark)
+                                .foregroundStyle(Theme.onAccent)
                                 .offset(x: model.isPlaying ? 0 : 2)
                                 .motionSymbolReplace()
                                 .motionTransition(.fade)
@@ -930,7 +930,7 @@ private struct PlayerCard: View {
                     Image(systemName: "goforward.15").font(.body.weight(.medium))
                         .motionNod(value: forwardSkips, down: true)
                         .foregroundStyle(Theme.ink)
-                        .frame(width: 36, height: 44)
+                        .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel("前进 15 秒")
@@ -958,7 +958,6 @@ private struct PlayerCard: View {
                         .foregroundStyle(Theme.inkMuted)
                     }
                 }
-                .padding(.leading, 4)
                 Button { model.cycleSpeed() } label: {
                     // One line at any text size: "1.25×" wrapped and made the player taller (#89).
                     Text(model.speedText)
@@ -1232,7 +1231,7 @@ private struct MindMapSheet: View {
     private func node(_ text: String, emphasis: Bool) -> some View {
         Text(text)
             .font(emphasis ? .headline : .subheadline.weight(.medium))
-            .foregroundStyle(emphasis ? Theme.onDark : Theme.ink)
+            .foregroundStyle(emphasis ? Theme.onAccent : Theme.ink)
             .frame(maxWidth: 200, alignment: .leading)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)

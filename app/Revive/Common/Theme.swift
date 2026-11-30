@@ -30,8 +30,11 @@ enum Theme {
     static let stage = Color(uiColor: UIColor(hex: 0x14110F))
     /// Connected, stored.
     static let ok = dynamic(light: 0x3F8F4F, dark: 0x6FBF7C)
-    /// White glyphs and text on `record`, `accent` buttons and the `stage` page.
+    /// White glyphs and text on `record` and the `stage` page.
     static let onDark = Color.white
+    /// Text and glyphs on an `accent` fill: white in light mode, near-black in dark mode, where
+    /// the accent is light (white on #FF7A5C is 2.6:1; this is 7:1).
+    static let onAccent = dynamic(light: 0xFFFFFF, dark: 0x1C1917)
     /// Card lift: barely there in light mode, none in dark (the surface is lighter instead).
     static let shadow = Color.black.opacity(0.06)
     /// The record key's glow.
@@ -134,7 +137,7 @@ struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.headline)
-            .foregroundStyle(Theme.onDark)
+            .foregroundStyle(Theme.onAccent)
             .frame(maxWidth: .infinity, minHeight: 50)
             .background(Theme.accent.opacity(isEnabled ? 1 : 0.45), in: .rect(cornerRadius: Theme.Radius.control))
             .opacity(configuration.isPressed ? 0.85 : 1)
