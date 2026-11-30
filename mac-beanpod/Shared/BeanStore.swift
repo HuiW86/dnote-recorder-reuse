@@ -288,7 +288,8 @@ final class BeanStore {
         refreshASRAvailability()
         watchInbox()
         #if os(macOS)
-        if !Self.demo { installCLI(); startMCPServer() }
+        // The web entry only when the user turned it on (Settings.httpMCP, off by default).
+        if !Self.demo { installCLI(); if settings.httpMCP { startMCPServer() } }
         #endif
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(2))

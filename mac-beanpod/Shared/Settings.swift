@@ -64,6 +64,9 @@ final class AppSettings {
     var engine: Engine { didSet { save("engine", engine.rawValue) } }
     var language: String { didSet { save("language", language) } }
     var autoProcess: Bool { didSet { save("autoProcess", autoProcess) } }
+    /// MCP 的网址入口（http://127.0.0.1:8792/mcp）。默认关：它不校验调用方，这台 Mac 上的其他账户也能读到录音
+    /// （#181 审查）。只给只认网址的工具用；命令行方式（stdio）不受影响。
+    var httpMCP: Bool { didSet { save("httpMCP", httpMCP) } }
     /// 录完一条就自动从录音豆下载。
     var autoDownload: Bool { didSet { save("autoDownload", autoDownload) } }
     /// 录完一条先问一句「留着还是不要」。
@@ -137,6 +140,7 @@ final class AppSettings {
         #endif
         language = d.string(forKey: "language") ?? "zh-CN"
         autoProcess = d.object(forKey: "autoProcess") as? Bool ?? true
+        httpMCP = d.object(forKey: "httpMCP") as? Bool ?? false
         autoDownload = d.object(forKey: "autoDownload") as? Bool ?? true
         liveTranscribe = d.object(forKey: "liveTranscribe") as? Bool ?? true
         askKeep = d.object(forKey: "askKeep") as? Bool ?? true

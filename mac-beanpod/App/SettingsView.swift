@@ -928,6 +928,7 @@ private struct VocabularyPane: View {
 // MARK: 连接
 
 private struct ConnectPane: View {
+    @Environment(BeanStore.self) private var store
     @Environment(\.openWindow) private var openWindow
     @Environment(Connector.self) private var connector
     @State private var copied = false
@@ -946,7 +947,11 @@ private struct ConnectPane: View {
 
             LoginsGroup()
 
-            SettingsGroup(String(localized: "给其他工具用"), footer: String(localized: "这个地址只在这台电脑上能访问，而且只有豆仓开着的时候才通。")) {
+            SettingsGroup(String(localized: "给其他工具用"), footer: String(localized: "这个地址只在这台电脑上能访问，只在打开下面的开关、而且 App 开着的时候才通。它不检查是谁在访问：这台 Mac 上的其他账户也能读到录音，只在需要时打开。改动在重开 App 后生效。")) {
+                SettingRow(icon: "switch.2", title: String(localized: "开启网址入口"), detail: String(localized: "给只认网址的工具用。Claude、Codex 这类用命令行接入的不需要它。")) {
+                    @Bindable var settings = store.settings
+                    Toggle("", isOn: $settings.httpMCP).labelsHidden()
+                }
                 SettingRow(icon: "network", title: String(localized: "接入地址")) {
                     Text(BeanStore.mcpAddress).font(.callout.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
                     Button(copied ? "已拷贝" : "拷贝") {

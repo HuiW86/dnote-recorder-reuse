@@ -520,8 +520,8 @@ extension BeanStore {
         for r in items {
             let day = r.date.map { $0.formatted(.iso8601.year().month().day()) + " " } ?? ""
             let safe = (day + r.displayTitle).map { "/:\\?%*|\"<>".contains($0) ? "-" : $0 }
-            let url = folder.appendingPathComponent(String(safe) + ".md")
-            if (try? markdown(r).write(to: url, atomically: true, encoding: .utf8)) != nil { written += 1 }
+            // Never over an existing note (#181 review): 「标题 (2).md」 and so on instead.
+            if NewFile.write(Data(markdown(r).utf8), in: folder, name: String(safe), ext: "md") != nil { written += 1 }
         }
         toast("checkmark.circle.fill", String(localized: "已导出 \(written) 个文件到「\(folder.lastPathComponent)」"))
     }

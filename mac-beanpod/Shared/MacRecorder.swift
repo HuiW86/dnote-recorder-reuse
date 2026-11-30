@@ -158,7 +158,7 @@ extension BeanStore {
             if let reason = tap?.error { addLog("系统声音采集中途报错：\(reason)") }
             // 把两路声音合成一个文件：各自解成 16 kHz 单声道，按开始时间对齐后相加
             let micURL = recorder?.url, systemURL = tap?.url, systemStarted = tap?.startedAt
-            let mixed: URL? = await Task.detached {
+            let mix: MacMix = await Task.detached {
                 let mic = micURL.flatMap { Self.decodeAnyAudio($0) } ?? []
                 var system = systemURL.flatMap { Self.decodeAnyAudio($0) } ?? []
                 if let a = micStarted, let b = systemStarted, !mic.isEmpty, !system.isEmpty {
@@ -168,20 +168,40 @@ extension BeanStore {
                     else if offset < 0 { system = Array(system.dropFirst(min(-offset, system.count))) }
                 }
                 let count = max(mic.count, system.count)
-                guard count > 1600 else { return nil }
+                guard count > 1600 else { return .silent }
                 var out = [Float](repeating: 0, count: count)
                 for i in 0..<mic.count { out[i] += mic[i] }
                 for i in 0..<system.count { out[i] += system[i] }
                 if !mic.isEmpty, !system.isEmpty { for i in 0..<count { out[i] = max(-1, min(1, out[i])) } }
                 let url = FileManager.default.temporaryDirectory.appendingPathComponent("beanpod-mac-\(UUID().uuidString).wav")
-                return (try? QwenASR.wav(out).write(to: url, options: .atomic)) != nil ? url : nil
+                do {
+                    try QwenASR.wav(out).write(to: url, options: .atomic)
+                    return .mixed(url)
+                } catch {
+                    return .failed(error.localizedDescription)
+                }
             }.value
-            for u in [micURL, systemURL].compactMap({ $0 }) { try? FileManager.default.removeItem(at: u) }
-            guard let mixed else {
+            let tracks = [micURL, systemURL].compactMap { $0 }
+            let mixedURL: URL
+            switch mix {
+            case .mixed(let url):
+                mixedURL = url
+            case .silent:
+                for u in tracks { try? FileManager.default.removeItem(at: u) }
                 problem = Problem(title: String(localized: "这次没有录到声音"),
                                   detail: source.usesSystem ? String(localized: "电脑里这段时间没有播放任何声音，或者系统没有把声音交给豆仓。") : String(localized: "麦克风没有录到内容。"))
                 return
+            case .failed(let reason):
+                // The mix could not be written (a full disk): keep the raw tracks where the user can
+                // find them, never delete the only copy (#181 review).
+                let kept = keepUnsavedTracks(tracks)
+                addLog("Mac 录音没能合成保存：\(reason)；原始音轨留在 \(kept?.path ?? "临时目录")")
+                problem = Problem(title: String(localized: "这次录音没能保存"),
+                                  detail: String(localized: "\(reason)\n原始音轨没有删，在「\(kept?.path ?? FileManager.default.temporaryDirectory.path)」。腾出空间后可以把它们导入。"))
+                return
             }
+            for u in tracks { try? FileManager.default.removeItem(at: u) }
+            let mixed = mixedURL
             let before = Set(recordings.map(\.id))
             // 开着「录完先问一句」时先不整理，等用户说留着再整理
             importFile(mixed, consume: true, processNow: !settings.askKeep)
@@ -195,5 +215,27 @@ extension BeanStore {
                 if settings.askKeep { offerKeep(id: recordings[i].id, seconds: recordings[i].duration, from: Self.thisDevice, onMac: true) }
             }
         }
+    }
+}
+
+/// What finishing a Mac recording produced (#181 review: a failed write is not "silence").
+nonisolated enum MacMix: Sendable {
+    case mixed(URL)
+    case silent
+    case failed(String)
+}
+
+extension BeanStore {
+    /// Moves the raw tracks of a recording that could not be saved into the library's
+    /// 「未保存的录音」 folder, out of the temporary directory the system may clear.
+    func keepUnsavedTracks(_ tracks: [URL]) -> URL? {
+        let dir = folder.appendingPathComponent("未保存的录音", isDirectory: true)
+        guard (try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)) != nil else { return nil }
+        var moved = false
+        for track in tracks {
+            let target = dir.appendingPathComponent(track.lastPathComponent)
+            if (try? FileManager.default.moveItem(at: track, to: target)) != nil { moved = true }
+        }
+        return moved ? dir : nil
     }
 }

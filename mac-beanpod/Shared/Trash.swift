@@ -85,37 +85,68 @@ extension BeanStore {
     }
 
     /// 原样恢复：文件挪回去，记录（文字稿、纪要、标签……）放回录音库。
+    ///
+    /// All or nothing per entry (#181 review): the trash copy is removed only after every file is
+    /// back and library.json is on disk. A failure moves the files back into the trash, keeps the
+    /// entry, and says so; the recording's only copy is never deleted.
     func restore(_ entryIDs: [UUID]) {
         var restored = 0
+        var failed = 0
         for entryID in entryIDs {
             guard let k = trash.firstIndex(where: { $0.id == entryID }) else { continue }
             let entry = trash[k]
             let fm = FileManager.default
             let src = trashFolder.appendingPathComponent(entry.folder, isDirectory: true)
+            var moved: [String] = []
+            var replaced: [(original: URL, aside: URL)] = []
+            var ok = true
             for name in entry.files {
                 let to = folder.appendingPathComponent(name)
-                // 这期间又从录音豆下载过同一条：用回删掉前的那份（同一段录音），新下的那份让位
-                if fm.fileExists(atPath: to.path) { try? fm.removeItem(at: to) }
-                do { try fm.moveItem(at: src.appendingPathComponent(name), to: to) }
-                catch { addLog("恢复文件失败 \(name)：\(error.localizedDescription)") }
+                // 这期间又从录音豆下载过同一条：用回删掉前的那份（同一段录音），新下的那份先挪到一边，成功后再删
+                if fm.fileExists(atPath: to.path) {
+                    let aside = to.appendingPathExtension("replaced-\(entryID.uuidString)")
+                    do { try fm.moveItem(at: to, to: aside); replaced.append((to, aside)) }
+                    catch { addLog("恢复文件失败 \(name)：\(error.localizedDescription)"); ok = false; break }
+                }
+                do { try fm.moveItem(at: src.appendingPathComponent(name), to: to); moved.append(name) }
+                catch { addLog("恢复文件失败 \(name)：\(error.localizedDescription)"); ok = false; break }
             }
-            try? fm.removeItem(at: src)
             var rec = entry.recording
             rec.downloaded = true
-            if let i = recordings.firstIndex(where: { $0.id == rec.id }) {
-                rec.onDevice = recordings[i].onDevice
-                recordings[i] = rec
-            } else {
-                recordings.append(rec)
+            let previous = recordings.firstIndex(where: { $0.id == rec.id }).map { recordings[$0] }
+            if ok {
+                if let i = recordings.firstIndex(where: { $0.id == rec.id }) {
+                    rec.onDevice = recordings[i].onDevice
+                    recordings[i] = rec
+                } else {
+                    recordings.append(rec)
+                }
+                recordings.sort { ($0.date ?? .distantPast, $0.id) > ($1.date ?? .distantPast, $1.id) }
+                ok = saveLibrary()
+                if !ok {
+                    addLog("恢复 \(rec.id) 时录音库索引没能写盘")
+                    if let previous, let i = recordings.firstIndex(where: { $0.id == rec.id }) { recordings[i] = previous }
+                    else { recordings.removeAll { $0.id == rec.id } }
+                }
             }
+            if !ok {
+                // Put everything back where it was: the restored files into the trash, the set-aside ones home.
+                for name in moved { try? fm.moveItem(at: folder.appendingPathComponent(name), to: src.appendingPathComponent(name)) }
+                for r in replaced { try? fm.moveItem(at: r.aside, to: r.original) }
+                failed += 1
+                continue
+            }
+            for r in replaced { try? fm.removeItem(at: r.aside) }
+            try? fm.removeItem(at: src)
             trash.remove(at: k)
             restored += 1
             addLog("从最近删除恢复：\(rec.id)")
         }
-        guard restored > 0 else { return }
-        recordings.sort { ($0.date ?? .distantPast, $0.id) > ($1.date ?? .distantPast, $1.id) }
-        saveLibrary()
-        saveTrash()
+        if restored > 0 { saveTrash() }
+        if failed > 0 {
+            problem = Problem(title: String(localized: "有 \(failed) 条没能恢复"),
+                              detail: String(localized: "录音还在「最近删除」里，没有丢。可能是磁盘满了或录音文件夹暂时写不进去，稍后再试一次。"))
+        }
     }
 
     /// 彻底删除（不能恢复）。
