@@ -160,16 +160,22 @@ public final class CardSession {
     /// Registers a pending connect to `device`, unless the link is busy with a card or already
     /// has one pending (registered by the link itself after a drop).
     public func connectWhenSeen(_ device: Device) throws {
-        userDisconnected = false
         // Home retries the selected card on .idle, after CoreBluetooth is ready.
-        guard service.linkState != .initializing else { return }
+        guard service.linkState != .initializing else {
+            userDisconnected = false
+            return
+        }
         diagnostics?.add("link", "connect when seen, link \(linkState)")
         switch linkState {
-        case .connecting, .connected, .disconnected(.lost): return
+        case .connecting, .connected, .disconnected(.lost):
+            userDisconnected = false
+            return
         default: break
         }
         guard let id = device.peripheralId.flatMap(UUID.init) else { throw CardServiceError.unknownCard }
         try service.connectWhenSeen(id)
+        // Only once the request is in: a failed 重新连接 keeps 断开 and its button (#153).
+        userDisconnected = false
     }
 
     /// Switching cards on P08: drop the card on the link (or the pending connect) and wait for

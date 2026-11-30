@@ -146,12 +146,19 @@ public final class DeviceModel {
 
     public func reconnect() {
         guard canReconnect, let device else { return }
+        needsRescan = false
         do {
             try session.connectWhenSeen(device)
+        } catch CardServiceError.unknownCard {
+            // The phone no longer knows this card's Bluetooth id: find it again (#153), as home does.
+            needsRescan = true
         } catch {
             toast = Toast((error as? CardServiceError)?.userText ?? "连接失败，请重试")
         }
     }
+
+    /// 重新连接 could not find the card: the page offers 重新搜索 (HomePrompt.rescan's words).
+    public private(set) var needsRescan = false
 
     /// Why "解绑此卡" is disabled; nil when it can be used (product-spec.md §5.3).
     public var unpairBlockedReason: String? {
