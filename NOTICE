@@ -14,6 +14,10 @@ Summarizer.swift）、改写和提问的提示词（见 Rewriter.swift）、跨�
 界面的视觉变量和卡片样式（app/Revive/Common/Theme.swift 的底色、卡片描边与阴影、圆角档位、琥珀色图标块、
 录音键渐变，以及 docs/design-spec.md 2.0 的对应条目）参照同一项目的 Shared/Theme.swift 和 Mobile/App.swift
 （commit 0e883bb）改写；强调色仍取自闻笺图标。
+mac-beanpod/ 是同一项目（commit 0e883bbe9daff0c1f13ea6ad4e3165ea2b2fc734）的 Mac App 部分，原样导入后由本项目
+改名（Bundle ID、App 包名 RevivePod、显示名、数据目录、钥匙串、命令行工具、MCP 名和端口），并加了 D·NOTE 录音卡的接入
+（mac-beanpod/App/DNote）。改动见 docs/adr/014-mac-app-from-beanpod.md 和导入之后的提交记录；原项目的
+LICENSE 和 NOTICE 保留在 mac-beanpod/ 里。
 App 内「设置 → 关于 → 开源许可 → beanpod」显示同一份声明。原项目的许可证全文如下。
 
 ----------------------------------------------------------------------

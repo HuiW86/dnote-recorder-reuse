@@ -1,0 +1,55 @@
+name: mac-pod-ci
+
+# The beanpod-based Mac app (mac-beanpod, docs/adr/014): beanpod's own tests, the D·NOTE
+# container test, the bridge guards, and a Debug build (the D·NOTE bridge is DEBUG-only).
+on:
+  push:
+    branches: [main]
+    paths: ["mac-beanpod/**", "app/ReviveKit/**", "scripts/check-m1-rules.sh", ".github/workflows/mac-pod-ci.yml"]
+  pull_request:
+    paths: ["mac-beanpod/**", "app/ReviveKit/**", "scripts/check-m1-rules.sh", ".github/workflows/mac-pod-ci.yml"]
+
+concurrency:
+  group: mac-pod-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The vendored commit; its two Ogg test samples are not committed here (CLAUDE.md rule 4).
+  BEANPOD_COMMIT: 0e883bbe9daff0c1f13ea6ad4e3165ea2b2fc734
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: M1 static rules (incl. mac-beanpod/App/DNote)
+        run: scripts/check-m1-rules.sh
+
+      - name: Fetch beanpod's test samples
+        run: |
+          # The folder holds only these two ignored files, so a clean checkout has no folder.
+          dir=mac-beanpod/Tests/BeanKitTests/Fixtures
+          mkdir -p "$dir"
+          for f in card20ms card60ms; do
+            curl -fsSL -o "$dir/$f.ogg" "https://raw.githubusercontent.com/andyhuo520/beanpod/$BEANPOD_COMMIT/Tests/BeanKitTests/Fixtures/$f.ogg"
+          done
+          ls -l "$dir"
+
+      - uses: actions/cache@v4
+        with:
+          path: mac-beanpod/.build/repositories
+          key: pod-spm-${{ runner.os }}-${{ hashFiles('app/ReviveKit/Package.resolved') }}
+
+      - name: beanpod and bridge tests
+        working-directory: mac-beanpod
+        run: swift test --disable-xctest
+
+      - name: Build the app (Debug)
+        working-directory: mac-beanpod
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild build -project RevivePod.xcodeproj -scheme BeanPod -configuration Debug \
+            -derivedDataPath "$RUNNER_TEMP/RevivePod" -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO

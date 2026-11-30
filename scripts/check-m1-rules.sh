@@ -67,6 +67,39 @@ for m in SyncEngine DeviceSource; do
   fi
 done
 
+# The beanpod-based Mac app (mac-beanpod, docs/adr/014) reaches D·NOTE cards only through App/DNote,
+# and only to copy (CardCopyModel): no other file there may import 闻笺's card modules, and that
+# folder may not delete from, pair with or record on a card, nor use the network (rules 1-3).
+pod="$root/mac-beanpod"
+if [[ -d "$pod" ]]; then
+  outside=$(grep -rnE '^[[:space:]]*import[[:space:]]+(CardProtocol|CardLink|CardService|SyncEngine|AppModel|Library|DeviceSource)\b' \
+    "$pod/App" "$pod/Shared" "$pod/Sources" --include='*.swift' | grep -v "^$pod/App/DNote/" || true)
+  if [[ -n "$outside" ]]; then
+    echo "FAIL: mac-beanpod imports a 闻笺 card module outside App/DNote (docs/adr/014):"
+    echo "$outside"
+    fail=1
+  fi
+  # New local recording ids come only from BeanStore.newRecordingID (Shared/Trash.swift), which
+  # also skips ids held in 最近删除; restoring one of those would replace the new recording (#181).
+  ids=$(grep -rnE 'while[[:space:]]+recordings\.contains\(where:[[:space:]]*\{[[:space:]]*\$0\.id[[:space:]]*==' \
+    "$pod/App" "$pod/Shared" --include='*.swift' | grep -v "^$pod/Shared/Trash.swift:" || true)
+  if [[ -n "$ids" ]]; then
+    echo "FAIL: mac-beanpod picks a new recording id by hand; use newRecordingID(near:) (Shared/Trash.swift):"
+    echo "$ids"
+    fail=1
+  fi
+  bridge="$pod/App/DNote"
+  if [[ -d "$bridge" ]]; then
+    bad=$(grep -rnE '0x(93|94|b0|b1|91|a0|a2)\b|\.delete\(|\bpair\(|unpair|startRecording|stopRecording|deleteAfterSync[[:space:]]*=[[:space:]]*true|CardService\(|URLSession|URLRequest|NWConnection|\bprocess\(|processAllPending|upgradeRoughNotes|import[[:space:]]+(Network|Assistant|LinkImport|Account)\b' \
+      "$bridge" --include='*.swift' -i || true)
+    if [[ -n "$bad" ]]; then
+      echo "FAIL: mac-beanpod/App/DNote must only copy, through CardCopyModel, offline, and never start transcribing (docs/adr/014; rules 1-3):"
+      echo "$bad"
+      fail=1
+    fi
+  fi
+fi
+
 if [[ $fail -eq 0 ]]; then
   echo "OK: M1 static rules pass"
 fi
