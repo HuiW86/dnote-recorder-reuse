@@ -983,8 +983,6 @@ extension BeanStore {
             rec.title = title; rec.transcript = text; rec.transcribedBy = "外部文字"
             prepare?(&rec)
             recordings.insert(rec, at: 0)
-            if consume { try? fm.removeItem(at: file) }
-            addLog("导入文字笔记 \(id)")
         } else {
             let source = file
             guard let samples = Self.decodeAnyAudio(source), samples.count > 1600 else { reject(file, String(localized: "不是能识别的音频"), consume); return nil }
@@ -993,12 +991,20 @@ extension BeanStore {
             rec.downloaded = true; rec.origin = "导入的音频"; rec.title = name
             prepare?(&rec)
             recordings.insert(rec, at: 0)
-            if consume { try? fm.removeItem(at: file) }
-            addLog("导入音频 \(file.lastPathComponent) → \(id)")
         }
-        let saved = saveLibrary()
-        if processNow, settings.autoProcess || recordings.first?.textOnly == true { process(id) }
-        return (id, saved)
+        // The source goes, and processing starts, only once library.json holds the new recording
+        // (#181 review). Otherwise undo: the source stays (the inbox tries it again), no stray WAV.
+        guard saveLibrary() else {
+            let textOnly = recordings.first(where: { $0.id == id })?.textOnly ?? false
+            recordings.removeAll { $0.id == id }
+            if !textOnly { try? fm.removeItem(at: wavURL(id)) }
+            addLog("导入 \(file.lastPathComponent) 时录音库索引没能写盘，原文件留着")
+            return (id, false)
+        }
+        if consume { try? fm.removeItem(at: file) }
+        addLog("导入 \(file.lastPathComponent) → \(id)")
+        if processNow, settings.autoProcess || recordings.first(where: { $0.id == id })?.textOnly == true { process(id) }
+        return (id, true)
     }
 
     /// 处理不了的文件挪到「没能导入」里，不删，也不反复重试。

@@ -159,8 +159,21 @@ extension BeanStore {
             // 把两路声音合成一个文件：各自解成 16 kHz 单声道，按开始时间对齐后相加
             let micURL = recorder?.url, systemURL = tap?.url, systemStarted = tap?.startedAt
             let mix: MacMix = await Task.detached {
-                let mic = micURL.flatMap { Self.decodeAnyAudio($0) } ?? []
-                var system = systemURL.flatMap { Self.decodeAnyAudio($0) } ?? []
+                // A track with sound in it that will not decode is a failure, not silence: the raw
+                // file is kept (#181 review). Missing or header-only means nothing was captured.
+                var unreadable: [String] = []
+                func load(_ url: URL?) -> [Float] {
+                    guard let url else { return [] }
+                    if let samples = Self.decodeAnyAudio(url) { return samples }
+                    let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                    if size > 4096 { unreadable.append(url.lastPathComponent) }
+                    return []
+                }
+                let mic = load(micURL)
+                var system = load(systemURL)
+                if !unreadable.isEmpty {
+                    return .failed(String(localized: "音轨读不出来（\(unreadable.joined(separator: "、"))）"))
+                }
                 if let a = micStarted, let b = systemStarted, !mic.isEmpty, !system.isEmpty {
                     // 系统那一路开始得晚就在前面补静音，开始得早就把多出来的头去掉
                     let offset = Int(b.timeIntervalSince(a) * 16000)
