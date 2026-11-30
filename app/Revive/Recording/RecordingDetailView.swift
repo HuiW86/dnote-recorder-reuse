@@ -354,6 +354,7 @@ private struct RecordingDetailContent: View {
                             .overlay(Capsule().strokeBorder(Theme.line))
                     }
                     .buttonStyle(.pressable)
+                    .accessibilityHint("跳回正在播放的那一句，并重新跟着播放滚动")
                     .padding(.bottom, 8)
                     .motionTransition(.bottom)
                 }

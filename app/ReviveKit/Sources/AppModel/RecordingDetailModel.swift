@@ -311,9 +311,9 @@ public final class RecordingDetailModel {
     public var replacementText: (title: String, message: String, button: String)? {
         switch replacementToConfirm {
         case .transcript?:
-            ("重新转写？", "会换成新的文字稿，你改过的句子和润色过的文字都会被替换。", "重新转写")
+            ("重新转写？", "你改过的句子和润色过的文字会被新文字稿替换，录音本身不受影响。", "重新转写")
         case .summary?:
-            ("重新生成纪要？", "会换成新的纪要，已经勾掉的待办会重新出现。", "重新生成")
+            ("重新生成纪要？", "当前纪要会被新纪要替换，勾掉的待办会重新出现。录音和文字稿不受影响。", "重新生成")
         case nil:
             nil
         }
@@ -386,13 +386,21 @@ public final class RecordingDetailModel {
     /// sent the user there (#153).
     @ObservationIgnored private var waiting: (work: AIWork, decide: @MainActor (AISituation) -> AIRouteDecision)?
 
-    /// The AI sheet closed (done, cancelled, or after signing in or saving a service): work that
-    /// was waiting for a sign-in or a service goes ahead if it now can, without being asked
-    /// again; if it still cannot, nothing more happens.
+    /// The user signed in, or stored the service with 保存 or a passing 测试连接, in the sheet.
+    /// Only this lets the waiting work go ahead: closing the sheet (where leaving the page may
+    /// keep a half-checked service) never sends anything by itself.
+    public func setupDone() { setupDoneInSheet = true }
+    @ObservationIgnored private var setupDoneInSheet = false
+
+    /// The AI sheet closed. After `setupDone`, work that was waiting for a sign-in or a service
+    /// goes ahead if it now can, asking only what it would ask anyway; otherwise it is dropped.
     public func promptClosed() {
-        guard aiPrompt == nil, let waiting else { return }
+        guard aiPrompt == nil else { return }
+        let done = setupDoneInSheet
+        setupDoneInSheet = false
+        guard let waiting else { return }
         self.waiting = nil
-        route(waiting.work, onlyIfReady: true, waiting.decide)
+        if done { route(waiting.work, onlyIfReady: true, waiting.decide) }
     }
 
     private func show(_ decision: AIRouteDecision, for work: AIWork, remember: Bool) {
@@ -520,13 +528,17 @@ public final class RecordingDetailModel {
         guard let transcript, let recording, let config = assistant?.current(),
               jobs.beginSummary(recording.id) else { return }
         let material = Summarizer.material(from: transcript)
+        let asked = summary?.todos
         Task { [jobs] in
             defer { jobs.endSummary(recording.id) }
             do {
                 let draft = try await summarizer.summarize(transcript: material, durationMs: recording.durationMs,
                                                            config: config, fixedScene: scene)
                 // What was stored, with the user's tag rules applied (a deleted tag stays gone).
-                let stored = try library.saveSummary(draft.record(recordingId: recording.id))
+                guard let stored = try library.saveSummary(draft.record(recordingId: recording.id), ifTodosStill: asked) else {
+                    keptChangedSummary()
+                    return
+                }
                 summary = stored
                 if let titled = try library.applyAITitle(id: recording.id, stored.title) { self.recording = titled }
             } catch let error as AssistantError {
@@ -543,10 +555,14 @@ public final class RecordingDetailModel {
     private func summarizeWithAccount(scene: RecordingScene?) {
         guard let transcript, let recording, let make = paths?.accountSummary,
               jobs.beginSummary(recording.id) else { return }
+        let asked = summary?.todos
         Task { [jobs] in
             defer { jobs.endSummary(recording.id) }
             do {
-                let stored = try library.saveSummary(try await make(recording, transcript, scene))
+                guard let stored = try library.saveSummary(try await make(recording, transcript, scene), ifTodosStill: asked) else {
+                    keptChangedSummary()
+                    return
+                }
                 summary = stored
                 if let titled = try library.applyAITitle(id: recording.id, stored.title) { self.recording = titled }
             } catch is CancellationError {
@@ -555,6 +571,13 @@ public final class RecordingDetailModel {
                 toast = Toast((error as? AccountError)?.userText ?? "生成纪要失败，请重试")
             }
         }
+    }
+
+    /// The new summary was not stored: a todo was ticked, or another summary stored, while it was
+    /// being made (#153). The page shows what is stored.
+    private func keptChangedSummary() {
+        reloadSummary()
+        toast = Toast("生成期间纪要有变动，没有替换。要换成新的，请再点一次「重新生成纪要」")
     }
 
     /// The scenes "按场景重新生成" offers (features.md G2a).

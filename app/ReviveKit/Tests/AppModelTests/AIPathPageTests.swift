@@ -144,10 +144,29 @@ struct AIPathPageTests {
         model.pick(.account)
         await waitUntil("sign in") { model.aiPrompt == .signIn }
         f.signedIn = true
-        model.aiPrompt = nil  // the sheet closes once signed in
+        model.setupDone()     // signed in, in the sheet
+        model.aiPrompt = nil  // which then closes
         model.promptClosed()
         await waitUntil("resumed") { model.aiPrompt != nil || !f.used.isEmpty }
         #expect(model.aiPrompt == .confirm(.transcribe, .account, .uploadAudio) || f.used == [.account])
+    }
+
+    /// Closing the sheet is not a setup, even if what it needed is there by now (leaving the
+    /// service page may keep a half-checked service): nothing is sent (#169 review).
+    @Test func closingTheSheetIsNotASetup() async throws {
+        let f = try await PathFixture()
+        f.signedIn = false
+        f.preferences.defaultTranscriptionPath = .account
+        let model = f.model()
+        model.transcribe()
+        await waitUntil("list") { model.aiPrompt != nil }
+        model.pick(.account)
+        await waitUntil("sign in") { model.aiPrompt == .signIn }
+        f.signedIn = true
+        model.aiPrompt = nil
+        model.promptClosed()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(model.aiPrompt == nil && f.used.isEmpty && !model.isTranscribing)
     }
 
     /// Closing the sheet without signing in asks nothing more and runs nothing.

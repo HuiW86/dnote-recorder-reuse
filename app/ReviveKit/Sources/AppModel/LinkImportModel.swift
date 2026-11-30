@@ -67,6 +67,7 @@ public final class LinkImportModel {
     /// Reads the pasted link: one episode is imported right away, a show is offered to pick from.
     public func submit() {
         guard canSubmit else { return }
+        list = nil  // a new link: 停止下载 must not go back to an earlier show's list
         let text = text
         let run = startRun()
         phase = .resolving

@@ -782,6 +782,19 @@ public final class RecordingLibrary: Sendable {
         }
     }
 
+    /// A summary made again (#153): stored only if the todos are still as they were when it was
+    /// asked for (`expected`; nil, there was no summary), checked in the same transaction. A tick
+    /// made meanwhile, or another summary stored meanwhile, wins: nil, and nothing changes.
+    public func saveSummary(_ summary: Summary, ifTodosStill expected: [SummaryTodo]?) throws -> Summary? {
+        try database.writer.write { db in
+            guard try Summary.fetchOne(db, key: summary.recordingId)?.todos == expected else { return nil }
+            var summary = summary
+            summary.tags = TagRule.apply(try TagRule.fetchAll(db), to: summary.tags)
+            try summary.save(db)
+            return summary
+        }
+    }
+
     // MARK: Tags (features.md D1c 标签)
 
     /// Tags of recordings not in 最近删除, most used first (the same list as `LibraryDigest.tags`).

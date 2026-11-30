@@ -84,6 +84,7 @@ public final class AssistantSettingsModel {
             return
         }
         if persist() {
+            savedCount += 1
             toast = Toast("已保存")
         } else {
             toast = Toast("密钥保存失败，请重试")
@@ -104,12 +105,12 @@ public final class AssistantSettingsModel {
         preferences.assistantTranscriptionModel = form.transcriptionModel
         preferences.assistantProfession = form.profession
         opened = form
-        savedCount += 1
         return true
     }
 
-    /// Goes up each time the service is stored (保存, a passing 测试连接, leaving the page): a page
-    /// opened for a task that needed the service closes and lets it go ahead (#153).
+    /// Goes up each time the user stores the service themselves (保存, or a passing 测试连接 that
+    /// saved it), never when leaving the page keeps it: a page opened for a task that needed the
+    /// service closes on it and lets the task go ahead (#153).
     public private(set) var savedCount = 0
 
     /// What the service settings hold, or what the form says, in stored (trimmed) form.
@@ -204,6 +205,7 @@ public final class AssistantSettingsModel {
                 // The form changed while the test ran (edited, cleared): the result is not about it.
                 guard form == tested else { return }
                 if mayKeepWithoutAsking, persist() {
+                    savedCount += 1
                     testResult = "连接成功，已保存"
                 } else if switchesService {
                     testResult = "连接成功。点「保存」后改用这个服务"

@@ -657,6 +657,55 @@ struct RecordingLibraryTests {
         #expect(try lib.wordList(recordingId: id) == nil)
     }
 
+    /// #153: a transcript from before edits were recorded may hold the user's fixes, so it counts
+    /// as edited and transcribing it again asks first.
+    @Test func v17LibraryUpgradesToV18() throws {
+        let queue = try DatabaseQueue()
+        try AppDatabase.migrator.migrate(queue, upTo: "v17")
+        let recordingId = UUID()
+        try queue.write { db in
+            try db.execute(sql: """
+                INSERT INTO recording (id, source, started_at, duration_ms, audio_path, audio_sha256, title,
+                                       created_at, updated_at)
+                VALUES (?, 'import', ?, 1000, 'audio/x.ogg', 'x', 't', ?, ?)
+                """, arguments: [recordingId, Date(), Date(), Date()])
+            try db.execute(sql: """
+                INSERT INTO transcript (recording_id, engine, language, segments, created_at)
+                VALUES (?, 'on-device', 'zh-CN', '[{"startMs":0,"text":"你好"}]', ?)
+                """, arguments: [recordingId, Date()])
+        }
+        let db = try AppDatabase(queue)
+        let transcript = try #require(try db.writer.read { try Transcript.fetchOne($0, key: recordingId) })
+        #expect(transcript.editedAt != nil && transcript.hasUserWork)
+    }
+
+    /// #153: a summary made again is stored only if the todos are as they were when it was asked
+    /// for; a tick made meanwhile wins.
+    @Test func summaryMadeAgainYieldsToATickMadeMeanwhile() throws {
+        let (lib, root) = try makeLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID()
+        let path = try lib.store.storeAudio(Data("OggS".utf8), id: id)
+        var r = recording(id, device: UUID(), path: path)
+        r.deviceId = nil
+        try lib.database.writer.write { db in try r.insert(db) }
+        func summary(_ todos: [SummaryTodo]) -> Summary {
+            Summary(recordingId: id, scene: "meeting", title: "T", summary: "S", sections: [], todos: todos,
+                    tags: [], people: [], model: "m", createdAt: Date())
+        }
+        // The first summary: there was none when it was asked for.
+        #expect(try lib.saveSummary(summary([SummaryTodo(text: "a")]), ifTodosStill: nil) != nil)
+        let asked = try #require(try lib.summary(recordingId: id)?.todos)
+        try lib.setTodoDone(recordingId: id, index: 0, text: "a", done: true)  // ticked while it was made
+        #expect(try lib.saveSummary(summary([SummaryTodo(text: "b")]), ifTodosStill: asked) == nil)
+        #expect(try lib.summary(recordingId: id)?.todos == [SummaryTodo(text: "a", done: true)])
+        // Asked for with the tick in place: stored.
+        let now = try #require(try lib.summary(recordingId: id)?.todos)
+        #expect(try lib.saveSummary(summary([SummaryTodo(text: "b")]), ifTodosStill: now)?.todos.map(\.text) == ["b"])
+        // There is a summary now, so one asked for when there was none does not replace it.
+        #expect(try lib.saveSummary(summary([SummaryTodo(text: "c")]), ifTodosStill: nil) == nil)
+    }
+
     @Test func v15LibraryUpgradesToV16() throws {
         let queue = try DatabaseQueue()
         try AppDatabase.migrator.migrate(queue, upTo: "v15")

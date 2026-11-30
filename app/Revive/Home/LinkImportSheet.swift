@@ -53,7 +53,7 @@ struct LinkImportSheet: View {
             Button("停止下载", role: .destructive) { model.stopDownload() }
             Button("继续下载", role: .cancel) {}
         } message: {
-            Text("已经下载的部分不会保留。停止后回到节目列表，可以重新选一期。")
+            Text("已下载的部分不会保留，不影响已有录音。停止后可以重新选一期，或换个链接导入。")
         }
         .interactiveDismissDisabled(model.isBusy)
         .onAppear { fieldFocused = model.text.isEmpty }
@@ -197,17 +197,9 @@ private struct EpisodeRow: View {
             parts.append(published.formatted(.dateTime.year().month().day()))
         }
         if let seconds = episode.durationSeconds, seconds > 0 {
-            parts.append(Self.length(seconds))
+            // As every length in the app: 「45 秒」, 「12 分钟」, 「1 小时 5 分钟」 (#153).
+            parts.append(RecordingText.duration(ms: seconds * 1000))
         }
         return parts.joined(separator: " · ")
-    }
-
-    /// 「不到 1 分钟」, 「12 分钟」, 「1 小时」, 「1 小时 5 分钟」: an episode under a minute is not
-    /// called a minute long (#153).
-    static func length(_ seconds: Int) -> String {
-        if seconds < 60 { return "不到 1 分钟" }
-        let hours = seconds / 3600, minutes = seconds % 3600 / 60
-        if hours == 0 { return "\(minutes) 分钟" }
-        return minutes == 0 ? "\(hours) 小时" : "\(hours) 小时 \(minutes) 分钟"
     }
 }
