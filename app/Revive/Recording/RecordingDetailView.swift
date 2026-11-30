@@ -437,7 +437,7 @@ private struct RecordingDetailContent: View {
         VStack(alignment: .leading, spacing: 6) {
             // A new title (重命名, 让 AI 重新起标题, 撤销) cross-fades in place.
             Text(model.title)
-                .font(.title2.bold())
+                .font(.title.bold())
                 .foregroundStyle(Theme.ink)
                 .contentTransition(.opacity)
             if let folder = model.folderName {
@@ -485,19 +485,34 @@ private struct RecordingDetailContent: View {
         .listRowBackground(Color.clear)
     }
 
+    /// 时长, 来源, 大小: small print, one card, below everything else.
     private var infoSection: some View {
         Section {
-            if model.hasAudio {
-                LabeledContent("时长", value: model.durationText)
+            VStack(spacing: 10) {
+                if model.hasAudio {
+                    LabeledContent("时长", value: model.durationText)
+                }
+                if let source = model.sourceText {
+                    LabeledContent("来源", value: model.hasAudio ? source : source + "（文字文件）")
+                }
+                if model.hasAudio {
+                    LabeledContent("大小", value: model.sizeText)
+                }
             }
-            if let source = model.sourceText {
-                LabeledContent("来源", value: model.hasAudio ? source : source + "（文字文件）")
-            }
-            if model.hasAudio {
-                LabeledContent("大小", value: model.sizeText)
-            }
+            .font(.subheadline)
+            .foregroundStyle(Theme.inkMuted)
+            .card()
+            .calloutRow()
         }
-        .listRowBackground(Color.clear)
+    }
+}
+
+private extension View {
+    /// A full-width card as a list row: no row background, no separator, page margins.
+    func calloutRow() -> some View {
+        listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 8, leading: Theme.Space.page, bottom: 8, trailing: Theme.Space.page))
     }
 }
 
@@ -513,16 +528,17 @@ extension RecordingDetailContent {
             Section {
                 // The missing step, one tap away.
                 if model.transcript == nil, model.summary == nil {
-                    Text("转成文字、再设置好 AI 服务后，可以把这条录音改写成文章、邮件等，或直接提问。")
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.inkMuted)
                     if model.canTranscribe {
-                        Button(model.isTranscribing ? "正在转文字…" : "转成文字") {
+                        TranscribeCallout(model: model,
+                                          reason: "有了文字，再设置好 AI 服务，就能把这条录音改写成文章、邮件，或直接提问。") {
                             pane = .transcript
                             model.transcribe()
                         }
-                        .disabled(model.isTranscribing)
-                        Text(model.transcriptionFootnote).font(.caption).foregroundStyle(Theme.inkMuted)
+                        .calloutRow()
+                    } else {
+                        Text("转成文字、再设置好 AI 服务后，可以把这条录音改写成文章、邮件等，或直接提问。")
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.inkMuted)
                     }
                 } else {
                     Text("设置 AI 服务后，可以把这条录音改写成文章、邮件等，或直接提问。")
@@ -572,48 +588,69 @@ extension RecordingDetailContent {
     @ViewBuilder fileprivate var summarySection: some View {
         Section {
             if let summary = model.summary {
-                VStack(alignment: .leading, spacing: 6) {
+                // One card per part (design-spec.md §3 纪要卡片): 摘要, the sections, 待办, 大纲, 金句.
+                VStack(alignment: .leading, spacing: 10) {
+                    CardHeading(title: "摘要", symbol: "text.alignleft")
                     if !summary.title.isEmpty {
                         Text(summary.title).font(.headline).foregroundStyle(Theme.ink)
                     }
-                    Text(summary.summary).foregroundStyle(Theme.ink)
-                    if let scene = model.sceneName {
-                        Text(scene).font(.caption).foregroundStyle(Theme.inkMuted)
+                    Text(summary.summary).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
+                    if !summary.tags.isEmpty || !summary.people.isEmpty {
+                        FlowLayout {
+                            ForEach(summary.people, id: \.self) { person in
+                                Chip(text: person, symbol: "person")
+                            }
+                            ForEach(summary.tags, id: \.self) { tag in
+                                Chip(text: "# " + tag.trimmingCharacters(in: CharacterSet(charactersIn: "# ")), symbol: nil)
+                            }
+                        }
+                        .padding(.top, 2)
                     }
                 }
+                .card()
+                .calloutRow()
                 ForEach(Array(summary.sections.enumerated()), id: \.offset) { _, section in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(section.heading).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                    VStack(alignment: .leading, spacing: 10) {
+                        CardHeading(title: section.heading, symbol: "list.bullet")
                         ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
-                            Text("· " + item).foregroundStyle(Theme.ink)
+                            Bullet(text: item)
                         }
                     }
+                    .card()
+                    .calloutRow()
                 }
-                if !summary.tags.isEmpty || !summary.people.isEmpty {
-                    FlowLayout {
-                        ForEach(summary.people, id: \.self) { person in
-                            Chip(text: person, symbol: "person")
-                        }
-                        ForEach(summary.tags, id: \.self) { tag in
-                            Chip(text: "# " + tag.trimmingCharacters(in: CharacterSet(charactersIn: "# ")), symbol: nil)
+                if !summary.todos.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        CardHeading(title: "待办", symbol: "checklist")
+                            .padding(.bottom, 4)
+                        ForEach(Array(summary.todos.enumerated()), id: \.offset) { index, todo in
+                            Button { withMotion(Motion.tap) { model.setTodo(index, done: !todo.done) } } label: {
+                                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                    Image(systemName: todo.done ? "checkmark.square.fill" : "square")
+                                        .foregroundStyle(todo.done ? Theme.accent : Theme.inkMuted)
+                                        .motionSymbolReplace()
+                                    Text(todo.text)
+                                        .foregroundStyle(todo.done ? Theme.inkMuted : Theme.ink)
+                                        .strikethrough(todo.done, color: Theme.inkMuted)
+                                        .multilineTextAlignment(.leading)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityAddTraits(todo.done ? .isSelected : [])
                         }
                     }
-                }
-                ForEach(Array(summary.todos.enumerated()), id: \.offset) { index, todo in
-                    Button { withMotion(Motion.tap) { model.setTodo(index, done: !todo.done) } } label: {
-                        Label(todo.text, systemImage: todo.done ? "checkmark.square.fill" : "square")
-                            .foregroundStyle(Theme.ink)
-                            .motionSymbolReplace()
-                    }
-                    .accessibilityAddTraits(todo.done ? .isSelected : [])
+                    .card()
+                    .calloutRow()
                 }
                 // G1 大纲: topics in the order discussed, with their points; also as a mind map.
                 if !summary.outline.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 8) {
                         HStack {
-                            Text("大纲").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                            CardHeading(title: "大纲", symbol: "list.number")
                             Spacer()
-                            Button("思维导图") { showsMindMap = true }
+                            Button("思维导图", systemImage: "point.3.connected.trianglepath.dotted") { showsMindMap = true }
                                 .font(.subheadline)
                                 .buttonStyle(.borderless)
                         }
@@ -626,11 +663,13 @@ extension RecordingDetailContent {
                             }
                         }
                     }
+                    .card()
+                    .calloutRow()
                 }
                 // G1 金句: sentences quoted as said.
                 if !summary.quotes.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("金句").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                    VStack(alignment: .leading, spacing: 10) {
+                        CardHeading(title: "金句", symbol: "quote.opening")
                         ForEach(Array(summary.quotes.enumerated()), id: \.offset) { _, quote in
                             Text(quote)
                                 .italic()
@@ -642,6 +681,8 @@ extension RecordingDetailContent {
                                 .textSelection(.enabled)
                         }
                     }
+                    .card()
+                    .calloutRow()
                 }
             }
             if model.isSummarizing {
@@ -650,23 +691,25 @@ extension RecordingDetailContent {
                     Text("正在整理纪要…").font(.subheadline).foregroundStyle(Theme.inkMuted)
                 }
             } else if model.canSummarize {
-                Button(model.summary == nil ? "生成纪要" : "重新生成纪要") { model.summarizeAgain() }
+                if model.summary == nil {
+                    // The next step on a page with text but no summary: as loud as 转成文字.
+                    Button { model.summarizeAgain() } label: { Label("生成纪要", systemImage: "sparkles") }
+                        .buttonStyle(.primary)
+                        .calloutRow()
+                } else {
+                    Button("重新生成纪要", systemImage: "arrow.clockwise") { model.summarizeAgain() }
+                        .font(.subheadline)
+                }
             } else if let hint = model.summaryHint {
                 Text(hint).font(.subheadline).foregroundStyle(Theme.inkMuted)
             } else if model.transcript == nil, model.canTranscribe {
                 // No text yet: the one step that leads to a summary, right here.
-                Text("纪要从文字稿整理而来，先把这条录音转成文字。")
-                    .font(.subheadline).foregroundStyle(Theme.inkMuted)
-                Button(model.isTranscribing ? "正在转文字…" : "转成文字") {
+                TranscribeCallout(model: model, reason: "纪要从文字稿整理而来。转成文字后，就能生成纪要和待办。") {
                     pane = .transcript
                     model.transcribe()
                 }
-                .disabled(model.isTranscribing)
-                // Where the audio goes, before the tap (as under 文字稿).
-                Text(model.transcriptionFootnote).font(.caption).foregroundStyle(Theme.inkMuted)
+                .calloutRow()
             }
-        } header: {
-            Text("纪要")
         } footer: {
             // Only next to a 生成纪要 that is on the page.
             if model.canSummarize || model.summary != nil { Text(model.summaryFootnote) }
@@ -750,7 +793,12 @@ extension RecordingDetailContent {
                 }
             }
             Group {
-                if model.isTranscribing {
+                if model.transcript == nil, model.canTranscribe || model.isTranscribing {
+                    TranscribeCallout(model: model, reason: "转成文字后，点任意一句就从那里播放，也能搜索和生成纪要。") {
+                        model.transcribeAgain()
+                    }
+                    .calloutRow()
+                } else if model.isTranscribing {
                     HStack(spacing: 8) {
                         ProgressView()
                         VStack(alignment: .leading, spacing: 2) {
@@ -766,7 +814,8 @@ extension RecordingDetailContent {
                         }
                     }
                 } else if model.canTranscribe {
-                    Button(model.transcript == nil ? "转成文字" : "重新转写") { model.transcribeAgain() }
+                    Button("重新转写", systemImage: "arrow.clockwise") { model.transcribeAgain() }
+                        .font(.subheadline)
                 }
                 // 逐句润色 (#75): optional, through the user's AI service; the transcribed text is kept.
                 if model.isPolishing {
@@ -799,15 +848,14 @@ extension RecordingDetailContent {
                 }
             }
             .listRowBackground(Color.clear)
-        } header: {
-            Text("文字稿")
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
                 if let transcript = model.transcript, !transcript.segments.isEmpty {
                     // The long press is otherwise invisible.
                     Text(model.lineHint)
                 }
-                if model.canTranscribe {
+                // With no text yet, the callout says it next to its button.
+                if model.canTranscribe, model.transcript != nil {
                     Text(model.transcriptionFootnote)
                 }
                 if model.canPolish || model.transcript?.isPolished == true {
@@ -828,70 +876,76 @@ private struct PlayerCard: View {
     @State private var forwardSkips = 0
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-                let duration = max(model.duration, 0.01)
-                let position = scrubbing ?? min(model.currentTime, duration)
-                VStack(spacing: 4) {
-                    Slider(value: Binding(get: { position }, set: { scrubbing = $0 }), in: 0...duration) { editing in
-                        if !editing, let target = scrubbing {
-                            model.seek(to: target)
-                            scrubbing = nil
-                        }
-                    }
-                    .accessibilityLabel("播放进度")
-                    .overlay(alignment: .leading) { markTicks }
-                    HStack {
-                        Text(Self.clock(position, hours: duration >= 3600))
-                        Spacer()
-                        // Decoded length is a few ms short of the stored one (Opus pre-skip); round so
-                        // it reads like 时长 instead of dropping a second once loaded.
-                        Text(Self.clock(duration.rounded(), hours: duration >= 3600))
-                    }
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(Theme.inkMuted)
-                }
-            }
-            HStack(spacing: 40) {
+        // One compact row (beanpod's player): it floats over the page, so it must not hide a
+        // quarter of it. −15 s, play, +15 s, the scrubber with its times, then the speed.
+        VStack(spacing: 2) {
+            HStack(spacing: 6) {
                 Button {
                     backSkips += 1
                     model.skip(by: -15)
                 } label: {
                     // The arrow turns the way the time jumps.
-                    Image(systemName: "gobackward.15").font(.title2)
+                    Image(systemName: "gobackward.15").font(.body.weight(.medium))
                         .motionNod(value: backSkips, down: true)
                         .foregroundStyle(Theme.ink)
-                        .frame(minWidth: 44, minHeight: 44)
+                        .frame(width: 36, height: 44)
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel("后退 15 秒")
                 Button { model.togglePlay() } label: {
-                    Group {
+                    ZStack {
+                        Circle().fill(Theme.accent)
                         if model.isPreparing {
-                            ProgressView().motionTransition(.fade)
+                            ProgressView().tint(Theme.onDark).motionTransition(.fade)
                         } else {
                             // Play and pause are one key: the glyph morphs, the key stays put.
-                            Image(systemName: model.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                                .font(.system(size: 48))
-                                .foregroundStyle(Theme.accent)
+                            Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
+                                .font(.title3.weight(.semibold))
+                                .foregroundStyle(Theme.onDark)
+                                .offset(x: model.isPlaying ? 0 : 2)
                                 .motionSymbolReplace()
                                 .motionTransition(.fade)
                         }
                     }
-                    .frame(width: 56, height: 56)
+                    .frame(width: 46, height: 46)
                 }
-                .accessibilityLabel(model.isPlaying ? "暂停" : "播放")
+                .accessibilityLabel(model.isPreparing ? "正在准备播放" : model.isPlaying ? "暂停" : "播放")
                 Button {
                     forwardSkips += 1
                     model.skip(by: 15)
                 } label: {
-                    Image(systemName: "goforward.15").font(.title2)
+                    Image(systemName: "goforward.15").font(.body.weight(.medium))
                         .motionNod(value: forwardSkips, down: true)
                         .foregroundStyle(Theme.ink)
-                        .frame(minWidth: 44, minHeight: 44)
+                        .frame(width: 36, height: 44)
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel("前进 15 秒")
+                TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                    let duration = max(model.duration, 0.01)
+                    let position = scrubbing ?? min(model.currentTime, duration)
+                    VStack(spacing: 0) {
+                        Slider(value: Binding(get: { position }, set: { scrubbing = $0 }), in: 0...duration) { editing in
+                            if !editing, let target = scrubbing {
+                                model.seek(to: target)
+                                scrubbing = nil
+                            }
+                        }
+                        .controlSize(.mini)
+                        .accessibilityLabel("播放进度")
+                        .overlay(alignment: .leading) { markTicks }
+                        HStack {
+                            Text(Self.clock(position, hours: duration >= 3600))
+                            Spacer()
+                            // Decoded length is a few ms short of the stored one (Opus pre-skip); round so
+                            // it reads like 时长 instead of dropping a second once loaded.
+                            Text(Self.clock(duration.rounded(), hours: duration >= 3600))
+                        }
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(Theme.inkMuted)
+                    }
+                }
+                .padding(.leading, 4)
                 Button { model.cycleSpeed() } label: {
                     // One line at any text size: "1.25×" wrapped and made the player taller (#89).
                     Text(model.speedText)
@@ -899,29 +953,24 @@ private struct PlayerCard: View {
                         .motionNumber()
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
-                        .foregroundStyle(Theme.ink)
-                        .padding(.horizontal, 4)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .background(Theme.paper, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
+                        .foregroundStyle(Theme.accent)
+                        .padding(.horizontal, 8)
+                        .frame(minWidth: 44, minHeight: 30)
+                        .background(Theme.accentWash, in: Capsule())
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("播放速度 \(model.speedText)")
             }
             .buttonStyle(.pressable)
-            .frame(maxWidth: .infinity)
             .motion(Motion.tap, value: model.isPlaying)
             .motion(Motion.tap, value: model.speedText)
-            if model.isPreparing {
-                Text("正在准备播放")
-                    .font(.caption)
-                    .foregroundStyle(Theme.inkMuted)
-                    .frame(maxWidth: .infinity)
-                    .motionTransition(.fade)
-            }
         }
         .motion(Motion.standard, value: model.isPreparing)
-        .padding(16)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).strokeBorder(Theme.line))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(Theme.surface, in: Capsule())
+        .overlay(Capsule().strokeBorder(Theme.line))
         .shadow(color: Theme.shadow, radius: 10, y: 4)
     }
 
@@ -1079,6 +1128,20 @@ private struct AssistantOutputSheet: View {
     }
 }
 
+/// A point in a summary card: an accent dot, then the text.
+private struct Bullet: View {
+    let text: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Circle().fill(Theme.accent).frame(width: 6, height: 6)
+                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+                .accessibilityHidden(true)
+            Text(text).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
 /// A person or a tag under a summary; one line, cut short when wider than the page.
 private struct Chip: View {
     let text: String
@@ -1093,7 +1156,7 @@ private struct Chip: View {
         .foregroundStyle(Theme.ink)
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .background(Theme.accentWash, in: RoundedRectangle(cornerRadius: Theme.Radius.chip))
+        .background(Theme.amberWash, in: RoundedRectangle(cornerRadius: Theme.Radius.chip))
     }
 }
 

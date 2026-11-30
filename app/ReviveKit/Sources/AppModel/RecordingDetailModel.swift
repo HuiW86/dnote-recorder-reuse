@@ -1059,12 +1059,13 @@ public final class RecordingDetailModel {
     public var title: String { recording.map { RecordingText.title($0) } ?? "" }
 
     /// "2026-11-07 14:02:11" on the player card.
+    /// "11月7日 14:02", as in the list; "2025年11月7日 14:02" for another year.
     public var startedAtText: String {
         guard let recording else { return "" }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        return f.string(from: recording.startedAt)
+        let calendar = Calendar.current
+        let text = RecordingText.dateTime(recording.startedAt, calendar: calendar)
+        let year = calendar.component(.year, from: recording.startedAt)
+        return year == calendar.component(.year, from: Date()) ? text : "\(year)年" + text
     }
 
     public var durationText: String {

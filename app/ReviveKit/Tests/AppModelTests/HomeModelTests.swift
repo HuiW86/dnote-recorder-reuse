@@ -175,23 +175,22 @@ struct HomeModelTests {
         h.checkNoForbiddenWrites()
     }
 
-    @Test func firstStartAsksForConsentOnce() async throws {
+    /// The record key starts recording on the first tap: no confirmation sheet, no stored
+    /// "agreed" flag in front of it (product-spec.md P04 removed, 2026-11-30).
+    @Test func recordKeyStartsAtOnce() async throws {
         let (h, model) = try await home(FakeCard(paired: true))
         await waitUntil("idle") { model.status == .idle }
         await h.session.syncEngine.idle()
 
         model.startTapped()
-        #expect(model.showsConsent)
-        #expect(h.sent(.startRecording) == 0)
-        model.consentConfirmed()
         await waitUntil("recording") { model.status == .recording && model.pendingCommand == nil }
+        #expect(h.sent(.startRecording) == 1)
         #expect(model.recordingStartedAt != nil)
         #expect(model.recordedSeconds(at: Date()) == 0)
 
         model.stopRecording()
         await waitUntil("idle") { model.status == .idle && model.pendingCommand == nil }
         model.startTapped()
-        #expect(!model.showsConsent)
         await waitUntil("recording again") { model.status == .recording }
         #expect(h.sent(.startRecording) == 2)
     }
@@ -200,7 +199,6 @@ struct HomeModelTests {
         let (h, model) = try await home(FakeCard(paired: true))
         await waitUntil("idle") { model.status == .idle }
         await h.session.syncEngine.idle()
-        h.preferences.recordingConsentGiven = true
         model.startTapped()
         model.startTapped()
         #expect(model.pendingCommand == .start)
@@ -213,7 +211,6 @@ struct HomeModelTests {
         let (h, model) = try await home(FakeCard(paired: true))
         await waitUntil("idle") { model.status == .idle }
         await h.session.syncEngine.idle()
-        h.preferences.recordingConsentGiven = true
         h.shortenRequestTimeouts()
         h.card.faults = [.noResponse(.startRecording)]
         model.startTapped()
@@ -228,7 +225,6 @@ struct HomeModelTests {
         let (h, model) = try await home(FakeCard(paired: true))
         await waitUntil("idle") { model.status == .idle }
         await h.session.syncEngine.idle()
-        h.preferences.recordingConsentGiven = true
         model.startTapped()
         await waitUntil("recording") { model.status == .recording && model.pendingCommand == nil }
         return (h, model)
@@ -254,7 +250,6 @@ struct HomeModelTests {
         let (h, model) = try await home(FakeCard(paired: true))
         await waitUntil("idle") { model.status == .idle }
         await h.session.syncEngine.idle()
-        h.preferences.recordingConsentGiven = true
         h.shortenRequestTimeouts()
         h.card.faults = [.dropReply(.startRecording)]
         model.startTapped()
@@ -344,7 +339,6 @@ struct HomeModelTests {
         let (h, model) = try await home(FakeCard(paired: true))
         await waitUntil("idle") { model.status == .idle }
         await h.session.syncEngine.idle()
-        h.preferences.recordingConsentGiven = true
         h.shortenRequestTimeouts()
         h.card.faults = [.noResponse(.startRecording), .delayReply(.recordingStatus, milliseconds: 300)]
         let reads = h.sent(.recordingStatus)
@@ -442,7 +436,6 @@ struct HomeModelTests {
         let (h, model) = try await home(FakeCard(paired: true))
         await waitUntil("idle") { model.status == .idle }
         await h.session.syncEngine.idle()
-        h.preferences.recordingConsentGiven = true
         h.card.bondId = nil
         model.startTapped()
         await waitUntil("prompt") { model.prompt != nil }
@@ -625,7 +618,6 @@ struct HomeModelTests {
         #expect(model.toast?.text == "现在还不能标重点")
         #expect(model.markCount == 0)
 
-        h.preferences.recordingConsentGiven = true
         model.startTapped()
         await waitUntil("recording") { model.status == .recording && model.pendingCommand == nil }
         let name = try #require(h.session.recordingName)
@@ -781,7 +773,6 @@ struct HomeModelTests {
         await h.session.syncEngine.idle()
         let first = try #require(model.currentDevice).id
         let second = try addSecondCard(h, peripheral: h.card.id)
-        h.preferences.recordingConsentGiven = true
         model.startTapped()
         await waitUntil("recording") { model.status == .recording && model.pendingCommand == nil }
 

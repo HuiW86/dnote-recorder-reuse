@@ -10,7 +10,6 @@ public final class Preferences {
     @ObservationIgnored private let defaults: UserDefaults
     private enum Key {
         static let currentDevice = "revive.currentDevice"
-        static let recordingConsent = "revive.recordingConsent"
         static let usesWithoutCard = "revive.usesWithoutCard"
         static let syncNotifications = "revive.syncNotifications"
         static let onDeviceTranscript = "revive.onDeviceTranscript"
@@ -50,12 +49,6 @@ public final class Preferences {
         set {
             withMutation(keyPath: \.currentDeviceId) { defaults.set(newValue?.uuidString, forKey: Key.currentDevice) }
         }
-    }
-
-    /// The user ticked "我已征得对方同意" once; P04 is not shown again (product-spec.md P04).
-    public var recordingConsentGiven: Bool {
-        get { defaults.bool(forKey: Key.recordingConsent) }
-        set { defaults.set(newValue, forKey: Key.recordingConsent) }
     }
 
     /// "先不连卡，直接用" on P01 (product-spec.md §2.1): the tabs open without a paired card, also

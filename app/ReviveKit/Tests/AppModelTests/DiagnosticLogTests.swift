@@ -41,7 +41,6 @@ struct DiagnosticLogTests {
         let model = HomeModel(session: h.session, preferences: h.preferences)
         model.start()
         await h.session.syncEngine.idle()
-        h.preferences.recordingConsentGiven = true
         h.shortenRequestTimeouts()
         h.card.faults = [.noResponse(.startRecording)]
         model.startTapped()

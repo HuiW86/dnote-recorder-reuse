@@ -38,6 +38,9 @@ public final class OverviewModel {
         observation = nil
     }
 
+    /// Every open todo, listed or not (the greeting's count on 总览).
+    public var openTodoCount: Int { digest.openTodos.count }
+
     /// The first open todos, newest recording first.
     public var visibleTodos: [OpenTodo] { Array(digest.openTodos.prefix(Self.todoLimit)) }
 

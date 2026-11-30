@@ -340,11 +340,12 @@ private struct RecordingRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "waveform")
+            // Where it came from, on a warm amber tile (beanpod's list look), so red stays for actions.
+            Image(systemName: sourceSymbol)
                 .font(.body.weight(.semibold))
-                .foregroundStyle(Theme.accent)
-                .frame(width: 40, height: 40)
-                .background(Theme.accentWash, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
+                .foregroundStyle(Theme.amber)
+                .frame(width: 44, height: 44)
+                .background(Theme.amberWash, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(RecordingText.title(recording))
@@ -369,10 +370,18 @@ private struct RecordingRow: View {
                     .foregroundStyle(Theme.inkMuted)
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 6)
         .motion(Motion.tap, value: recording.isStarred)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
+    }
+
+    private var sourceSymbol: String {
+        switch recording.source {
+        case .card, .realtime: "waveform"
+        case .phone: "iphone"
+        case .import: "square.and.arrow.down"
+        }
     }
 
     /// The subtitle repeats the title's time; VoiceOver reads it once (#49).
