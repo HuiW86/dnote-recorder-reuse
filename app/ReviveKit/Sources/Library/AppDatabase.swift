@@ -232,6 +232,16 @@ public final class AppDatabase: Sendable {
             try db.create(index: "remote_recording_recording", on: "remote_recording", columns: ["recording_id"])
         }
 
+        // When the user last fixed a transcript line by hand (#153): transcribing again would
+        // replace it, so P06 asks first. Earlier versions did not record edits, so a transcript
+        // from before counts as edited (its own time): asked about once too often, never lost.
+        migrator.registerMigration("v18") { db in
+            try db.alter(table: "transcript") { t in
+                t.add(column: "edited_at", .datetime)
+            }
+            try db.execute(sql: "UPDATE transcript SET edited_at = created_at")
+        }
+
         return migrator
     }
 

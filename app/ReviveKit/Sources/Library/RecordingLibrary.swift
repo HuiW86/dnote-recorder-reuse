@@ -657,6 +657,18 @@ public final class RecordingLibrary: Sendable {
         try database.writer.write { db in try transcript.save(db) }
     }
 
+    /// A transcription done again (#153): stored only if the transcript is still the one it was
+    /// started on (`expected`; nil, there was none), checked in the same transaction. A line
+    /// fixed or polished meanwhile, or another transcript stored meanwhile, wins: false, and
+    /// nothing changes.
+    public func saveTranscript(_ transcript: Transcript, ifStill expected: Transcript?) throws -> Bool {
+        try database.writer.write { db in
+            guard try Transcript.fetchOne(db, key: transcript.recordingId) == expected else { return false }
+            try transcript.save(db)
+            return true
+        }
+    }
+
     /// Replaces the text of one transcript line (the user fixed a misheard word). A short word
     /// swap is remembered in 纠错词库 (#75). Returns the stored transcript, nil when there is no
     /// transcript or no line at `index`.
@@ -670,6 +682,7 @@ public final class RecordingLibrary: Sendable {
             let original = transcript.segments[index].text
             guard original != trimmed else { return transcript }
             transcript.segments[index].text = trimmed
+            transcript.editedAt = now
             try transcript.update(db)
             if let pair = Correction.between(original, trimmed) {
                 try Correction(wrong: pair.wrong, right: pair.right, createdAt: now).save(db)
@@ -774,6 +787,20 @@ public final class RecordingLibrary: Sendable {
     @discardableResult
     public func saveSummary(_ summary: Summary) throws -> Summary {
         try database.writer.write { db in
+            var summary = summary
+            summary.tags = TagRule.apply(try TagRule.fetchAll(db), to: summary.tags)
+            try summary.save(db)
+            return summary
+        }
+    }
+
+    /// A summary made again (#153): stored only if the stored summary is still the one it was
+    /// asked for over (`expected`, read from the database; nil, there was none), checked in the
+    /// same transaction. A tick made meanwhile, or another summary stored meanwhile (even with the
+    /// same todos), wins: nil, and nothing changes.
+    public func saveSummary(_ summary: Summary, ifStill expected: Summary?) throws -> Summary? {
+        try database.writer.write { db in
+            guard try Summary.fetchOne(db, key: summary.recordingId) == expected else { return nil }
             var summary = summary
             summary.tags = TagRule.apply(try TagRule.fetchAll(db), to: summary.tags)
             try summary.save(db)

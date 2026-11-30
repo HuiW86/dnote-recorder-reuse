@@ -263,6 +263,7 @@ public final class RecordingDetailModel {
 
     /// Recognizes the recording on this phone and stores the text. Replaces an earlier transcript.
     public func transcribe(language: String = "zh-CN") {
+        transcriptAsked = .some(try? library.transcript(recordingId: recordingId))
         guard let paths else {
             if let transcriber { transcribe(with: transcriber, path: nil, language: language) }
             return
@@ -273,9 +274,69 @@ public final class RecordingDetailModel {
         }
     }
 
+    // MARK: - Doing it again (#153)
+
+    /// Something done again that would replace work of the user's: asked about first.
+    public enum Replacement: Equatable, Sendable {
+        /// Transcribe again: the default way, or the list of ways (「用其他方式重新转写」).
+        case transcript(choosing: Bool)
+        /// Make the summary again, with this scene or the one the model picks.
+        case summary(RecordingScene?)
+    }
+
+    /// Waiting for the user's yes in a confirmation; nil when nothing is.
+    public var replacementToConfirm: Replacement?
+
+    /// 「重新转写」, 「用其他方式重新转写」: asks first when lines were fixed by hand or polished,
+    /// and goes ahead at once otherwise (nothing of the user's is lost).
+    public func transcribeAgain(choosing: Bool = false) {
+        // As stored now: another page (总览, another tab) may have fixed a line since this one loaded.
+        transcript = try? library.transcript(recordingId: recordingId)
+        if transcript?.hasUserWork == true {
+            replacementToConfirm = .transcript(choosing: choosing)
+        } else if choosing {
+            chooseTranscriptionPath()
+        } else {
+            transcribe()
+        }
+    }
+
+    /// 「重新生成纪要」: asks first when a todo has been ticked.
+    public func summarizeAgain(scene: RecordingScene? = nil) {
+        reloadSummary()  // as stored now: a todo may have been ticked on another page
+        if summary?.todos.contains(where: \.done) == true {
+            replacementToConfirm = .summary(scene)
+        } else {
+            summarize(scene: scene)
+        }
+    }
+
+    /// The confirmation's wording for `replacementToConfirm`.
+    public var replacementText: (title: String, message: String, button: String)? {
+        switch replacementToConfirm {
+        case .transcript?:
+            ("重新转写？", "你改过的句子和润色过的文字会被新文字稿替换，录音本身不受影响。", "重新转写")
+        case .summary?:
+            ("重新生成纪要？", "当前纪要会被新纪要替换，勾掉的待办会重新出现。录音和文字稿不受影响。", "重新生成")
+        case nil:
+            nil
+        }
+    }
+
+    /// The yes in the confirmation.
+    public func confirmReplacement() {
+        guard let replacement = replacementToConfirm else { return }
+        replacementToConfirm = nil
+        switch replacement {
+        case .transcript(let choosing): choosing ? chooseTranscriptionPath() : transcribe()
+        case .summary(let scene): summarize(scene: scene)
+        }
+    }
+
     /// P06 ⋯ → 「选择转写方式」 (「用其他方式重新转写」 once there is a transcript): the list of
     /// ways; the pick is for this recording only.
     public func chooseTranscriptionPath() {
+        transcriptAsked = .some(try? library.transcript(recordingId: recordingId))
         route(.transcribe) { situation in
             .choose(situation.options, because: nil)
         }
@@ -301,14 +362,50 @@ public final class RecordingDetailModel {
         run(work, path)
     }
 
-    /// Works out what to do for `work` now and either does it or shows the prompt.
-    private func route(_ work: AIWork, _ decide: @escaping @MainActor (AISituation) -> AIRouteDecision) {
+    /// Works out what to do for `work` now and either does it or shows the prompt. `onlyIfReady`
+    /// (the settings sheet just closed): go ahead or confirm, but never open a prompt the user
+    /// has just closed again.
+    private func route(_ work: AIWork, onlyIfReady: Bool = false,
+                       _ decide: @escaping @MainActor (AISituation) -> AIRouteDecision) {
         guard let paths else { return }
         let hasTranscript = transcript != nil
         Task {
             let situation = await paths.situation(work, hasTranscript)
-            show(decide(situation), for: work, remember: work == .summarize && situation.defaultPath == nil)
+            let decision = decide(situation)
+            // Sign-in and service setup open settings in the sheet; closing it resumes this work.
+            switch decision {
+            case .signIn, .setUp:
+                if onlyIfReady { return }
+                waiting = (work, decide)
+            case .choose(let options, _):
+                if onlyIfReady { return }
+                if options.isEmpty { waiting = (work, decide) }  // shown as the service setup
+            case .run, .confirm:
+                break
+            }
+            show(decision, for: work, remember: work == .summarize && situation.defaultPath == nil)
         }
+    }
+
+    /// The work a sign-in or a service setup in `aiPrompt` was opened for, with the rule that
+    /// sent the user there (#153).
+    @ObservationIgnored private var waiting: (work: AIWork, decide: @MainActor (AISituation) -> AIRouteDecision)?
+
+    /// The user signed in, or stored the service with 保存 or a passing 测试连接, in the sheet.
+    /// Only this lets the waiting work go ahead: closing the sheet (where leaving the page may
+    /// keep a half-checked service) never sends anything by itself.
+    public func setupDone() { setupDoneInSheet = true }
+    @ObservationIgnored private var setupDoneInSheet = false
+
+    /// The AI sheet closed. After `setupDone`, work that was waiting for a sign-in or a service
+    /// goes ahead if it now can, asking only what it would ask anyway; otherwise it is dropped.
+    public func promptClosed() {
+        guard aiPrompt == nil else { return }
+        let done = setupDoneInSheet
+        setupDoneInSheet = false
+        guard let waiting else { return }
+        self.waiting = nil
+        if done { route(waiting.work, onlyIfReady: true, waiting.decide) }
     }
 
     private func show(_ decision: AIRouteDecision, for work: AIWork, remember: Bool) {
@@ -331,6 +428,7 @@ public final class RecordingDetailModel {
         switch work {
         case .transcribe:
             guard let transcriber = paths?.transcriber(path) else {
+                waiting = (work, { AIRoute.pick(path, for: work, in: $0) })
                 aiPrompt = .setUp
                 return
             }
@@ -342,12 +440,20 @@ public final class RecordingDetailModel {
 
     /// The scene asked for when the summary had to wait for a prompt (「按场景重新生成」).
     @ObservationIgnored private var pendingScene: RecordingScene?
+    /// The stored transcript when the user asked to transcribe (#153); the result replaces only it.
+    @ObservationIgnored private var transcriptAsked: Transcript??
+    /// The stored summary when the user asked for one (#153); the result replaces only it.
+    @ObservationIgnored private var summaryAsked: Summary??
 
     private func transcribe(with transcriber: any SpeechTranscribing, path: AIPath?, language: String) {
         guard let recording,
               jobs.begin(recording.id, audioMs: recording.durationMs, usesNetwork: transcriber.usesNetwork)
         else { return }
         transcriptionPath = path
+        // What was stored when the user asked (through any prompt or sign-in since), read from the
+        // database so the dates compare; a fix made since, on any page, then wins.
+        let startedOn = transcriptAsked ?? (try? library.transcript(recordingId: recording.id))
+        transcriptAsked = nil
         Task { [jobs] in
             var succeeded = false
             defer {
@@ -360,7 +466,12 @@ public final class RecordingDetailModel {
                 let segments = library.corrected(try await transcriber.transcribe(recording, language: language))
                 let result = Transcript(recordingId: recording.id, engine: transcriber.engineName,
                                         language: language, segments: segments, createdAt: Date())
-                try library.saveTranscript(result)
+                guard try library.saveTranscript(result, ifStill: startedOn) else {
+                    // A line was fixed (or the text polished) while this ran: the user's text wins.
+                    transcript = try library.transcript(recordingId: recording.id)
+                    toast = Toast("转写期间文字稿有改动，没有替换。要换成新的，请再点一次「重新转写」")
+                    return
+                }
                 transcript = result
                 succeeded = true
             } catch let error as TranscriptionError where path == .onDevice && error.offersOtherPaths {
@@ -371,6 +482,9 @@ public final class RecordingDetailModel {
                     let situation = await paths.situation(.transcribe, transcript != nil)
                     let other = AIRoute.alternatives(to: .onDevice, for: .transcribe, in: situation)
                     if case let .choose(options, _) = other, !options.isEmpty {
+                        // The way picked next replaces only what this attempt started on: a line
+                        // fixed while it ran stays (#169 review).
+                        transcriptAsked = .some(startedOn)
                         aiPrompt = .choose(.transcribe, options, because: error.problem, remember: false)
                     }
                 }
@@ -423,6 +537,7 @@ public final class RecordingDetailModel {
             return
         }
         pendingScene = scene
+        summaryAsked = .some(try? library.summary(recordingId: recordingId))
         route(.summarize) { situation in AIRoute.decide(.summarize, in: situation) }
     }
 
@@ -435,13 +550,18 @@ public final class RecordingDetailModel {
         guard let transcript, let recording, let config = assistant?.current(),
               jobs.beginSummary(recording.id) else { return }
         let material = Summarizer.material(from: transcript)
+        let asked = summaryAsked ?? (try? library.summary(recordingId: recording.id))
+        summaryAsked = nil
         Task { [jobs] in
             defer { jobs.endSummary(recording.id) }
             do {
                 let draft = try await summarizer.summarize(transcript: material, durationMs: recording.durationMs,
                                                            config: config, fixedScene: scene)
                 // What was stored, with the user's tag rules applied (a deleted tag stays gone).
-                let stored = try library.saveSummary(draft.record(recordingId: recording.id))
+                guard let stored = try library.saveSummary(draft.record(recordingId: recording.id), ifStill: asked) else {
+                    keptChangedSummary()
+                    return
+                }
                 summary = stored
                 if let titled = try library.applyAITitle(id: recording.id, stored.title) { self.recording = titled }
             } catch let error as AssistantError {
@@ -458,10 +578,15 @@ public final class RecordingDetailModel {
     private func summarizeWithAccount(scene: RecordingScene?) {
         guard let transcript, let recording, let make = paths?.accountSummary,
               jobs.beginSummary(recording.id) else { return }
+        let asked = summaryAsked ?? (try? library.summary(recordingId: recording.id))
+        summaryAsked = nil
         Task { [jobs] in
             defer { jobs.endSummary(recording.id) }
             do {
-                let stored = try library.saveSummary(try await make(recording, transcript, scene))
+                guard let stored = try library.saveSummary(try await make(recording, transcript, scene), ifStill: asked) else {
+                    keptChangedSummary()
+                    return
+                }
                 summary = stored
                 if let titled = try library.applyAITitle(id: recording.id, stored.title) { self.recording = titled }
             } catch is CancellationError {
@@ -470,6 +595,13 @@ public final class RecordingDetailModel {
                 toast = Toast((error as? AccountError)?.userText ?? "生成纪要失败，请重试")
             }
         }
+    }
+
+    /// The new summary was not stored: a todo was ticked, or another summary stored, while it was
+    /// being made (#153). The page shows what is stored.
+    private func keptChangedSummary() {
+        reloadSummary()
+        toast = Toast("生成期间纪要有变动，没有替换。要换成新的，请再点一次「重新生成纪要」")
     }
 
     /// The scenes "按场景重新生成" offers (features.md G2a).

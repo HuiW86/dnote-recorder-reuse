@@ -180,6 +180,26 @@ struct LinkImportModelTests {
         #expect(try library.recordings().count == 1)
     }
 
+    /// #153: 停止下载 on an episode picked from a show goes back to that show's list, not to an
+    /// empty field; nothing is stored.
+    @Test func stoppingADownloadGoesBackToTheList() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let library = try library()
+        let episodes = [episode(1), episode(2)]
+        let model = LinkImportModel(library: library,
+                                    resolver: StubResolver(result: .success(.show(title: "测试节目", episodes: episodes))),
+                                    downloader: StubDownloader(.hang))
+        model.text = "https://example.com/feed"
+        model.submit()
+        await model.waitForWork()
+        model.choose(episode(2))
+        await waitUntil("downloading") { model.isDownloading }
+        model.stopDownload()
+        #expect(model.phase == .choosing(show: "测试节目", episodes: episodes))
+        #expect(!model.isBusy && !model.isDownloading)
+        #expect(try library.recordings().isEmpty)
+    }
+
     @Test func idleShowsNoProgress() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let model = LinkImportModel(library: try library(), resolver: StubResolver(result: .failure(.noLink)),

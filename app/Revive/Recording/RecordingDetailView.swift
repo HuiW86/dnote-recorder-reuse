@@ -63,6 +63,9 @@ private struct RecordingDetailContent: View {
     @State private var pane: DetailPane?
     /// The transcript line being played, polled while 文字稿 is shown.
     @State private var playingLine: Int?
+    /// The user scrolled the transcript themselves: the page stops following the line being
+    /// played until they tap 回到当前句 (#153), so reading back or holding a line is not undone.
+    @State private var followPaused = false
     @State private var shareURL: URL?
     /// 思维导图 (features.md G1) in a sheet.
     @State private var showsMindMap = false
@@ -155,7 +158,18 @@ private struct RecordingDetailContent: View {
         .sheet(item: $model.assistantOutput) { output in
             AssistantOutputSheet(output: output)
         }
-        .sheet(item: $model.aiPrompt) { prompt in
+        // Doing it again would replace the user's own fixes or ticks (#153): asked first.
+        .confirmationDialog(model.replacementText?.title ?? "",
+                            isPresented: Binding(get: { model.replacementToConfirm != nil },
+                                                 set: { if !$0 { model.replacementToConfirm = nil } }),
+                            titleVisibility: .visible) {
+            Button(model.replacementText?.button ?? "", role: .destructive) { model.confirmReplacement() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text(model.replacementText?.message ?? "")
+        }
+        // Closing it lets a task that waited for a sign-in or a service go ahead (#153).
+        .sheet(item: $model.aiPrompt, onDismiss: { model.promptClosed() }) { prompt in
             AIPathSheet(model: model, prompt: prompt, env: env)
         }
     }
@@ -186,7 +200,7 @@ private struct RecordingDetailContent: View {
             if model.choosesPaths, model.canTranscribe, !model.isTranscribing {
                 // §7.3b: another way for this recording only.
                 Button(model.choosePathTitle, systemImage: "arrow.triangle.branch") {
-                    model.chooseTranscriptionPath()
+                    model.transcribeAgain(choosing: true)
                 }
             }
             if model.canSummarize {
@@ -201,12 +215,12 @@ private struct RecordingDetailContent: View {
                     Menu("重新生成纪要", systemImage: "sparkles") {
                         Button("自动判断场景") {
                             pane = .summary
-                            model.summarize()
+                            model.summarizeAgain()
                         }
                         ForEach(model.scenes) { scene in
                             Button("按「\(scene.name)」") {
                                 pane = .summary
-                                model.summarize(scene: scene)
+                                model.summarizeAgain(scene: scene)
                             }
                         }
                     }
@@ -316,11 +330,36 @@ private struct RecordingDetailContent: View {
             .motion(Motion.standard, reduced: .instant, value: model.summary)
             .motion(Motion.standard, reduced: .instant, value: model.loopingIndex)
             .motion(Motion.standard, reduced: .instant, value: model.marks.count)
+            // A drag of the user's own (it never blocks the list's scrolling) stops the following.
+            .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { _ in
+                if currentPane == .transcript, model.isPlaying { followPaused = true }
+            })
             .onChange(of: playingLine) { _, line in
                 // Follow the line being played; with Reduce Motion on, the page does not move (#89).
-                guard let line, !reduceMotion, currentPane == .transcript else { return }
+                guard let line, !reduceMotion, !followPaused, currentPane == .transcript else { return }
                 withMotion(Motion.follow) { proxy.scrollTo(TranscriptLineID(index: line), anchor: .center) }
             }
+            .onChange(of: currentPane) { _, _ in followPaused = false }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if followPaused, currentPane == .transcript, model.isPlaying, let line = playingLine {
+                    Button {
+                        followPaused = false
+                        withMotion(Motion.follow) { proxy.scrollTo(TranscriptLineID(index: line), anchor: .center) }
+                    } label: {
+                        Label("回到当前句", systemImage: "arrow.down.to.line")
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(Theme.surface, in: Capsule())
+                            .overlay(Capsule().strokeBorder(Theme.line))
+                    }
+                    .buttonStyle(.pressable)
+                    .accessibilityHint("跳回正在播放的那一句，并重新跟着播放滚动")
+                    .padding(.bottom, 8)
+                    .motionTransition(.bottom)
+                }
+            }
+            .motion(Motion.overlay, value: followPaused && model.isPlaying)
         }
         .task(id: currentPane) {
             guard currentPane == .transcript else { return }
@@ -560,7 +599,7 @@ extension RecordingDetailContent {
                     Text("正在整理纪要…").font(.subheadline).foregroundStyle(Theme.inkMuted)
                 }
             } else if model.canSummarize {
-                Button(model.summary == nil ? "生成纪要" : "重新生成纪要") { model.summarize() }
+                Button(model.summary == nil ? "生成纪要" : "重新生成纪要") { model.summarizeAgain() }
             } else if let hint = model.summaryHint {
                 Text(hint).font(.subheadline).foregroundStyle(Theme.inkMuted)
             } else if model.transcript == nil, model.canTranscribe {
@@ -676,7 +715,7 @@ extension RecordingDetailContent {
                         }
                     }
                 } else if model.canTranscribe {
-                    Button(model.transcript == nil ? "转成文字" : "重新转写") { model.transcribe() }
+                    Button(model.transcript == nil ? "转成文字" : "重新转写") { model.transcribeAgain() }
                 }
                 // 逐句润色 (#75): optional, through the user's AI service; the transcribed text is kept.
                 if model.isPolishing {

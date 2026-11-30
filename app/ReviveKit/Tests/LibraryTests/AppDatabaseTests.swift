@@ -516,10 +516,15 @@ struct RecordingLibraryTests {
                                           segments: [TranscriptSegment(startMs: 0, text: "汇款率还在排查"),
                                                      TranscriptSegment(startMs: 900, text: "好的")],
                                           createdAt: Date()))
+        #expect(try lib.transcript(recordingId: id)?.hasUserWork == false)  // as transcribed
         #expect(try lib.editTranscriptLine(recordingId: id, index: 5, to: "x") == nil)
         #expect(try lib.editTranscriptLine(recordingId: id, index: 0, to: "  ") == nil)
+        #expect(try lib.transcript(recordingId: id)?.editedAt == nil)  // nothing changed
         let edited = try #require(try lib.editTranscriptLine(recordingId: id, index: 0, to: " 回款率还在排查 "))
         #expect(edited.segments.map(\.text) == ["回款率还在排查", "好的"])
+        // #153: a hand fix is the user's work; transcribing again would replace it.
+        #expect(edited.editedAt != nil && edited.hasUserWork)
+        #expect(try lib.transcript(recordingId: id)?.hasUserWork == true)
         #expect(edited.segments[0].startMs == 0)
         #expect(try lib.corrections().map(\.wrong) == ["汇款"])
         try lib.editTranscriptLine(recordingId: id, index: 1, to: "好的。")  // not a swap: nothing learned
@@ -650,6 +655,84 @@ struct RecordingLibraryTests {
         #expect(try lib.wordList(recordingId: id) == again)
         try lib.database.writer.write { db in _ = try Recording.deleteOne(db, key: id) }
         #expect(try lib.wordList(recordingId: id) == nil)
+    }
+
+    /// #153: a transcript from before edits were recorded may hold the user's fixes, so it counts
+    /// as edited and transcribing it again asks first.
+    @Test func v17LibraryUpgradesToV18() throws {
+        let queue = try DatabaseQueue()
+        try AppDatabase.migrator.migrate(queue, upTo: "v17")
+        let recordingId = UUID()
+        try queue.write { db in
+            try db.execute(sql: """
+                INSERT INTO recording (id, source, started_at, duration_ms, audio_path, audio_sha256, title,
+                                       created_at, updated_at)
+                VALUES (?, 'import', ?, 1000, 'audio/x.ogg', 'x', 't', ?, ?)
+                """, arguments: [recordingId, Date(), Date(), Date()])
+            try db.execute(sql: """
+                INSERT INTO transcript (recording_id, engine, language, segments, created_at)
+                VALUES (?, 'on-device', 'zh-CN', '[{"startMs":0,"text":"你好"}]', ?)
+                """, arguments: [recordingId, Date()])
+        }
+        let db = try AppDatabase(queue)
+        let transcript = try #require(try db.writer.read { try Transcript.fetchOne($0, key: recordingId) })
+        #expect(transcript.editedAt != nil && transcript.hasUserWork)
+    }
+
+    /// #153: a summary made again is stored only if the todos are as they were when it was asked
+    /// for; a tick made meanwhile wins.
+    @Test func summaryMadeAgainYieldsToATickMadeMeanwhile() throws {
+        let (lib, root) = try makeLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID()
+        let path = try lib.store.storeAudio(Data("OggS".utf8), id: id)
+        var r = recording(id, device: UUID(), path: path)
+        r.deviceId = nil
+        try lib.database.writer.write { db in try r.insert(db) }
+        func summary(_ todos: [SummaryTodo], text: String = "S") -> Summary {
+            Summary(recordingId: id, scene: "meeting", title: "T", summary: text, sections: [], todos: todos,
+                    tags: [], people: [], model: "m", createdAt: Date())
+        }
+        // The first summary: there was none when it was asked for.
+        #expect(try lib.saveSummary(summary([SummaryTodo(text: "a")]), ifStill: nil) != nil)
+        let asked = try lib.summary(recordingId: id)
+        try lib.setTodoDone(recordingId: id, index: 0, text: "a", done: true)  // ticked while it was made
+        #expect(try lib.saveSummary(summary([SummaryTodo(text: "b")]), ifStill: asked) == nil)
+        #expect(try lib.summary(recordingId: id)?.todos == [SummaryTodo(text: "a", done: true)])
+        // Asked for over what is stored now: stored.
+        #expect(try lib.saveSummary(summary([SummaryTodo(text: "b")]), ifStill: try lib.summary(recordingId: id))?
+            .todos.map(\.text) == ["b"])
+        // Another summary stored meanwhile with the same todos but other text still wins.
+        let before = try lib.summary(recordingId: id)
+        try lib.saveSummary(summary([SummaryTodo(text: "b")], text: "录完自动整理的新正文"))
+        #expect(try lib.saveSummary(summary([SummaryTodo(text: "b")]), ifStill: before) == nil)
+        #expect(try lib.summary(recordingId: id)?.summary == "录完自动整理的新正文")
+        // There is a summary now, so one asked for when there was none does not replace it.
+        #expect(try lib.saveSummary(summary([SummaryTodo(text: "c")]), ifStill: nil) == nil)
+    }
+
+    /// #153: a transcription done again is stored only over the transcript it started on; a line
+    /// fixed meanwhile wins.
+    @Test func transcriptionDoneAgainYieldsToAFixMadeMeanwhile() throws {
+        let (lib, root) = try makeLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID()
+        let path = try lib.store.storeAudio(Data("OggS".utf8), id: id)
+        var r = recording(id, device: UUID(), path: path)
+        r.deviceId = nil
+        try lib.database.writer.write { db in try r.insert(db) }
+        func transcript(_ text: String) -> Transcript {
+            Transcript(recordingId: id, engine: "t", language: "zh-CN", segments: [TranscriptSegment(startMs: 0, text: text)],
+                       createdAt: Date())
+        }
+        #expect(try lib.saveTranscript(transcript("第一遍"), ifStill: nil))
+        let startedOn = try lib.transcript(recordingId: id)
+        try lib.editTranscriptLine(recordingId: id, index: 0, to: "我补上的一整句话")  // fixed while it ran
+        #expect(try !lib.saveTranscript(transcript("第二遍"), ifStill: startedOn))
+        #expect(try lib.transcript(recordingId: id)?.segments.first?.text == "我补上的一整句话")
+        // Started on the stored text: stored.
+        #expect(try lib.saveTranscript(transcript("第二遍"), ifStill: try lib.transcript(recordingId: id)))
+        #expect(try lib.transcript(recordingId: id)?.segments.first?.text == "第二遍")
     }
 
     @Test func v15LibraryUpgradesToV16() throws {

@@ -24,6 +24,8 @@ private final class PathFixture {
     var onDevice: Result<[TranscriptSegment], TranscriptionError> = .success([TranscriptSegment(startMs: 0, text: "本机")])
     var signedIn = true
     var supported = true
+    /// Runs as a path starts transcribing, before its result (an edit made meanwhile).
+    var whileTranscribing: (@MainActor (AIPath) -> Void)?
 
     init() async throws {
         library = RecordingLibrary(database: try AppDatabase.inMemory(), store: try AudioStore(root: root))
@@ -53,6 +55,7 @@ private final class PathFixture {
                 PathTranscriber(path: path, result: path == .onDevice ? onDevice
                                     : .success([TranscriptSegment(startMs: 0, text: path.rawValue)])) { [unowned self] in
                     used.append($0)
+                    whileTranscribing?($0)
                 }
             },
             preferences: preferences)
@@ -102,6 +105,28 @@ struct AIPathPageTests {
         #expect(model.transcript?.segments.first?.text == "account")
     }
 
+    /// #169 review: a line fixed while the phone tried survives the way picked after it failed.
+    @Test func aFixMadeWhileThePhoneTriedSurvivesTheNextWay() async throws {
+        let f = try await PathFixture()
+        try f.library.saveTranscript(Transcript(recordingId: f.recording.id, engine: "t", language: "zh-CN",
+                                                segments: [TranscriptSegment(startMs: 0, text: "原来的")],
+                                                createdAt: Date()))
+        f.onDevice = .failure(.unsupportedLanguage)
+        f.whileTranscribing = { [unowned f] path in
+            guard path == .onDevice else { return }
+            _ = try? f.library.editTranscriptLine(recordingId: f.recording.id, index: 0, to: "这一整句是我补上的")
+        }
+        let model = f.model()
+        model.transcribeAgain()  // as transcribed: no confirmation
+        await waitUntil("list") { model.aiPrompt != nil }
+        model.pick(.account)
+        await waitUntil("confirm") { model.aiPrompt != nil }
+        model.agree()
+        await waitUntil("done") { f.used == [.onDevice, .account] && !model.isTranscribing }
+        #expect(try f.library.transcript(recordingId: f.recording.id)?.segments.first?.text == "这一整句是我补上的")
+        #expect(model.toast?.text.contains("没有替换") == true)
+    }
+
     @Test func aPickForOneRecordingIsNotTheDefault() async throws {
         let f = try await PathFixture()
         f.preferences.grant(.uploadAudio)
@@ -130,6 +155,66 @@ struct AIPathPageTests {
         model.pick(.account)
         await waitUntil("sign in") { model.aiPrompt == .signIn }
         #expect(f.used.isEmpty)
+    }
+
+    /// #153: signing in from the sheet resumes the transcription that sent the user there; it
+    /// asks only what it would ask anyway (the upload consent), not the list again.
+    @Test func signingInResumesTheTask() async throws {
+        let f = try await PathFixture()
+        f.signedIn = false
+        f.preferences.defaultTranscriptionPath = .account
+        let model = f.model()
+        model.transcribe()
+        await waitUntil("list") { model.aiPrompt != nil }
+        model.pick(.account)
+        await waitUntil("sign in") { model.aiPrompt == .signIn }
+        f.signedIn = true
+        model.setupDone()     // signed in, in the sheet
+        model.aiPrompt = nil  // which then closes
+        model.promptClosed()
+        // It asks the upload consent it would ask anyway, and sends nothing before the yes.
+        await waitUntil("resumed") { model.aiPrompt != nil }
+        #expect(model.aiPrompt == .confirm(.transcribe, .account, .uploadAudio))
+        #expect(f.used.isEmpty)
+        model.agree()
+        await waitUntil("transcribed") { !f.used.isEmpty && !model.isTranscribing }
+        #expect(f.used == [.account])
+    }
+
+    /// Closing the sheet is not a setup, even if what it needed is there by now (leaving the
+    /// service page may keep a half-checked service): nothing is sent (#169 review).
+    @Test func closingTheSheetIsNotASetup() async throws {
+        let f = try await PathFixture()
+        f.signedIn = false
+        f.preferences.defaultTranscriptionPath = .account
+        let model = f.model()
+        model.transcribe()
+        await waitUntil("list") { model.aiPrompt != nil }
+        model.pick(.account)
+        await waitUntil("sign in") { model.aiPrompt == .signIn }
+        f.signedIn = true
+        model.aiPrompt = nil
+        model.promptClosed()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(model.aiPrompt == nil && f.used.isEmpty && !model.isTranscribing)
+    }
+
+    /// Closing the sheet without signing in asks nothing more and runs nothing.
+    @Test func closingTheSheetWithoutSigningInStaysQuiet() async throws {
+        let f = try await PathFixture()
+        f.signedIn = false
+        f.preferences.defaultTranscriptionPath = .account
+        let model = f.model()
+        model.transcribe()
+        await waitUntil("list") { model.aiPrompt != nil }
+        model.pick(.account)
+        await waitUntil("sign in") { model.aiPrompt == .signIn }
+        model.aiPrompt = nil
+        model.promptClosed()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(model.aiPrompt == nil && f.used.isEmpty && !model.isTranscribing)
+        model.promptClosed()  // closing again is nothing to resume
+        #expect(model.aiPrompt == nil)
     }
 
     @Test func firstSummaryAsksAndRemembersTheWay() async throws {

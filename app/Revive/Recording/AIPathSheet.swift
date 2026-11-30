@@ -42,12 +42,20 @@ struct AIPathSheet: View {
             ConfirmPane(consent: consent) { model.agree() }
         case .signIn:
             if let session = env.account {
-                AccountView(session: session) { account, deleted in
+                // Signed in: close, and the task that needed the account goes ahead (#153).
+                AccountView(session: session, onLeave: { account, deleted in
                     AccountAI.leave(account, deleted: deleted, preferences: env.preferences, library: env.library)
-                }
+                }, onSignIn: {
+                    model.setupDone()
+                    dismiss()
+                })
             }
         case .setUp:
-            AssistantSettingsView(preferences: env.preferences)
+            // Saved: close, and the task that needed the service goes ahead (#153).
+            AssistantSettingsView(preferences: env.preferences, onSaved: {
+                model.setupDone()
+                dismiss()
+            })
         }
     }
 }
