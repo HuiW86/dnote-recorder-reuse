@@ -13,6 +13,7 @@ from ..accounts import (
     TokenOut,
     consume_code,
     issue_code,
+    lock_target,
     new_user,
     normalize_email,
     normalize_phone,
@@ -75,7 +76,7 @@ async def sms_send(body: PhoneIn, db: DB, run: Run) -> CodeSent:
 @router.post("/sms/login")
 async def sms_login(body: SmsLoginIn, db: DB, run: Run) -> TokenOut:
     """Signs in, creating the account on first use: a phone number needs no separate sign-up."""
-    phone = normalize_phone(body.phone)
+    phone = await lock_target(db, normalize_phone(body.phone))
     await consume_code(db, run, phone, SMS_LOGIN, body.code)
     user = await db.scalar(select(User).where(User.phone == phone))
     if user is None:
@@ -89,7 +90,7 @@ async def sms_login(body: SmsLoginIn, db: DB, run: Run) -> TokenOut:
 async def email_register(body: RegisterIn, db: DB, run: Run) -> CodeSent:
     """Creates an unverified account (or updates the password of one never verified) and emails a
     code. A verified address is taken."""
-    email = normalize_email(body.email)
+    email = await lock_target(db, normalize_email(body.email))
     user = await db.scalar(select(User).where(User.email == email))
     if user is not None and user.email_verified_at is not None:
         raise AppError(409, "email_taken", "这个邮箱已经注册过了，请直接登录")
@@ -106,14 +107,14 @@ async def email_resend(body: EmailIn, db: DB, run: Run) -> CodeSent:
     """A new verification code for an account still waiting to be verified. Leaves the stored
     password alone, so it never undoes a later registration from another phone. Same reply and
     throttle for unknown and already verified addresses; a code is only sent to a pending one."""
-    email = normalize_email(body.email)
+    email = await lock_target(db, normalize_email(body.email))
     user = await db.scalar(select(User).where(User.email == email, User.email_verified_at.is_(None)))
-    return await issue_code(db, run, email, EMAIL_VERIFY, deliver=user is not None)
+    return await issue_code(db, run, email, EMAIL_VERIFY, deliver=user is not None, quiet=True)
 
 
 @router.post("/email/verify")
 async def email_verify(body: VerifyIn, db: DB, run: Run) -> TokenOut:
-    email = normalize_email(body.email)
+    email = await lock_target(db, normalize_email(body.email))
     await consume_code(db, run, email, EMAIL_VERIFY, body.code)
     user = await db.scalar(select(User).where(User.email == email))
     if user is None:
@@ -142,15 +143,15 @@ async def password_login(body: LoginIn, db: DB, run: Run) -> TokenOut:
 @router.post("/password/reset/send", status_code=202)
 async def password_reset_send(body: EmailIn, db: DB, run: Run) -> CodeSent:
     """Same reply whether or not the address has an account; a code is only sent if it has."""
-    email = normalize_email(body.email)
+    email = await lock_target(db, normalize_email(body.email))
     user = await db.scalar(select(User).where(User.email == email, User.email_verified_at.is_not(None)))
-    return await issue_code(db, run, email, PASSWORD_RESET, deliver=user is not None)
+    return await issue_code(db, run, email, PASSWORD_RESET, deliver=user is not None, quiet=True)
 
 
 @router.post("/password/reset", status_code=204)
 async def password_reset(body: ResetIn, db: DB, run: Run) -> Response:
     """Sets a new password and signs every device out."""
-    email = normalize_email(body.email)
+    email = await lock_target(db, normalize_email(body.email))
     await consume_code(db, run, email, PASSWORD_RESET, body.code)
     user = await db.scalar(select(User).where(User.email == email))
     if user is None:

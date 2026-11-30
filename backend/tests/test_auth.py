@@ -170,6 +170,41 @@ async def test_codes_asked_for_at_once_send_one_email(h):
     assert len(h.email.sent) == sent_before + 1
 
 
+async def test_a_failed_email_does_not_tell_who_is_waiting_to_verify(h):
+    """#175 review: a 502 only pending accounts got gave them away. Resend and reset/send answer
+    the same when the email provider fails, and the code still counts for the throttle."""
+    await h.http.post("/v1/auth/email/register", json={"email": "g@example.com", "password": "correct horse"})
+    await h.email_account("v@example.com", "correct horse")
+    h.clock.advance(seconds=61)
+    h.email.fail = True
+    pending = await h.http.post("/v1/auth/email/resend", json={"email": "g@example.com"})
+    unknown = await h.http.post("/v1/auth/email/resend", json={"email": "ghost@example.com"})
+    reset = await h.http.post("/v1/auth/password/reset/send", json={"email": "v@example.com"})
+    reset_unknown = await h.http.post("/v1/auth/password/reset/send", json={"email": "ghost2@example.com"})
+    assert pending.status_code == unknown.status_code == reset.status_code == reset_unknown.status_code == 202
+    assert pending.json() == unknown.json() == reset.json() == reset_unknown.json()
+    again = await h.http.post("/v1/auth/email/resend", json={"email": "g@example.com"})
+    assert again.status_code == 429 and again.json()["error"]["code"] == "code_too_frequent"
+
+
+async def test_a_resend_racing_a_verify_sends_nothing_to_a_verified_address(h):
+    """#175 review: a resend read 'not verified', waited for the verify to commit, then sent."""
+    email = "r@example.com"
+    await h.http.post("/v1/auth/email/register", json={"email": email, "password": "correct horse"})
+    code = h.email.last(email)
+    h.clock.advance(seconds=61)
+    sent_before = len(h.email.sent)
+    verify, resend = await asyncio.gather(
+        h.http.post("/v1/auth/email/verify", json={"email": email, "code": code, "password": "correct horse"}),
+        h.http.post("/v1/auth/email/resend", json={"email": email}),
+    )
+    assert resend.status_code == 202
+    if verify.status_code == 200:  # verify went first: the address was verified, nothing is sent
+        assert len(h.email.sent) == sent_before
+    else:  # resend went first: the new code replaced the one typed
+        assert verify.json()["error"]["code"] == "code_invalid" and len(h.email.sent) == sent_before + 1
+
+
 async def test_resend_looks_the_same_for_unknown_and_verified_addresses(h):
     await h.email_account("d@example.com", "correct horse")
     sent_before = len(h.email.sent)
