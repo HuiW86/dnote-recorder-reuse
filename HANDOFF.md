@@ -65,8 +65,8 @@
 ## Risks & Decisions
 - 用户决定（2026-11-20）：加「先不连卡，直接用」
 - `AVAudioRecorder` 被杀掉时留下的 CAF 是否真的可读，单元测试只模拟了被截断的文件，要真机确认（T-M4-18）
-- 「无线数据」关掉时 iOS 报的是不是 `-1009`，要国行 iPhone 确认（T-M2-10）
-- 「设置 › 开发者 › 重置媒体服务」这一项是否存在没有核实（T-M4-21 用它触发）
+- 「无线数据」关掉时 iOS 报的是不是 `-1009`：已于 2026-11-30 在国行 iPhone 16（iOS 27.0）独立 DEBUG 110 验证通过（T-M2-10，见 `evidence/v166-cardless-device-check/`）
+- 「设置 › 开发者 › 还原媒体服务」已于 2026-11-30 在 iPhone 16（iOS 27.0）核实存在并完成 T-M4-21 真机触发（中文界面名为「还原媒体服务」，含「还原音频服务」子项）
 - 本容器默认没有 Swift 工具链：`app/ReviveKit/scripts/linux-test.sh --install` 下载 Swift 6.2（约 1 GB，要能访问 `download.swift.org`），之后能跑 CardProtocol、CardLink、CardService、DeviceSource、Library、SyncEngine、LinkImport、Account、LibraryTools 的测试（2026-11-25 共 253 个）。AVFoundation、Speech、CoreBluetooth、SwiftUI 的部分和 iOS 构建仍然只能看 PR 的 app-ci；app-ci 只在 PR 和推送 main 时跑
 
 ## Verify
