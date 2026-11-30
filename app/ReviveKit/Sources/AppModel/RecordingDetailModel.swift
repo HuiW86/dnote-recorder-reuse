@@ -1059,6 +1059,17 @@ public final class RecordingDetailModel {
     public var title: String { recording.map { RecordingText.title($0) } ?? "" }
 
     /// "2026-11-07 14:02:11" on the player card.
+    /// "2026年11月7日 14:02:11": the info card's 开始时间, with seconds, so two recordings made in
+    /// the same minute can be told apart.
+    public var startedAtFullText: String {
+        guard let recording else { return "" }
+        // A card file name that could not be read: startedAt is only when it was synced.
+        guard RecordingText.hasKnownTime(recording) else { return "时间未知" }
+        let c = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: recording.startedAt)
+        return String(format: "%d年%d月%d日 %02d:%02d:%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0,
+                      c.hour ?? 0, c.minute ?? 0, c.second ?? 0)
+    }
+
     /// "11月7日 14:02", as in the list; "2025年11月7日 14:02" for another year.
     public var startedAtText: String {
         guard let recording else { return "" }

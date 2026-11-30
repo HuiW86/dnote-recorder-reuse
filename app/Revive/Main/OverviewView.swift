@@ -139,8 +139,7 @@ struct OverviewView: View {
     }
 
     private var waitingText: String {
-        let count = overview.openTodoCount + (overview.untranscribedText == nil ? 0 : 1) + (needsAIService ? 1 : 0)
-        return count == 0 ? "暂时没有要处理的事" : "有 \(count) 件事要处理"
+        overview.waitingText(needsAIService: needsAIService)
     }
 
     private var hasAttention: Bool {

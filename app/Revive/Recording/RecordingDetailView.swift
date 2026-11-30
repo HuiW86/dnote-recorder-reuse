@@ -489,6 +489,9 @@ private struct RecordingDetailContent: View {
     private var infoSection: some View {
         Section {
             VStack(spacing: 10) {
+                // To the second: the header stops at the minute (#179 review).
+                LabeledContent("开始时间", value: model.startedAtFullText)
+                    .monospacedDigit()
                 if model.hasAudio {
                     LabeledContent("时长", value: model.durationText)
                 }

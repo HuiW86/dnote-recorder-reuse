@@ -76,7 +76,7 @@ public enum RecordingText {
     }
 
     /// Card recordings whose file name could not be parsed were stamped with the sync time.
-    private static func hasKnownTime(_ r: Recording) -> Bool {
+    static func hasKnownTime(_ r: Recording) -> Bool {
         guard r.source == .card, let name = r.cardFileName else { return true }
         return CardFile.startDate(fileName: name) != nil
     }
