@@ -198,7 +198,8 @@ private struct EpisodeRow: View {
         }
         if let seconds = episode.durationSeconds, seconds > 0 {
             // As every length in the app: 「45 秒」, 「12 分钟」, 「1 小时 5 分钟」 (#153).
-            parts.append(RecordingText.duration(ms: seconds * 1000))
+            // Capped: a feed may carry any number, and `* 1000` must not overflow.
+            parts.append(RecordingText.duration(ms: min(seconds, 1_000_000) * 1000))
         }
         return parts.joined(separator: " · ")
     }

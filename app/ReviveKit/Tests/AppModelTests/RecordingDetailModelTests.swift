@@ -296,6 +296,8 @@ struct RecordingDetailModelTests {
         await waitUntil("transcribed") { model.transcript?.segments.first?.text == "新的" && !model.isTranscribing }
 
         model.editLine(0, to: "我改过的")
+        // The fix taught 纠错词库 a swap that would turn the next 「新的」 back into it: forget it.
+        for correction in try f.library.corrections() { try f.library.deleteCorrection(wrong: correction.wrong) }
         model.transcribeAgain()
         #expect(model.replacementToConfirm == .transcript(choosing: false))
         #expect(model.replacementText?.button == "重新转写")

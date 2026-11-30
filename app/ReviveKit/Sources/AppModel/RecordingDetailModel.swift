@@ -441,6 +441,8 @@ public final class RecordingDetailModel {
               jobs.begin(recording.id, audioMs: recording.durationMs, usesNetwork: transcriber.usesNetwork)
         else { return }
         transcriptionPath = path
+        // As stored, not this page's copy: dates come back from SQLite at millisecond precision.
+        let startedOn = try? library.transcript(recordingId: recording.id)
         Task { [jobs] in
             var succeeded = false
             defer {
@@ -453,7 +455,12 @@ public final class RecordingDetailModel {
                 let segments = library.corrected(try await transcriber.transcribe(recording, language: language))
                 let result = Transcript(recordingId: recording.id, engine: transcriber.engineName,
                                         language: language, segments: segments, createdAt: Date())
-                try library.saveTranscript(result)
+                guard try library.saveTranscript(result, ifStill: startedOn) else {
+                    // A line was fixed (or the text polished) while this ran: the user's text wins.
+                    transcript = try library.transcript(recordingId: recording.id)
+                    toast = Toast("转写期间文字稿有改动，没有替换。要换成新的，请再点一次「重新转写」")
+                    return
+                }
                 transcript = result
                 succeeded = true
             } catch let error as TranscriptionError where path == .onDevice && error.offersOtherPaths {

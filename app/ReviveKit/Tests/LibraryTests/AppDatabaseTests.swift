@@ -706,6 +706,30 @@ struct RecordingLibraryTests {
         #expect(try lib.saveSummary(summary([SummaryTodo(text: "c")]), ifTodosStill: nil) == nil)
     }
 
+    /// #153: a transcription done again is stored only over the transcript it started on; a line
+    /// fixed meanwhile wins.
+    @Test func transcriptionDoneAgainYieldsToAFixMadeMeanwhile() throws {
+        let (lib, root) = try makeLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID()
+        let path = try lib.store.storeAudio(Data("OggS".utf8), id: id)
+        var r = recording(id, device: UUID(), path: path)
+        r.deviceId = nil
+        try lib.database.writer.write { db in try r.insert(db) }
+        func transcript(_ text: String) -> Transcript {
+            Transcript(recordingId: id, engine: "t", language: "zh-CN", segments: [TranscriptSegment(startMs: 0, text: text)],
+                       createdAt: Date())
+        }
+        #expect(try lib.saveTranscript(transcript("第一遍"), ifStill: nil))
+        let startedOn = try lib.transcript(recordingId: id)
+        try lib.editTranscriptLine(recordingId: id, index: 0, to: "我补上的一整句话")  // fixed while it ran
+        #expect(try !lib.saveTranscript(transcript("第二遍"), ifStill: startedOn))
+        #expect(try lib.transcript(recordingId: id)?.segments.first?.text == "我补上的一整句话")
+        // Started on the stored text: stored.
+        #expect(try lib.saveTranscript(transcript("第二遍"), ifStill: try lib.transcript(recordingId: id)))
+        #expect(try lib.transcript(recordingId: id)?.segments.first?.text == "第二遍")
+    }
+
     @Test func v15LibraryUpgradesToV16() throws {
         let queue = try DatabaseQueue()
         try AppDatabase.migrator.migrate(queue, upTo: "v15")
