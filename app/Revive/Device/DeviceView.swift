@@ -214,7 +214,7 @@ private struct DeviceContent: View {
                 .disabled(model.unpairBlockedReason != nil || model.unpairing || phoneRecording)
         } footer: {
             if model.needsRescan, !model.isConnected {
-                Text(HomePrompt.rescan.title + "。" + HomePrompt.rescan.message)
+                Text("现在找不到这张录音卡，卡上和手机里的录音都会保留。点上方「重新搜索」，按提示唤醒后重新连接。")
             } else if let reason = model.unpairBlockedReason {
                 Text(reason)
             } else if phoneRecording {

@@ -62,10 +62,10 @@ final class AppEnvironment {
             transcribes = "新录音会用「\(path.title)」转文字"
         } else if preferences.defaultTranscriptionPath == .onDevice, OnDeviceTranscriber.isSupported(),
                   !OnDeviceTranscriber.isAuthorized {
-            transcribes = "现在不会自动转文字：没有语音识别权限"
+            transcribes = "未开启语音识别权限，目前不会自动转文字。点上方「去设置打开语音识别」开启"
             needsPermission = true
         } else {
-            transcribes = "现在不会自动转文字：还没有能用的默认转写方式"
+            transcribes = "默认转写方式暂不可用，目前不会自动转文字，可在录音页点「转成文字」"
         }
         let canSummarize = AutoProcessor.summarizes(preferences: preferences, assistant: assistantConfig)
         let summarizes: String
@@ -73,9 +73,9 @@ final class AppEnvironment {
             summarizes = "，再用「你的 AI 服务」生成纪要。"
         } else if canSummarize {
             // A summary needs text: only recordings that come with it (imported text) get one.
-            summarizes = "；导入的文字仍会用「你的 AI 服务」生成纪要。"
+            summarizes = "。导入的文字仍会用「你的 AI 服务」生成纪要。"
         } else {
-            summarizes = "；纪要不会自动生成（默认纪要方式要是「你的 AI 服务」并且已设好），可以在录音页点「生成纪要」。"
+            summarizes = "。纪要不会自动生成：需设好「你的 AI 服务」并选为默认纪要方式，也可在录音页点「生成纪要」。"
         }
         return (transcribes + summarizes, needsPermission)
     }
