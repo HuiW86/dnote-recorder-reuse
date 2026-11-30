@@ -1073,6 +1073,7 @@ public final class RecordingDetailModel {
     /// "11月7日 14:02", as in the list; "2025年11月7日 14:02" for another year.
     public var startedAtText: String {
         guard let recording else { return "" }
+        guard RecordingText.hasKnownTime(recording) else { return "时间未知" }
         let calendar = Calendar.current
         let text = RecordingText.dateTime(recording.startedAt, calendar: calendar)
         let year = calendar.component(.year, from: recording.startedAt)
