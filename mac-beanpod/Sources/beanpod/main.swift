@@ -276,7 +276,7 @@ func handle(_ msg: [String: Any]) -> [String: Any]? {
     case "initialize":
         result = ["protocolVersion": params["protocolVersion"] as? String ?? "2025-06-18",
                   "capabilities": ["tools": [:] as [String: Any]],
-                  "serverInfo": ["name": "beanpod", "version": "0.2.0"],
+                  "serverInfo": ["name": "revivepod", "version": "0.2.0"],
                   "instructions": "豆仓保存着用户用录音豆录下的内容和整理出的纪要。回答涉及用户说过什么、开过什么会、答应过什么事时，先用这里的工具查，并在回答里说明依据的是哪条录音。"]
     case "ping": result = [:]
     case "tools/list": result = ["tools": tools]
@@ -393,7 +393,7 @@ default:
     beanpod：让别的工具读写豆仓
 
       beanpod mcp                          作为 MCP 服务运行，给 Claude、OpenClaw、Grok 等 agent 用
-      beanpod serve [--port 8791]          同上，但走 HTTP，地址是 http://127.0.0.1:8791/mcp
+      revivepod serve [--port 8792]        同上，但走 HTTP，地址是 http://127.0.0.1:8792/mcp
       beanpod search [关键词] [--from 日期] [--to 日期] [--scene 场景] [--person 人物] [--tag 话题] [--limit N]
       beanpod show <id> [--transcript]     一条录音的纪要
       beanpod todos [--all]                待办

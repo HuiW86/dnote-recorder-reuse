@@ -1027,9 +1027,12 @@ final class BeanStore {
         recordings = list.sorted { ($0.date ?? .distantPast, $0.id) > ($1.date ?? .distantPast, $1.id) }
     }
 
-    func saveLibrary() {
-        let data = try? JSONEncoder().encode(recordings.filter(\.downloaded))
-        try? data?.write(to: libraryURL, options: .atomic)
+    /// True once library.json is on disk (the D·NOTE bridge marks a recording copied only then,
+    /// docs/adr/014); other callers ignore the result, as before.
+    @discardableResult
+    func saveLibrary() -> Bool {
+        guard let data = try? JSONEncoder().encode(recordings.filter(\.downloaded)) else { return false }
+        return (try? data.write(to: libraryURL, options: .atomic)) != nil
     }
 
     func rename(_ id: UInt32, to title: String) {

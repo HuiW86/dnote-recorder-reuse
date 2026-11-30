@@ -28,12 +28,14 @@ jobs:
         run: scripts/check-m1-rules.sh
 
       - name: Fetch beanpod's test samples
-        working-directory: mac-beanpod/Tests/BeanKitTests/Fixtures
         run: |
+          # The folder holds only these two ignored files, so a clean checkout has no folder.
+          dir=mac-beanpod/Tests/BeanKitTests/Fixtures
+          mkdir -p "$dir"
           for f in card20ms card60ms; do
-            curl -fsSL -o "$f.ogg" "https://raw.githubusercontent.com/andyhuo520/beanpod/$BEANPOD_COMMIT/Tests/BeanKitTests/Fixtures/$f.ogg"
+            curl -fsSL -o "$dir/$f.ogg" "https://raw.githubusercontent.com/andyhuo520/beanpod/$BEANPOD_COMMIT/Tests/BeanKitTests/Fixtures/$f.ogg"
           done
-          ls -l
+          ls -l "$dir"
 
       - uses: actions/cache@v4
         with:

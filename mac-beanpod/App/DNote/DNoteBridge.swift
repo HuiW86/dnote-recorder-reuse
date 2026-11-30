@@ -94,19 +94,28 @@ final class DNoteBridge {
     }
 }
 
+private struct IndexNotSaved: LocalizedError {
+    var errorDescription: String? { "录音库索引没能写盘（磁盘可能满了）" }
+}
+
 /// The Ogg held no Opus packet beanpod could read.
 private struct NoOpusAudio: LocalizedError {
     var errorDescription: String? { "文件里没有能解码的音频" }
 }
 
 extension BeanStore {
+    static let dnoteIDBit: UInt32 = 0x8000_0000
+
     /// A D·NOTE recording, already stored as Ogg Opus by ReviveKit: kept as .ogg and decoded to
     /// beanpod's 16 kHz WAV for playback and transcription, like `storeCardFile`. Returns the
     /// beanpod id, or nil when it could not be stored.
     func storeDNoteRecording(ogg: Data, startedAt: Date) -> UInt32? {
-        // beanpod numbers a recording by its start second; the next free number on a clash.
-        var id = UInt32(max(0, min(Double(UInt32.max), startedAt.timeIntervalSince1970)))
-        while recordings.contains(where: { $0.id == id }) { id &+= 1 }
+        // beanpod numbers 录音豆 recordings by their start second, and its 录音豆 sync matches by
+        // that number alone. D·NOTE ids take the upper half (start second | 2^31), which 录音豆
+        // seconds do not reach before 2038, so a 录音豆 file never replaces one of these.
+        let startSecond = UInt32(max(0, min(Double(Int32.max), startedAt.timeIntervalSince1970)))
+        var id = Self.dnoteIDBit | startSecond
+        while recordings.contains(where: { $0.id == id }) { id = Self.dnoteIDBit | (id &+ 1) }
         do {
             let packets = OggOpus.packets(fromOgg: ogg)
             guard let first = packets.first, let perPacket = OggOpus.samplesPerPacket(first) else { throw NoOpusAudio() }
@@ -117,7 +126,11 @@ extension BeanStore {
             rec.origin = DNoteBridge.origin
             recordings.append(rec)
             recordings.sort { ($0.date ?? .distantPast, $0.id) > ($1.date ?? .distantPast, $1.id) }
-            saveLibrary()
+            // Not on disk: undo, so the bridge tries again instead of marking it copied.
+            guard saveLibrary() else {
+                recordings.removeAll { $0.id == id }
+                throw IndexNotSaved()
+            }
             // No serial, Bluetooth address or bond id in beanpod's log (CLAUDE.md rule 4).
             addLog("录音卡的录音存好了 → \(id)（\(Int(seconds)) 秒）")
             if settings.autoProcess { process(id) }
