@@ -326,8 +326,7 @@ struct DictationHUD: View {
 extension BeanStore {
     /// 语音输入说的一段话存成一条录音：声音 + 识别出的文字（原话，没润色），场合先记成「灵感」，再交给整理。
     func saveDictation(samples: [Float], text: String, app: String? = nil) {
-        var id = UInt32(Date.now.timeIntervalSince1970)
-        while recordings.contains(where: { $0.id == id }) { id += 1 }
+        let id = newRecordingID(near: .now)
         do { try QwenASR.wav(samples).write(to: wavURL(id), options: .atomic) } catch {
             addLog("语音输入没能存进录音：\(error.localizedDescription)")
             return

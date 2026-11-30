@@ -79,6 +79,15 @@ if [[ -d "$pod" ]]; then
     echo "$outside"
     fail=1
   fi
+  # New local recording ids come only from BeanStore.newRecordingID (Shared/Trash.swift), which
+  # also skips ids held in 最近删除; restoring one of those would replace the new recording (#181).
+  ids=$(grep -rnE 'while[[:space:]]+recordings\.contains\(where:[[:space:]]*\{[[:space:]]*\$0\.id[[:space:]]*==' \
+    "$pod/App" "$pod/Shared" --include='*.swift' | grep -v "^$pod/Shared/Trash.swift:" || true)
+  if [[ -n "$ids" ]]; then
+    echo "FAIL: mac-beanpod picks a new recording id by hand; use newRecordingID(near:) (Shared/Trash.swift):"
+    echo "$ids"
+    fail=1
+  fi
   bridge="$pod/App/DNote"
   if [[ -d "$bridge" ]]; then
     bad=$(grep -rnE '0x(93|94|b0|b1|91|a0|a2)\b|\.delete\(|\bpair\(|unpair|startRecording|stopRecording|deleteAfterSync[[:space:]]*=[[:space:]]*true|CardService\(|URLSession|URLRequest|NWConnection|import[[:space:]]+(Network|Assistant|LinkImport|Account)\b' \

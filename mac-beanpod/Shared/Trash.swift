@@ -44,6 +44,23 @@ extension BeanStore {
         return names.filter { $0.hasPrefix("\(id).") || $0.hasPrefix("\(id)-video-") }
     }
 
+    /// 新录音的编号：录音豆用开始录音的 Unix 秒，这里也按时间取，撞了往后挪。Never one in
+    /// 最近删除 either: restoring that entry would replace the new recording (#181 review).
+    /// Every new local recording takes its id here (scripts/check-m1-rules.sh).
+    func newRecordingID(near date: Date) -> UInt32 {
+        var id = UInt32(max(0, min(Double(UInt32.max - 1), date.timeIntervalSince1970)))
+        while recordings.contains(where: { $0.id == id }) || trash.contains(where: { $0.recording.id == id }) { id &+= 1 }
+        return id
+    }
+
+    /// Whether `existing`, in the library under the trashed recording's id, is the same original:
+    /// the same card recording, or the same source and start (a 录音豆 file downloaded again).
+    /// Anything else is another recording that happens to hold the id, and is never replaced.
+    func sameOriginal(_ existing: Recording, _ trashed: Recording) -> Bool {
+        if existing.cardRecording != nil || trashed.cardRecording != nil { return existing.cardRecording == trashed.cardRecording }
+        return existing.origin == trashed.origin && existing.date == trashed.date
+    }
+
     /// 把一条录音移到「最近删除」。返回这一条在最近删除里的编号（撤销用）。
     @discardableResult
     func moveToTrash(_ id: UInt32) -> UUID? {
@@ -93,11 +110,17 @@ extension BeanStore {
     func restore(_ entryIDs: [UUID]) {
         var restored = 0
         var failed = 0
+        var blocked = 0
         for entryID in entryIDs {
             guard let k = trash.firstIndex(where: { $0.id == entryID }) else { continue }
             let entry = trash[k]
             let fm = FileManager.default
             let src = trashFolder.appendingPathComponent(entry.folder, isDirectory: true)
+            if let other = recordings.first(where: { $0.id == entry.recording.id }), !sameOriginal(other, entry.recording) {
+                addLog("恢复 \(entry.recording.id) 跳过：这个编号现在是另一条录音")
+                blocked += 1
+                continue
+            }
             var moved: [String] = []
             var replaced: [(original: URL, aside: URL)] = []
             var ok = true
@@ -146,6 +169,10 @@ extension BeanStore {
             addLog("从最近删除恢复：\(rec.id)")
         }
         if restored > 0 { saveTrash() }
+        if blocked > 0 {
+            problem = Problem(title: String(localized: "有 \(blocked) 条没能恢复"),
+                              detail: String(localized: "它原来的编号现在被另一条录音占着，恢复会把那条盖掉，所以没有恢复。录音还在「最近删除」里，没有丢。"))
+        }
         if failed > 0 {
             problem = Problem(title: String(localized: "有 \(failed) 条没能恢复"),
                               detail: String(localized: "录音还在「最近删除」里，没有丢。可能是磁盘满了或录音文件夹暂时写不进去，稍后再试一次。"))

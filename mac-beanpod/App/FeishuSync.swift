@@ -345,20 +345,13 @@ final class FeishuSync {
 }
 
 extension BeanStore {
-    /// 新录音的编号：录音豆用开始录音的 Unix 秒，这里也按开始时间取，撞了往后挪。
-    private func freshID(near date: Date) -> UInt32 {
-        var id = UInt32(max(0, date.timeIntervalSince1970))
-        while recordings.contains(where: { $0.id == id }) || trash.contains(where: { $0.recording.id == id }) { id += 1 }
-        return id
-    }
-
     /// 标题：录音豆 App 的默认标题（「soundcore Work_11-12 22:40」）不要，让豆仓整理时自己起；飞书起过的留着。
     private func feishuTitle(_ m: FeishuSync.Minute) -> String? { m.recorded == nil ? m.title : nil }
 
     func importFeishuAudio(_ file: URL, minute m: FeishuSync.Minute) async -> UInt32? {
         let samples = await Task.detached { BeanStore.decodeAnyAudio(file) }.value
         guard let samples, samples.count > 1600 else { addLog("飞书妙记 \(m.id) 的音频解不开"); return nil }
-        let id = freshID(near: m.start)
+        let id = newRecordingID(near: m.start)
         do { try QwenASR.wav(samples).write(to: wavURL(id), options: .atomic) } catch { addLog("飞书妙记写不进磁盘：\(error.localizedDescription)"); return nil }
         var rec = Recording(id: id, size: UInt32(samples.count * 2), date: m.start, duration: Double(samples.count) / 16000)
         rec.downloaded = true; rec.origin = Self.feishuOrigin; rec.title = feishuTitle(m)
@@ -371,7 +364,7 @@ extension BeanStore {
     func importFeishuText(_ text: String, minute m: FeishuSync.Minute) -> UInt32? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
-        let id = freshID(near: m.start)
+        let id = newRecordingID(near: m.start)
         var rec = Recording(id: id, size: UInt32(text.utf8.count), date: m.start, duration: m.duration)
         rec.downloaded = true; rec.textOnly = true; rec.origin = Self.feishuOrigin
         rec.title = feishuTitle(m); rec.transcript = text; rec.transcribedBy = "飞书妙记"

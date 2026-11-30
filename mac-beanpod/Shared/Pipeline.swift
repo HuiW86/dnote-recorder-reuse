@@ -260,7 +260,14 @@ extension BeanStore {
             saveLibrary()
             return
         }
-        if let cleaned = try? await withLLM({ config in try await Analyzer.polish(raw.map(\.text), config: config) }),
+        // Work queued on its own asks again before every request (#181 review); the summary stays.
+        let proceed: @Sendable () async -> Bool = { [weak self] in
+            guard automatic else { return true }
+            return await self?.stillAllowed(id) ?? false
+        }
+        guard await proceed() else { return }
+        let lines = raw.map(\.text)
+        if let cleaned = try? await withLLM({ config in try await Analyzer.polish(lines, config: config, proceed: proceed) }),
            let k = index(id), recordings[k].segments.count == cleaned.count {
             for n in cleaned.indices where !cleaned[n].isEmpty { recordings[k].segments[n].clean = applyVocabulary(cleaned[n]) }
             saveLibrary()
@@ -972,8 +979,7 @@ extension BeanStore {
     func importFile(_ file: URL, consume: Bool = true, processNow: Bool = true,
                     prepare: ((inout Recording) -> Void)? = nil) -> (id: UInt32, saved: Bool)? {
         let fm = FileManager.default
-        var id = UInt32(Date.now.timeIntervalSince1970)
-        while recordings.contains(where: { $0.id == id }) { id += 1 }
+        let id = newRecordingID(near: .now)
         let ext = file.pathExtension.lowercased()
         // 文件名前面的「时间戳-」是命令行加的防重名前缀，标题里不要
         var name = file.deletingPathExtension().lastPathComponent

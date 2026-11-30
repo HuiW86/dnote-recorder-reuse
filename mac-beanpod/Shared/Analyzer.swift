@@ -190,9 +190,12 @@ nonisolated enum Analyzer {
     // MARK: 润色
 
     /// 把一句句口语理顺：去语气词和重复、补标点，意思和信息不动。句数和顺序保持不变，这样每句还能对上时间。
-    static func polish(_ lines: [String], config: LLMConfig) async throws -> [String] {
+    /// proceed: asked before each batch is sent; false stops with nothing more sent (#181 review).
+    static func polish(_ lines: [String], config: LLMConfig,
+                       proceed: @Sendable () async -> Bool = { true }) async throws -> [String] {
         var out: [String] = []
         for batch in stride(from: 0, to: lines.count, by: 30).map({ Array(lines[$0..<min($0 + 30, lines.count)]) }) {
+            guard await proceed() else { throw CancellationError() }
             let numbered = batch.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n")
             let reply = try await chat(config,
                 system: """
