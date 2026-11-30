@@ -11,6 +11,8 @@ struct LinkImportSheet: View {
     let imported: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @FocusState private var fieldFocused: Bool
+    /// 取消 during a download asks before throwing it away (#153).
+    @State private var confirmingStop = false
 
     var body: some View {
         NavigationStack {
@@ -29,8 +31,12 @@ struct LinkImportSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(model.isBusy ? "取消" : "关闭") {
-                        model.cancel()
-                        dismiss()
+                        if model.isDownloading {
+                            confirmingStop = true  // a download is not thrown away on one tap (#153)
+                        } else {
+                            model.cancel()
+                            dismiss()
+                        }
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -43,6 +49,12 @@ struct LinkImportSheet: View {
             }
         }
         .tint(Theme.accent)
+        .confirmationDialog("停止下载？", isPresented: $confirmingStop, titleVisibility: .visible) {
+            Button("停止下载", role: .destructive) { model.stopDownload() }
+            Button("继续下载", role: .cancel) {}
+        } message: {
+            Text("已经下载的部分不会保留。停止后回到节目列表，可以重新选一期。")
+        }
         .interactiveDismissDisabled(model.isBusy)
         .onAppear { fieldFocused = model.text.isEmpty }
         .onChange(of: model.phase) { _, phase in
@@ -185,8 +197,17 @@ private struct EpisodeRow: View {
             parts.append(published.formatted(.dateTime.year().month().day()))
         }
         if let seconds = episode.durationSeconds, seconds > 0 {
-            parts.append(seconds >= 3600 ? "\(seconds / 3600) 小时 \(seconds % 3600 / 60) 分钟" : "\(max(1, seconds / 60)) 分钟")
+            parts.append(Self.length(seconds))
         }
         return parts.joined(separator: " · ")
+    }
+
+    /// 「不到 1 分钟」, 「12 分钟」, 「1 小时」, 「1 小时 5 分钟」: an episode under a minute is not
+    /// called a minute long (#153).
+    static func length(_ seconds: Int) -> String {
+        if seconds < 60 { return "不到 1 分钟" }
+        let hours = seconds / 3600, minutes = seconds % 3600 / 60
+        if hours == 0 { return "\(minutes) 分钟" }
+        return minutes == 0 ? "\(hours) 小时" : "\(hours) 小时 \(minutes) 分钟"
     }
 }

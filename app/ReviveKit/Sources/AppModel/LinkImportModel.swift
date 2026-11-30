@@ -91,7 +91,8 @@ public final class LinkImportModel {
     public static let listedEpisodes = 100
 
     public func choose(_ episode: PodcastEpisode) {
-        guard case .choosing = phase else { return }
+        guard case .choosing(let show, let episodes) = phase else { return }
+        list = (show, episodes)
         let run = startRun()
         // Set now, so a second tap on the list does nothing.
         phase = .downloading(episode, received: 0, total: episode.sizeBytes)
@@ -106,6 +107,22 @@ public final class LinkImportModel {
         if isBusy { phase = .idle }
     }
 
+    /// The show's episodes the running download was picked from, so 停止下载 goes back to them.
+    @ObservationIgnored private var list: (show: String, episodes: [PodcastEpisode])?
+
+    /// A download is running that 停止下载 would throw away (asked first, #153).
+    public var isDownloading: Bool {
+        if case .downloading = phase { true } else { false }
+    }
+
+    /// 停止下载: the download stops and nothing is stored; an episode picked from a show goes back
+    /// to that show's list instead of an empty field (#153).
+    public func stopDownload() {
+        let back = list
+        cancel()
+        if let back { phase = .choosing(show: back.show, episodes: back.episodes) }
+    }
+
     private func startRun() -> UUID {
         work?.cancel()
         run = UUID()
@@ -115,6 +132,7 @@ public final class LinkImportModel {
     /// Back to an empty field after a failure or an import, for another link.
     public func reset() {
         cancel()
+        list = nil
         phase = .idle
     }
 
