@@ -101,10 +101,22 @@ private struct RecordingDetailContent: View {
         .toolbar {
             if model.recording != nil {
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    // Said in words, not only a spinner (#153).
                     if model.isExporting {
-                        ProgressView().accessibilityLabel("正在导出")
+                        busyLabel("正在导出")
                     } else if model.isRetitling {
-                        ProgressView().accessibilityLabel("正在起标题")
+                        busyLabel("正在起标题")
+                    }
+                    // The two things done most on a recording, one tap each (#153); the rest is in ⋯.
+                    Button {
+                        model.toggleStar()
+                    } label: {
+                        Image(systemName: model.isStarred ? "star.fill" : "star")
+                            .motionSymbolReplace()
+                    }
+                    .accessibilityLabel(model.isStarred ? "取消星标" : "标星")
+                    if hasSomethingToShare {
+                        shareMenu
                     }
                     moreMenu
                 }
@@ -175,14 +187,53 @@ private struct RecordingDetailContent: View {
     }
 
     /// Everything the page can do, in one menu (#89).
+    /// Only when there is something to share (a page with no audio and no text has none).
+    private var hasSomethingToShare: Bool {
+        (model.hasAudio && !model.audioMissing) || model.canExportMarkdown || model.canExportMindMap
+    }
+
+    /// 分享: the recording's audio and its text, in the formats other apps open.
+    private var shareMenu: some View {
+        Menu {
+            if model.hasAudio, !model.audioMissing {
+                Button("M4A（微信等大多数 App 可播放）", systemImage: "waveform") {
+                    Task { shareURL = await model.exportM4A() }
+                }
+                Button("WAV（无损，用于剪辑，文件较大）", systemImage: "waveform.badge.plus") {
+                    Task { shareURL = await model.exportWAV() }
+                }
+                Button("原始文件（\(model.originalFormat)）", systemImage: "doc") {
+                    shareURL = model.exportFile()
+                }
+            }
+            if model.canExportMarkdown {
+                Button("纪要和文字稿（Markdown）", systemImage: "doc.text") {
+                    shareURL = model.exportMarkdown()
+                }
+                Button("纪要和文字稿（PDF）", systemImage: "doc.richtext") {
+                    shareURL = model.exportPDF()
+                }
+                Button("纪要和文字稿（Word）", systemImage: "doc.text.fill") {
+                    shareURL = model.exportDOCX()
+                }
+            }
+            if model.canExportMindMap {
+                Button("思维导图（OPML，可导入 XMind、幕布）", systemImage: "point.3.connected.trianglepath.dotted") {
+                    shareURL = model.exportMindMap()
+                }
+            }
+        } label: {
+            Image(systemName: "square.and.arrow.up")
+        }
+        .accessibilityLabel("分享")
+        .disabled(model.isExporting)
+    }
+
     private var moreMenu: some View {
         Menu {
             Button("重命名", systemImage: "pencil") {
                 newTitle = model.editableTitle
                 renaming = true
-            }
-            Button(model.isStarred ? "取消星标" : "标星", systemImage: model.isStarred ? "star.slash" : "star") {
-                model.toggleStar()
             }
             // features.md D1c.
             Menu("移到文件夹", systemImage: "folder") {
@@ -211,8 +262,9 @@ private struct RecordingDetailContent: View {
                     }
                     .disabled(model.isSummarizing)
                 } else {
-                    // G2a: regenerate with the scene the model picks, or one the user chooses.
-                    Menu("重新生成纪要", systemImage: "sparkles") {
+                    // G2a: regenerate with the scene the model picks, or one the user chooses. Named
+                    // apart from 纪要's own 「重新生成纪要」, which just runs (#153).
+                    Menu("按场景重新生成纪要", systemImage: "sparkles") {
                         Button("自动判断场景") {
                             pane = .summary
                             model.summarizeAgain()
@@ -232,39 +284,6 @@ private struct RecordingDetailContent: View {
                 Button("让 AI 重新起标题", systemImage: "wand.and.stars") { model.retitle() }
                     .disabled(!model.canRetitle)
             }
-            // Only when there is something to share (a page with no audio and no text has none).
-            if (model.hasAudio && !model.audioMissing) || model.canExportMarkdown || model.canExportMindMap {
-            Menu("分享", systemImage: "square.and.arrow.up") {
-                if model.hasAudio, !model.audioMissing {
-                    Button("M4A（微信等大多数 App 可播放）", systemImage: "waveform") {
-                        Task { shareURL = await model.exportM4A() }
-                    }
-                    Button("WAV（无损，用于剪辑，文件较大）", systemImage: "waveform.badge.plus") {
-                        Task { shareURL = await model.exportWAV() }
-                    }
-                    Button("原始文件（\(model.originalFormat)）", systemImage: "doc") {
-                        shareURL = model.exportFile()
-                    }
-                }
-                if model.canExportMarkdown {
-                    Button("纪要和文字稿（Markdown）", systemImage: "doc.text") {
-                        shareURL = model.exportMarkdown()
-                    }
-                    Button("纪要和文字稿（PDF）", systemImage: "doc.richtext") {
-                        shareURL = model.exportPDF()
-                    }
-                    Button("纪要和文字稿（Word）", systemImage: "doc.text.fill") {
-                        shareURL = model.exportDOCX()
-                    }
-                }
-                if model.canExportMindMap {
-                    Button("思维导图（OPML，可导入 XMind、幕布）", systemImage: "point.3.connected.trianglepath.dotted") {
-                        shareURL = model.exportMindMap()
-                    }
-                }
-            }
-            .disabled(model.isExporting)
-            }
             if let transcript = model.transcript, !transcript.segments.isEmpty {
                 Button("拷贝文字稿", systemImage: "doc.on.doc") {
                     UIPasteboard.general.string = transcript.segments.map(\.text).joined(separator: "\n")
@@ -278,6 +297,21 @@ private struct RecordingDetailContent: View {
             Image(systemName: "ellipsis.circle")
         }
         .accessibilityLabel("更多")
+    }
+
+    private func busyLabel(_ text: String) -> some View {
+        HStack(spacing: 6) {
+            ProgressView().controlSize(.small)
+            Text(text).font(.caption).foregroundStyle(Theme.inkMuted)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(text)
+    }
+
+    /// Asks, and empties the field once the question is on its way (#153).
+    private func sendQuestion() {
+        model.ask(question)
+        if model.isAsking { question = "" }
     }
 
     /// The pane shown: the user's choice, else the one asked for, else 纪要 when there is one,
@@ -499,8 +533,8 @@ extension RecordingDetailContent {
             HStack {
                 TextField("问这条录音一个问题", text: $question)
                     .submitLabel(.send)
-                    .onSubmit { model.ask(question) }
-                Button("提问") { model.ask(question) }
+                    .onSubmit { sendQuestion() }
+                Button("提问") { sendQuestion() }
                     .disabled(question.trimmingCharacters(in: .whitespaces).isEmpty || model.isAsking)
             }
             if model.isAsking {
@@ -953,10 +987,8 @@ private struct WordListSheet: View {
                 }
                 ToolbarItem(placement: .primaryAction) {
                     if model.canListWords {
-                        Button("重新列出") {
-                            model.listWords()
-                            dismiss()
-                        }
+                        // Stays open: the new list replaces this one here (#153).
+                        Button("重新列出") { model.listWords() }
                     }
                 }
             }

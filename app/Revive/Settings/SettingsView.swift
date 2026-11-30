@@ -78,7 +78,14 @@ struct SettingsView: View {
             // no choice, so it is not shown.
             if choosesTranscription || choosesSummary {
                 Section {
-                    if choosesTranscription {
+                    if needsTranscriptionChoice {
+                        // 录完自动整理 skips transcribing on this phone until a way is chosen: even one
+                        // way is a choice to make here (#153).
+                        Picker("默认转写方式", selection: $preferences.defaultTranscriptionPath) {
+                            Text("未选择").tag(AIPath?.none)
+                            ForEach(transcriptionPaths) { Text($0.title).tag(AIPath?.some($0)) }
+                        }
+                    } else if choosesTranscription {
                         Picker("默认转写方式", selection: transcriptionPathBinding) {
                             ForEach(transcriptionPaths) { Text($0.title).tag($0) }
                         }
@@ -167,7 +174,14 @@ extension SettingsView {
 
     /// More than one way, or a stored default that is no longer offered and must be changeable.
     private var choosesTranscription: Bool {
-        transcriptionPaths.count > 1 || !transcriptionPaths.contains(preferences.defaultTranscriptionPath ?? .onDevice)
+        needsTranscriptionChoice || transcriptionPaths.count > 1
+            || !transcriptionPaths.contains(preferences.defaultTranscriptionPath ?? .onDevice)
+    }
+
+    /// A phone that had 录完自动整理 on before there were default ways, with nothing chosen since:
+    /// it keeps skipping transcription until the user picks one (AppEnvironment.automaticTranscriber).
+    private var needsTranscriptionChoice: Bool {
+        preferences.defaultTranscriptionPath == nil && preferences.autoTranscriptionSkippedBefore
     }
 
     /// A way to summarize exists (the user's service is filled in, or the build has the account),

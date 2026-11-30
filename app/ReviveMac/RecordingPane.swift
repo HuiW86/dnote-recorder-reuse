@@ -10,6 +10,9 @@ import Assistant
 /// audio or text leaves the Mac only for the service the user set, and the pane says so.
 struct RecordingPane: View {
     @State private var model: RecordingDetailModel
+    /// Where the bar is being dragged to; the seek (and, before the first play, the playing)
+    /// waits for the release, as on the iPhone (#153).
+    @State private var scrubbing: Double?
     @State private var renaming = false
     @State private var asking = false
     @State private var newTitle = ""
@@ -191,9 +194,14 @@ struct RecordingPane: View {
             TimelineView(.periodic(from: .now, by: 0.5)) { _ in
                 let total = max(model.duration, 0.1)
                 HStack(spacing: 8) {
-                    Slider(value: Binding(get: { min(model.currentTime, total) }, set: { model.seek(to: $0) }),
-                           in: 0...total)
-                    Text(RecordingText.clock(seconds: Int(model.currentTime)))
+                    Slider(value: Binding(get: { scrubbing ?? min(model.currentTime, total) }, set: { scrubbing = $0 }),
+                           in: 0...total) { editing in
+                        if !editing, let target = scrubbing {
+                            model.seek(to: target)
+                            scrubbing = nil
+                        }
+                    }
+                    Text(RecordingText.clock(seconds: Int(scrubbing ?? model.currentTime)))
                         .monospacedDigit().foregroundStyle(.secondary)
                 }
             }

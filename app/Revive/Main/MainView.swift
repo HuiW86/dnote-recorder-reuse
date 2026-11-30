@@ -106,6 +106,8 @@ private struct MainContent: View {
                     .opacity(selected ? 1 : 0)
                     .allowsHitTesting(selected)
                     .accessibilityHidden(!selected)
+                    // The stacks stay alive, so a page is not told it disappeared: it reads this (#153).
+                    .environment(\.tabIsShown, selected)
                 }
             }
             BottomBar(tab: $tab, paths: $paths, model: model, phone: env.phoneRecorder,
@@ -331,10 +333,12 @@ private struct MainContent: View {
         case .card: visible.append(.card)
         case .recordings: break
         }
-        // A toast with 撤销 goes before a plain one, so a message never hides an undo still
-        // open; among the same kind, the newest shows.
+        // 撤销 first, then 去设置, then a plain message, so nothing hides an undo still open;
+        // among the same kind, the newest shows.
         func rank(_ source: ToastSource) -> (Int, Int) {
-            (toastBinding(source).wrappedValue?.action == nil ? 0 : 1, toastArrivals[source, default: 0])
+            let toast = toastBinding(source).wrappedValue
+            let kind = toast?.action == nil ? 0 : toast?.opensSettings == true ? 1 : 2
+            return (kind, toastArrivals[source, default: 0])
         }
         return visible.filter(isShowable).max { rank($0) < rank($1) }
     }

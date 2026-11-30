@@ -117,6 +117,13 @@ extension KnowledgeView {
     }
 
     /// "问问你的录音": the question, the answer with the recordings it cited (features.md G3).
+    /// Asks, and empties the field once the question is on its way (#153): the answer shows the
+    /// question, and the next one starts from an empty field.
+    fileprivate func send() {
+        questions.ask(question)
+        if questions.isAsking { question = "" }
+    }
+
     @ViewBuilder fileprivate var askSection: some View {
         Section {
             if questions.isConfigured {
@@ -124,18 +131,27 @@ extension KnowledgeView {
                     TextField("问问你的录音", text: $question, axis: .vertical)
                         .lineLimit(1...4)
                         .submitLabel(.send)
-                        .onSubmit { questions.ask(question) }
+                        .onSubmit { send() }
                     if questions.isAsking {
                         ProgressView().motionTransition(.fade)
                     } else {
-                        Button("提问") { questions.ask(question) }
+                        Button("提问") { send() }
                             .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                             .motionTransition(.fade)
                     }
                 }
                 if let answer = questions.answer {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(answer.question).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(answer.question).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                            Spacer(minLength: 8)
+                            // 停止 by the question, where it is while the answer grows below (#153).
+                            if answer.isStreaming {
+                                Button("停止") { withMotion(Motion.standard, reduced: .instant) { questions.clear() } }
+                                    .font(.subheadline)
+                                    .buttonStyle(.borderless)
+                            }
+                        }
                         // G3 "SSE 流式": the answer fills in as it arrives.
                         if answer.text.isEmpty, answer.isStreaming {
                             Text("正在生成回答…").font(.subheadline).foregroundStyle(Theme.inkMuted)
@@ -157,9 +173,11 @@ extension KnowledgeView {
                             }
                         }
                     }
-                    Button(answer.isStreaming ? "停止" : "清除回答") { withMotion(Motion.standard, reduced: .instant) { questions.clear() } }
-                        .font(.subheadline)
-                        .contentTransition(.opacity)
+                    if !answer.isStreaming {
+                        Button("清除回答") { withMotion(Motion.standard, reduced: .instant) { questions.clear() } }
+                            .font(.subheadline)
+                            .motionTransition(.fade)
+                    }
                 }
             } else {
                 NavigationLink(value: Route.assistant) {

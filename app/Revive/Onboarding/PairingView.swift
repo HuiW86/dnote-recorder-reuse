@@ -9,11 +9,13 @@ struct PairingView: View {
     /// "开始使用" after pairing.
     let onFinished: () -> Void
     @State private var model: PairingModel?
+    /// No card was paired when this page opened: its last button is 开始使用, else 完成 (#153).
+    @State private var firstCard: Bool?
 
     var body: some View {
         Group {
             if let model {
-                PairingContent(model: model, onFinished: onFinished)
+                PairingContent(model: model, firstCard: firstCard ?? true, onFinished: onFinished)
             } else {
                 ContentUnavailableView(CardServiceError.bluetoothUnsupported.userText ?? "",
                                        systemImage: "exclamationmark.triangle")
@@ -23,6 +25,7 @@ struct PairingView: View {
         .navigationTitle("连接录音卡")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
+            if firstCard == nil { firstCard = !env.hasPairedDevice }
             if model == nil, let session = env.startBluetooth() {
                 model = PairingModel(session: session, preferences: env.preferences)
             }
@@ -38,6 +41,7 @@ struct PairingView: View {
 
 private struct PairingContent: View {
     @Bindable var model: PairingModel
+    let firstCard: Bool
     let onFinished: () -> Void
     @State private var pairedShown = false
 
@@ -124,7 +128,8 @@ private struct PairingContent: View {
             .padding(.vertical, 24)
         } footer: {
             Button(action: onFinished) {
-                Text("开始使用").frame(maxWidth: .infinity)
+                // 开始使用 for the first card; another card is just 完成 (#153).
+                Text(firstCard ? "开始使用" : "完成").frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
