@@ -1,8 +1,8 @@
-# dnote-recorder-reuse
+# 闻笺 · Revive
 
-闻笺（Revive）是一款离线优先的录音工作台，适用于 D·NOTE 录音卡（DNOTE001B）。iPhone 可以通过蓝牙配对、录音、同步和播放，也可以用手机麦克风录音、导入文件。Mac 版可以导入和整理这台 Mac 上的录音。
+为 D·NOTE 录音卡提供 iPhone 蓝牙录音同步与回放，并在 Mac 上导入和整理录音。
 
-**开发入口**　[架构、数据流与首跑指南](docs/architecture.md) · [开发约定](CLAUDE.md) · [2026-11-26 全仓审计](docs/audit-2026-11-26.md)
+持有 DNOTE001B 的用户可在 iPhone 配对取回录音；没有录音卡也可以从手机麦克风或现有文件开始。开发者从[架构与首跑指南](docs/architecture.md)进入，已知限制见[审计记录](docs/audit-2026-11-26.md)。
 
 ## 这是什么
 
