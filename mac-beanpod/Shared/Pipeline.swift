@@ -231,7 +231,7 @@ extension BeanStore {
         let transcript = flagged.isEmpty ? spoken
             : spoken + "\n\n【录音时用户特意标记为重点的句子，整理纪要时务必保留并优先体现】\n" + flagged.map { "- " + $0 }.joined(separator: "\n")
         guard transcript.count >= 8 else {
-            recordings[i].summary = String(localized: "这条录音里没有识别到说话内容。")
+            recordings[i].summary = spoken.isEmpty ? String(localized: "这条录音里没有识别到说话内容。") : spoken
             recordings[i].scene = recordings[i].scene ?? .other
             recordings[i].analyzedBy = "—"
             saveLibrary()

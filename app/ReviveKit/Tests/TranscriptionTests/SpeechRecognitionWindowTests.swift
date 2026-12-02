@@ -44,6 +44,10 @@ struct SpeechRecognitionWindowTests {
         history.update([revision])
         history.update([revision])
         #expect(history.words == [first, revision])
+        var untimed = UtteranceHistory()
+        let short = SpokenPiece(text: "好", startMs: 0, durationMs: 0)
+        untimed.update([short], isFinal: true)
+        #expect(untimed.words == [short])
     }
 
     @Test func reportsSilentProgressAndResumesAfterAFailedWindow() async throws {

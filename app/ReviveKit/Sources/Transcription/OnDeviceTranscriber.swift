@@ -132,18 +132,19 @@ public final class OnDeviceTranscriber: SpeechTranscribing {
         request.shouldReportPartialResults = true
         request.addsPunctuation = true
 
-        let results = AsyncThrowingStream<[SpokenPiece], Error> { continuation in
+        let results = AsyncThrowingStream<(words: [SpokenPiece], isFinal: Bool), Error> { continuation in
             let task = recognizer.recognitionTask(with: request) { result, error in
                 if let result {
-                    continuation.yield(result.bestTranscription.segments.map {
+                    let words = result.bestTranscription.segments.map {
                         SpokenPiece(text: $0.substring, startMs: Int($0.timestamp * 1000),
                                     durationMs: Int($0.duration * 1000))
-                    })
+                    }
+                    continuation.yield((words, result.isFinal))
                     if result.isFinal { continuation.finish() }
                 } else if let error {
                     let speechError = error as NSError
                     if speechError.domain == "kAFAssistantErrorDomain", speechError.code == 1110 {
-                        continuation.yield([])
+                        continuation.yield(([], true))
                         continuation.finish()
                     } else {
                         continuation.finish(throwing: failure("recognize", speechError))
@@ -157,7 +158,7 @@ public final class OnDeviceTranscriber: SpeechTranscribing {
         return try await withThrowingTaskGroup(of: [SpokenPiece].self) { group in
             group.addTask {
                 var transcript = UtteranceHistory()
-                for try await words in results { transcript.update(words) }
+                for try await result in results { transcript.update(result.words, isFinal: result.isFinal) }
                 try Task.checkCancellation()
                 return transcript.words
             }
@@ -182,10 +183,13 @@ public final class OnDeviceTranscriber: SpeechTranscribing {
 struct UtteranceHistory {
     private(set) var words: [SpokenPiece] = []
 
-    mutating func update(_ hypothesis: [SpokenPiece]) {
+    mutating func update(_ hypothesis: [SpokenPiece], isFinal: Bool = false) {
         guard let first = hypothesis.first else { return }
         // Interim guesses without timings cannot be placed in the file.
-        guard hypothesis.contains(where: { $0.durationMs > 0 }) else { return }
+        guard hypothesis.contains(where: { $0.durationMs > 0 }) else {
+            if isFinal && words.isEmpty { words = hypothesis }
+            return
+        }
         words.removeAll { $0.startMs + $0.durationMs > first.startMs || $0.startMs == first.startMs }
         words.append(contentsOf: hypothesis)
     }
