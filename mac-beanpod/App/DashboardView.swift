@@ -79,7 +79,7 @@ struct DashboardView: View {
                                 ForEach(sceneCounts, id: \.scene) { item in
                                     Button { nav.route = .scene(item.scene) } label: {
                                         HStack(spacing: 8) {
-                                            Image(systemName: item.scene.icon).foregroundStyle(.secondary).frame(width: 18)
+                                            item.scene.icon.foregroundStyle(.secondary).frame(width: 18)
                                             Text(item.scene.name).frame(width: 44, alignment: .leading)
                                             GeometryReader { geo in
                                                 Capsule().fill(Theme.accent.gradient)
@@ -161,7 +161,7 @@ struct DashboardView: View {
                 ForEach(store.ownRecordings.prefix(4)) { r in
                     Button { nav.open(r.id) } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: (r.scene ?? .other).icon).font(.system(size: 16, weight: .medium)).foregroundStyle(Theme.accent)
+                            (r.scene ?? .other).icon.font(.system(size: 16, weight: .medium)).foregroundStyle(Theme.accent)
                                 .frame(width: 36, height: 36)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(r.displayTitle).font(.body.weight(.semibold)).lineLimit(1)

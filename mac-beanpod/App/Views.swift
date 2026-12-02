@@ -638,7 +638,7 @@ struct DeviceChip: View {
 struct ScenePill: View {
     let scene: Scene
     var body: some View {
-        Label(scene.name, systemImage: scene.icon)
+        Label { Text(scene.name) } icon: { scene.icon }
             .font(.caption.weight(.medium)).labelStyle(.titleAndIcon)
             .padding(.horizontal, 8).padding(.vertical, 3)
             .foregroundStyle(.secondary)
@@ -1182,7 +1182,9 @@ struct RecordingsView: View {
             Section("按场景看") {
                 Button("全部场景") { nav.route = .all }
                 ForEach(Scene.allCases.filter { s in store.ownRecordings.contains { $0.scene == s } }) { s in
-                    Button { nav.route = .scene(s) } label: { Label(s.name, systemImage: s.icon) }
+                    Button { nav.route = .scene(s) } label: {
+                        Label { Text(s.name) } icon: { s.icon }
+                    }
                 }
             }
         } label: {
@@ -1271,7 +1273,7 @@ struct RecordingRow: View {
                         .overlay(Image(systemName: "play.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(.white).shadow(radius: 2))
                         .help("从链接导入的视频素材，留了画面")
                 } else {
-                    Image(systemName: recording.isMaterial ? "play.fill" : (recording.scene ?? .other).icon)
+                    (recording.isMaterial ? Image(systemName: "play.fill") : (recording.scene ?? .other).icon)
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(tint)
                         .frame(width: 28, height: 28)
@@ -1476,10 +1478,16 @@ struct RecordingDetail: View {
             HStack(spacing: 8) {
                 Menu {
                     ForEach(Scene.allCases) { s in
-                        Button { store.setScene(recording.id, s) } label: { Label(s.name, systemImage: s.icon) }
+                        Button { store.setScene(recording.id, s) } label: {
+                            Label { Text(s.name) } icon: { s.icon }
+                        }
                     }
                 } label: {
-                    Label(recording.scene?.name ?? String(localized: "未分类"), systemImage: recording.scene?.icon ?? "tag")
+                    Label {
+                        Text(recording.scene?.name ?? String(localized: "未分类"))
+                    } icon: {
+                        recording.scene?.icon ?? Image(systemName: "tag")
+                    }
                         .font(.system(size: 12, weight: .semibold)).labelStyle(.titleAndIcon)
                         .foregroundStyle(Theme.warm700)
                         .padding(.horizontal, 10).padding(.vertical, 4)

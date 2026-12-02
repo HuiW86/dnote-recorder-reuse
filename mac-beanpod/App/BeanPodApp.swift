@@ -172,11 +172,19 @@ struct BeanPodApp: App {
         MenuBarExtra {
             MenuBarContent().environment(store)
         } label: {
-            Image(systemName: store.isRecording ? "record.circle.fill" : "waveform.circle")
+            menuBarIcon
         }
 
         Settings {
             SettingsView().environment(store).environment(dictation).environment(connector)
+        }
+    }
+
+    private var menuBarIcon: Image {
+        switch store.recState {
+        case .idle: Image("WenjianMenuIdle", label: Text("闻笺"))
+        case .recording: Image("WenjianMenuRecording", label: Text("正在录音"))
+        case .paused: Image("WenjianMenuPaused", label: Text("录音已暂停"))
         }
     }
 }

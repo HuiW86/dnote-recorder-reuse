@@ -162,7 +162,7 @@ struct KnowledgeView: View {
                 Button { nav.open(r.id) } label: {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 7) {
-                            Image(systemName: (r.scene ?? .other).icon).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.accent)
+                            (r.scene ?? .other).icon.font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.accent)
                             Text(r.displayTitle).font(.body.weight(.semibold)).lineLimit(1)
                         }
                         Text((r.date.map { $0.formatted(.dateTime.month().day()) + " · " } ?? "") + spokenDuration(r.duration))
@@ -183,7 +183,7 @@ struct KnowledgeView: View {
         VStack(alignment: .leading, spacing: 8) {
             Button { nav.open(r.id) } label: {
                 HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: (r.scene ?? .other).icon).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.accent)
+                    (r.scene ?? .other).icon.font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.accent)
                         .frame(width: 30, height: 30).background(Theme.accent.opacity(0.14), in: .rect(cornerRadius: Theme.Radius.card))
                     VStack(alignment: .leading, spacing: 3) {
                         HStack {
