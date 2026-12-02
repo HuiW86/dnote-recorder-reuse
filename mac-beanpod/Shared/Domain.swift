@@ -40,18 +40,18 @@ nonisolated enum Scene: String, CaseIterable, Codable, Identifiable {
         }
     }
 
-    var icon: String {
+    var icon: Image {
         switch self {
-        case .meeting: "person.3.fill"
-        case .interview: "mic.fill"
-        case .sales: "chart.line.uptrend.xyaxis"
-        case .talk: "bubble.left.and.bubble.right.fill"
-        case .call: "phone.fill"
-        case .media: "play.rectangle.fill"
-        case .conference: "building.columns.fill"
-        case .lesson: "graduationcap.fill"
-        case .memo: "lightbulb.fill"
-        case .other: "waveform"
+        case .meeting: Image(decorative: "WenjianMeeting")
+        case .interview: Image(systemName: "mic.fill")
+        case .sales: Image(systemName: "chart.line.uptrend.xyaxis")
+        case .talk: Image(systemName: "bubble.left.and.bubble.right.fill")
+        case .call: Image(systemName: "phone.fill")
+        case .media: Image(systemName: "play.rectangle.fill")
+        case .conference: Image(systemName: "building.columns.fill")
+        case .lesson: Image(systemName: "graduationcap.fill")
+        case .memo: Image(systemName: "lightbulb.fill")
+        case .other: Image(systemName: "waveform")
         }
     }
 

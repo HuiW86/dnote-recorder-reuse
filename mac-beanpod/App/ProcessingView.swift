@@ -56,7 +56,7 @@ struct ProcessingList: View {
             nav.selection = item.id
         } label: {
             HStack(spacing: 14) {
-                Image(systemName: r?.scene?.icon ?? (r?.isMaterial == true ? "play.rectangle" : "waveform"))
+                (r?.scene?.icon ?? Image(systemName: r?.isMaterial == true ? "play.rectangle" : "waveform"))
                     .font(.system(size: 15)).foregroundStyle(Theme.warm600)
                     .frame(width: 34, height: 34).background(Theme.warm100, in: .rect(cornerRadius: Theme.Radius.card))
                 VStack(alignment: .leading, spacing: 3) {

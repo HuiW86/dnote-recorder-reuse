@@ -65,11 +65,11 @@ struct WelcomeView: View {
 
     private var rail: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
-                MascotView(mood: .happy, power: .mid).frame(width: 56, height: 56).accessibilityHidden(true)
-                Text("豆仓").font(.system(size: 22, weight: .bold, design: .rounded)).foregroundStyle(Theme.warm900)
-            }
-            .padding(.bottom, 18)
+            Image("WenjianLogo", label: Text("闻笺"))
+                .resizable()
+                .scaledToFit()
+                .frame(width: 136, height: 56, alignment: .leading)
+                .padding(.bottom, 18)
             ForEach(Step.allCases) { s in
                 Button { go(s) } label: { railRow(s) }.buttonStyle(.plain)
             }
@@ -171,7 +171,7 @@ struct WelcomeView: View {
 
     private var welcome: some View {
         VStack(alignment: .leading, spacing: 0) {
-            heading(String(localized: "欢迎来到豆仓"), String(localized: "录音豆负责听，豆仓负责把它变成文字和纪要。接下来几步把要准备的东西过一遍，几分钟就好；每一步都能先跳过。"))
+            heading(String(localized: "欢迎来到闻笺"), String(localized: "闻笺把录音变成文字和纪要。接下来几步把要准备的东西过一遍，几分钟就好；每一步都能先跳过。"))
             VStack(spacing: 0) {
                 feature("waveform", String(localized: "录完自动变成纪要"), String(localized: "连上录音豆自动下载，在这台 Mac 上转成文字，整理出摘要、决定和待办。"))
                 Divider().padding(.leading, 62)

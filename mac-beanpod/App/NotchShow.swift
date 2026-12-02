@@ -85,9 +85,8 @@ struct NotchShowView: View {
         let pocketH = pocketFull * CGFloat(grow * (1 - shrink))
         // 上面那一条从刘海宽变到耳朵宽
         let stripW = notch.width + (earsW - notch.width) * CGFloat(Ease.out(Ease.clamp(t / 0.3)))
-        // 小豆：藏在小兜下沿后面 → 往上探出头（耳朵、眼睛先露出来）→ 停住 → 2.2 秒缩回去。
-        // 刘海那一截被屏幕上的摄像头挡着看不见，所以只能从下沿往上探，不能从上往下掉
-        let hamster: CGFloat = 120
+        // The dolphin rises from the bottom edge so its face clears the camera cutout.
+        let mascotSize: CGFloat = 120
         let hidden = notch.height + pocketFull
         let rest = notch.height + pocketFull - 78
         let down = Ease.spring(t - 0.12)
@@ -100,9 +99,9 @@ struct NotchShowView: View {
                 .fill(.black).frame(width: stripW, height: notch.height)
             ZStack(alignment: .top) {
                 Color.black
-                MascotArtImage.listening
+                MascotView.image("listening")
                     .resizable().interpolation(.high)
-                    .frame(width: hamster, height: hamster)
+                    .frame(width: mascotSize, height: mascotSize)
                     .offset(y: y)
             }
             .frame(width: pocketW, height: notch.height + pocketH, alignment: .top)
@@ -268,14 +267,6 @@ private struct TornBottom: Shape {
         p.closeSubpath()
         return p
     }
-}
-
-/// 小豆「在听」那张图
-private enum MascotArtImage {
-    static let listening: Image = {
-        let url = Bundle.main.url(forResource: "xiaodou_listening", withExtension: "png")
-        return Image(nsImage: url.flatMap { NSImage(contentsOf: $0) } ?? NSImage())
-    }()
 }
 
 /// 动画用的几条缓动曲线。输入都是 0…1（spring 除外，它吃的是秒）。

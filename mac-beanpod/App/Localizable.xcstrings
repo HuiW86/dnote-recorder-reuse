@@ -6924,12 +6924,12 @@
         }
       }
     },
-    "录音豆负责听，豆仓负责把它变成文字和纪要。接下来几步把要准备的东西过一遍，几分钟就好；每一步都能先跳过。": {
+    "闻笺把录音变成文字和纪要。接下来几步把要准备的东西过一遍，几分钟就好；每一步都能先跳过。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The bean listens; BeanPod turns it into text and notes. The next few steps walk through what to set up and take just a few minutes. You can skip any step for now."
+            "value": "Wenjian turns recordings into transcripts and notes. The next few steps walk through what to set up and take just a few minutes. You can skip any step for now."
           }
         }
       }
@@ -9894,12 +9894,12 @@
         }
       }
     },
-    "欢迎来到豆仓": {
+    "欢迎来到闻笺": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Welcome to BeanPod"
+            "value": "Welcome to Wenjian"
           }
         }
       }

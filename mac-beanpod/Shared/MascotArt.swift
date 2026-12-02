@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// 小豆。形象是 Codex 画的毛绒仓鼠，每种状态一张图；动起来靠呼吸、点头、歪头这些轻微的位移。
-/// （原来的 3D 模型还留在 Mascot.swift 里，叫 Mascot3DView，现在没有地方用它。）
+/// One dolphin illustration per state, animated with gentle tilts and bobs.
 struct MascotView: View {
     var mood: MascotMood
     var power: MascotPower = .unknown
@@ -97,7 +96,7 @@ struct MascotView: View {
         cache[name] = image
         return image
     }
-    private static func image(_ name: String) -> Image {
+    static func image(_ name: String) -> Image {
         #if os(macOS)
         Image(nsImage: picture(name))
         #else
