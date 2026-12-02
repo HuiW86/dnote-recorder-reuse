@@ -254,7 +254,7 @@ private struct Paper: View {
 
 /// 下沿锯齿：像从纸卷上撕下来的
 private struct TornBottom: Shape {
-    func path(in r: CGRect) -> Path {
+    nonisolated func path(in r: CGRect) -> Path {
         var p = Path()
         p.move(to: .zero)
         p.addLine(to: CGPoint(x: r.maxX, y: 0))

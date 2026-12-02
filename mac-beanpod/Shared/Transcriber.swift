@@ -1,5 +1,5 @@
 import Foundation
-import Speech
+import Transcription
 
 nonisolated enum TranscribeError: LocalizedError {
     case denied, unsupported(String), failed(String)
@@ -19,31 +19,20 @@ nonisolated enum Transcriber {
         ("zh-CN", "普通话"), ("zh-TW", "國語（繁體）"), ("yue-CN", "粤语"), ("en-US", "English"), ("ja-JP", "日本語"),
     ]
 
-    static func transcribe(_ url: URL, language: String) async throws -> String {
-        let status = await withCheckedContinuation { (c: CheckedContinuation<SFSpeechRecognizerAuthorizationStatus, Never>) in
-            SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) }
-        }
-        guard status == .authorized else { throw TranscribeError.denied }
-        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: language)), recognizer.isAvailable,
-              recognizer.supportsOnDeviceRecognition else { throw TranscribeError.unsupported(language) }
-
-        let request = SFSpeechURLRecognitionRequest(url: url)
-        request.requiresOnDeviceRecognition = true
-        request.shouldReportPartialResults = false
-        request.addsPunctuation = true
-
-        return try await withCheckedThrowingContinuation { continuation in
-            nonisolated(unsafe) var finished = false
-            recognizer.recognitionTask(with: request) { @Sendable result, error in
-                guard !finished else { return }
-                if let result, result.isFinal {
-                    finished = true
-                    continuation.resume(returning: result.bestTranscription.formattedString)
-                } else if let error {
-                    finished = true
-                    continuation.resume(throwing: TranscribeError.failed(error.localizedDescription))
-                }
+    static func transcribe(_ url: URL, language: String, startingAtMs: Int,
+        didFinish: @MainActor @Sendable (Int, Int, [Segment]) async throws -> Void
+    ) async throws {
+        do {
+            try await OnDeviceTranscriber.transcribeFile(url, language: language, startingAtMs: startingAtMs) { end, total, pieces in
+                let segments = TranscriptGrouper.group(pieces).map { Segment(start: Double($0.startMs) / 1000, text: $0.text) }
+                try await didFinish(end, total, segments)
             }
+        } catch TranscriptionError.permissionDenied {
+            throw TranscribeError.denied
+        } catch TranscriptionError.unsupportedLanguage {
+            throw TranscribeError.unsupported(language)
+        } catch TranscriptionError.failed(let message) {
+            throw TranscribeError.failed(message)
         }
     }
 }

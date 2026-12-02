@@ -26,14 +26,7 @@ public final class OnDeviceTranscriber: SpeechTranscribing {
     public static var isAuthorized: Bool { SFSpeechRecognizer.authorizationStatus() == .authorized }
 
     public func transcribe(_ recording: Recording, language: String) async throws -> [TranscriptSegment] {
-        let status = await withCheckedContinuation { (continuation: CheckedContinuation<SFSpeechRecognizerAuthorizationStatus, Never>) in
-            SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
-        }
-        guard status == .authorized else { throw TranscriptionError.permissionDenied }
-        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: language)),
-              recognizer.isAvailable, recognizer.supportsOnDeviceRecognition else {
-            throw TranscriptionError.unsupportedLanguage
-        }
+        let recognizer = try await Self.recognizer(language: language)
         let audio: URL
         do {
             audio = try await RecordingExporter.decodedPCM(for: recording, library: library)
@@ -44,6 +37,39 @@ public final class OnDeviceTranscriber: SpeechTranscribing {
             throw Self.failure("decode", error)
         }
 
+        var pieces: [SpokenPiece] = []
+        try await Self.readWindows(audio, startingAtMs: 0, recognize: { try await Self.recognize($0, with: recognizer) }) { _, _, window in
+            pieces.append(contentsOf: window)
+        }
+        let segments = TranscriptGrouper.group(pieces.sorted { $0.startMs < $1.startMs })
+        guard !segments.isEmpty else { throw TranscriptionError.noSpeech }
+        return segments
+    }
+
+    /// Calls the consumer only after a complete window, including silent windows.
+    public static func transcribeFile(_ audio: URL, language: String, startingAtMs: Int = 0,
+        didFinish: (Int, Int, [SpokenPiece]) async throws -> Void
+    ) async throws {
+        let recognizer = try await recognizer(language: language)
+        try await readWindows(audio, startingAtMs: startingAtMs,
+                              recognize: { try await recognize($0, with: recognizer) }, didFinish: didFinish)
+    }
+
+    private static func recognizer(language: String) async throws -> SFSpeechRecognizer {
+        let status = await withCheckedContinuation { (continuation: CheckedContinuation<SFSpeechRecognizerAuthorizationStatus, Never>) in
+            SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
+        }
+        guard status == .authorized else { throw TranscriptionError.permissionDenied }
+        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: language)),
+              recognizer.isAvailable, recognizer.supportsOnDeviceRecognition else {
+            throw TranscriptionError.unsupportedLanguage
+        }
+        return recognizer
+    }
+
+    static func readWindows(_ audio: URL, startingAtMs: Int, recognize: (URL) async throws -> [SpokenPiece],
+        didFinish: (Int, Int, [SpokenPiece]) async throws -> Void
+    ) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("speech-\(UUID())", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let input: AVAudioFile
@@ -55,26 +81,23 @@ public final class OnDeviceTranscriber: SpeechTranscribing {
         }
         let rate = input.processingFormat.sampleRate
         let durationMs = Int(ceil(Double(input.length) / rate * 1000))
-        var pieces: [SpokenPiece] = []
-        for window in SpeechRecognitionWindow.covering(durationMs) {
+        for window in SpeechRecognitionWindow.covering(durationMs) where window.owned.upperBound > startingAtMs {
             try Task.checkCancellation()
             let chunk = directory.appendingPathComponent("\(window.owned.lowerBound).caf")
             defer { try? FileManager.default.removeItem(at: chunk) }
+            let hasAudio: Bool
             do {
-                try Self.writeWindow(window.input, from: input, to: chunk)
+                hasAudio = try Self.writeWindow(window.input, from: input, to: chunk)
             } catch {
                 throw Self.failure("window", error)
             }
-            let words = try await Self.recognize(chunk, with: recognizer)
-            pieces.append(contentsOf: window.place(words))
+            let words = hasAudio ? try await recognize(chunk) : []
+            try await didFinish(window.owned.upperBound, durationMs, window.place(words))
         }
-
-        let segments = TranscriptGrouper.group(pieces.sorted { $0.startMs < $1.startMs })
-        guard !segments.isEmpty else { throw TranscriptionError.noSpeech }
-        return segments
     }
 
-    static func writeWindow(_ range: Range<Int>, from input: AVAudioFile, to url: URL) throws {
+    @discardableResult
+    static func writeWindow(_ range: Range<Int>, from input: AVAudioFile, to url: URL) throws -> Bool {
         let format = input.processingFormat
         let framesPerMillisecond = format.sampleRate / 1000
         let start = min(input.length, AVAudioFramePosition(Double(range.lowerBound) * framesPerMillisecond))
@@ -85,41 +108,67 @@ public final class OnDeviceTranscriber: SpeechTranscribing {
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 16_384) else {
             throw CocoaError(.fileReadUnknown)
         }
+        var hasAudio = false
         var remaining = end - start
         while remaining > 0 {
             try input.read(into: buffer, frameCount: AVAudioFrameCount(min(remaining, Int64(buffer.frameCapacity))))
             guard buffer.frameLength > 0 else { throw CocoaError(.fileReadCorruptFile) }
+            if !hasAudio, let channels = buffer.floatChannelData, !format.isInterleaved {
+                hasAudio = (0..<Int(format.channelCount)).contains { channel in
+                    UnsafeBufferPointer(start: channels[channel], count: Int(buffer.frameLength)).contains { $0 != 0 }
+                }
+            } else if buffer.floatChannelData == nil || format.isInterleaved {
+                hasAudio = true
+            }
             try output.write(from: buffer)
             remaining -= AVAudioFramePosition(buffer.frameLength)
         }
+        return hasAudio
     }
 
     private static func recognize(_ audio: URL, with recognizer: SFSpeechRecognizer) async throws -> [SpokenPiece] {
         let request = SFSpeechURLRecognitionRequest(url: audio)
         request.requiresOnDeviceRecognition = true  // never the network
-        request.shouldReportPartialResults = false
+        request.shouldReportPartialResults = true
         request.addsPunctuation = true
 
-        return try await withCheckedThrowingContinuation { continuation in
-            let once = Once()
-            _ = recognizer.recognitionTask(with: request) { result, error in
-                if let result, result.isFinal {
-                    guard once.claim() else { return }
-                    continuation.resume(returning: result.bestTranscription.segments.map {
+        let results = AsyncThrowingStream<(words: [SpokenPiece], isFinal: Bool), Error> { continuation in
+            let task = recognizer.recognitionTask(with: request) { result, error in
+                if let result {
+                    let words = result.bestTranscription.segments.map {
                         SpokenPiece(text: $0.substring, startMs: Int($0.timestamp * 1000),
                                     durationMs: Int($0.duration * 1000))
-                    })
+                    }
+                    continuation.yield((words, result.isFinal))
+                    if result.isFinal { continuation.finish() }
                 } else if let error {
-                    guard once.claim() else { return }
                     let speechError = error as NSError
-                    // Silence in this window does not invalidate speech in the other windows.
                     if speechError.domain == "kAFAssistantErrorDomain", speechError.code == 1110 {
-                        continuation.resume(returning: [])
+                        continuation.yield(([], true))
+                        continuation.finish()
                     } else {
-                        continuation.resume(throwing: Self.failure("recognize", speechError))
+                        continuation.finish(throwing: failure("recognize", speechError))
                     }
                 }
             }
+            continuation.onTermination = { reason in
+                if case .cancelled = reason { task.cancel() }
+            }
+        }
+        return try await withThrowingTaskGroup(of: [SpokenPiece].self) { group in
+            group.addTask {
+                var transcript = UtteranceHistory()
+                for try await result in results { transcript.update(result.words, isFinal: result.isFinal) }
+                try Task.checkCancellation()
+                return transcript.words
+            }
+            group.addTask {
+                try await Task.sleep(for: .seconds(120))
+                throw TranscriptionError.failed("recognize: timeout")
+            }
+            defer { group.cancelAll() }
+            guard let first = try await group.next() else { throw CancellationError() }
+            return first
         }
     }
 
@@ -129,16 +178,19 @@ public final class OnDeviceTranscriber: SpeechTranscribing {
     }
 }
 
-/// The recognizer can call back more than once; a continuation may be resumed only once.
-private final class Once: @unchecked Sendable {
-    private let lock = NSLock()
-    private var claimed = false
+/// System dictation revises the active utterance and starts a fresh hypothesis after a pause.
+/// Only timestamped words from earlier utterances survive a replacement hypothesis.
+struct UtteranceHistory {
+    private(set) var words: [SpokenPiece] = []
 
-    func claim() -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        if claimed { return false }
-        claimed = true
-        return true
+    mutating func update(_ hypothesis: [SpokenPiece], isFinal: Bool = false) {
+        guard let first = hypothesis.first else { return }
+        // Interim guesses without timings cannot be placed in the file.
+        guard hypothesis.contains(where: { $0.durationMs > 0 }) else {
+            if isFinal && words.isEmpty { words = hypothesis }
+            return
+        }
+        words.removeAll { $0.startMs + $0.durationMs > first.startMs || $0.startMs == first.startMs }
+        words.append(contentsOf: hypothesis)
     }
 }

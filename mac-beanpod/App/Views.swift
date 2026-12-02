@@ -737,7 +737,9 @@ struct StageBadge: View {
             case .queued:
                 Image(systemName: "clock"); Text("排队中")
             case .transcribing(let f):
-                ProgressView(value: f).progressViewStyle(.circular).controlSize(.small); Text("转写 \(Int(f * 100))%")
+                if f > 0 {
+                    ProgressView(value: f).progressViewStyle(.circular).controlSize(.small); Text("转写 \(Int(f * 100))%")
+                } else { ProgressView().controlSize(.small); Text("正在转写") }
             case .analyzing:
                 ProgressView().controlSize(.small); Text("整理中")
             }
@@ -1406,14 +1408,21 @@ struct RecordingDetail: View {
                         if recording.isMaterial, store.hasVideo(recording.id) || store.videoWorking.contains(recording.id) {
                             MaterialVideoCard(recording: recording)
                         }
-                        if let stage = store.stages[recording.id] { processing(stage) }
+                        if let stage = store.stages[recording.id] {
+                            processing(stage)
+                        } else if let draft = recording.systemSpeechDraft {
+                            HStack {
+                                Text("转写未完成，已保存到 \(clock(Double(draft.endMs) / 1000))")
+                                Button("继续转写") { store.process(recording.id, retranscribe: true) }
+                            }
+                        }
                         if recording.transcript != nil {
                             switch tab {
                             case 0: NotesView(recording: recording)
                             case 1: TranscriptView(recording: recording)
                             default: RewriteView(recording: recording)
                             }
-                        } else if store.stages[recording.id] == nil {
+                        } else if store.stages[recording.id] == nil, recording.systemSpeechDraft == nil {
                             notProcessed
                         }
                     } else {
@@ -1579,7 +1588,9 @@ struct RecordingDetail: View {
             case .queued:
                 Image(systemName: "clock"); Text("排队中，等前面的处理完")
             case .transcribing(let f):
-                ProgressView(value: f).frame(width: 140); Text("正在本机转写 \(Int(f * 100))%")
+                if f > 0 {
+                    ProgressView(value: f).frame(width: 140); Text("正在转写 \(Int(f * 100))%")
+                } else { ProgressView().controlSize(.small); Text("正在转写") }
             case .analyzing:
                 ProgressView().controlSize(.small); Text("正在判断场景、整理纪要…")
             }

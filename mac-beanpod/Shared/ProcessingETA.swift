@@ -75,7 +75,7 @@ extension BeanStore {
             var fraction: Double?
             switch stage {
             case .transcribing(let f):
-                fraction = f
+                fraction = f > 0 ? f : nil
                 remaining = f > 0.08 ? elapsed * (1 - f) / f : max(3, transcribeEstimate(r) - elapsed)
                 remaining += analysisSeconds
             case .analyzing:
