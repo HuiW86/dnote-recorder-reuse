@@ -1,6 +1,86 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "缺少 Qwen 模型，暂用系统语音识别。请先下载模型。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Using system speech recognition because the Qwen model is missing. Download the model to use Qwen."
+          }
+        }
+      }
+    },
+    "缺少 llama-server，暂用系统语音识别。请在本机运行环境中安装或指定程序位置。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Using system speech recognition because llama-server is missing. Install it or select its path in the local runtime settings."
+          }
+        }
+      }
+    },
+    "没有识别到语音。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No speech was recognized."
+          }
+        }
+      }
+    },
+    "\n已保存到 %@，可以继续转写。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\nSaved through %@. You can resume transcription."
+          }
+        }
+      }
+    },
+    "转写未完成，已保存到 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcription incomplete. Saved through %@."
+          }
+        }
+      }
+    },
+    "继续转写": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resume transcription"
+          }
+        }
+      }
+    },
+    "正在转写 %lld%%": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcribing %lld%%"
+          }
+        }
+      }
+    },
+    "正在转写": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcribing…"
+          }
+        }
+      }
+    },
     "": {
       "shouldTranslate": false
     },

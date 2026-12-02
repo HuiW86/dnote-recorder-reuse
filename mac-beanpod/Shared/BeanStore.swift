@@ -167,13 +167,14 @@ final class BeanStore {
         var detail = ""
         var action: Action?
         enum Action: Equatable {
+            case retryTranscription(UInt32, cloud: Bool)
             case settings, device, download(UInt32), process(UInt32), screenPermission, micPermission
             var label: String {
                 switch self {
                 case .settings: String(localized: "打开设置")
                 case .device: String(localized: "去设备页")
                 case .download: String(localized: "重新下载")
-                case .process: String(localized: "再试一次")
+                case .process, .retryTranscription: String(localized: "再试一次")
                 case .screenPermission, .micPermission: String(localized: "打开系统设置")
                 }
             }
@@ -195,6 +196,7 @@ final class BeanStore {
         switch action {
         case .download(let id): download(id)
         case .process(let id): process(id)
+        case .retryTranscription(let id, let cloud): process(id, retranscribe: true, cloud: cloud)
         #if os(macOS)
         case .screenPermission:
             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)

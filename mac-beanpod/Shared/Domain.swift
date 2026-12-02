@@ -358,6 +358,13 @@ nonisolated struct Todo: Codable, Equatable, Identifiable {
     var done = false
 }
 
+nonisolated struct SystemSpeechDraft: Codable, Equatable {
+    let language: String
+    let modified: Date?
+    var endMs = 0
+    var segments: [Segment] = []
+}
+
 nonisolated struct Recording: Identifiable, Equatable, Codable {
     let id: UInt32
     var size: UInt32
@@ -374,6 +381,7 @@ nonisolated struct Recording: Identifiable, Equatable, Codable {
     var inProgress = false
 
     // 转写
+    var systemSpeechDraft: SystemSpeechDraft?
     var transcript: String?
     var segments: [Segment] = []
     var transcribedBy: String?
@@ -507,7 +515,7 @@ nonisolated struct Recording: Identifiable, Equatable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, size, date, duration, title, titleEdited, tagsEdited, downloaded, onDevice, transcript, segments, transcribedBy, speakers, rewrites
+        case id, systemSpeechDraft, size, date, duration, title, titleEdited, tagsEdited, downloaded, onDevice, transcript, segments, transcribedBy, speakers, rewrites
         case scene, sceneLocked, summary, sections, todos, tags, people, analyzedBy, starred, origin, source, cardRecording, project, translation, textOnly, marks, videos, typedInto, studyMode, study
     }
 
@@ -523,6 +531,7 @@ nonisolated struct Recording: Identifiable, Equatable, Codable {
         tagsEdited = try c.decodeIfPresent(Bool.self, forKey: .tagsEdited) ?? false
         downloaded = try c.decodeIfPresent(Bool.self, forKey: .downloaded) ?? false
         onDevice = try c.decodeIfPresent(Bool.self, forKey: .onDevice) ?? false
+        systemSpeechDraft = try? c.decodeIfPresent(SystemSpeechDraft.self, forKey: .systemSpeechDraft)
         transcript = try c.decodeIfPresent(String.self, forKey: .transcript)
         segments = (try? c.decodeIfPresent([Segment].self, forKey: .segments)) ?? []
         transcribedBy = try c.decodeIfPresent(String.self, forKey: .transcribedBy)

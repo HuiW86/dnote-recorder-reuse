@@ -64,10 +64,11 @@ extension BeanStore {
             while let self {
                 while !self.workQueue.isEmpty {
                     let next = self.workQueue.removeFirst()
-                    await self.run(next)
+                    let completed = await self.run(next)
                     self.retranscribing.remove(next)
                     self.viaCloud.remove(next)
                     self.stages[next] = nil
+                    guard completed else { continue }
                     self.announceDone(next)
                     // 外语素材：整理完顺手译成目标语言
                     if self.settings.autoTranslate, let r = self.recordings.first(where: { $0.id == next }),
@@ -132,8 +133,44 @@ extension BeanStore {
 
     private func index(_ id: UInt32) -> Int? { recordings.firstIndex { $0.id == id } }
 
-    private func run(_ id: UInt32) async {
-        guard let rec = recordings.first(where: { $0.id == id }) else { return }
+    var qwenFallbackReason: String {
+        QwenASR.locateServer(custom: settings.llamaServerPath) == nil
+            ? String(localized: "缺少 llama-server，暂用系统语音识别。请在本机运行环境中安装或指定程序位置。")
+            : String(localized: "缺少 Qwen 模型，暂用系统语音识别。请先下载模型。")
+    }
+
+    private func transcribeSystemRecording(_ rec: Recording) async throws -> [Segment] {
+        let audio = wavURL(rec.id)
+        let modified = try audio.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        let language = settings.language
+        var draft = rec.systemSpeechDraft ?? SystemSpeechDraft(language: language, modified: modified)
+        if draft.language != language || draft.modified != modified {
+            draft = SystemSpeechDraft(language: language, modified: modified)
+        }
+        try await Transcriber.transcribe(audio, language: language, startingAtMs: draft.endMs) { end, total, segments in
+            guard let i = self.index(rec.id) else { throw CancellationError() }
+            draft.endMs = end
+            draft.segments.append(contentsOf: segments)
+            let previous = self.recordings[i].systemSpeechDraft
+            self.recordings[i].systemSpeechDraft = draft
+            guard self.saveLibrary() else {
+                self.recordings[i].systemSpeechDraft = previous
+                throw CocoaError(.fileWriteUnknown)
+            }
+            self.stages[rec.id] = .transcribing(Double(end) / Double(total))
+        }
+        guard !draft.segments.isEmpty || (rec.transcript ?? "").isEmpty else {
+            if let i = index(rec.id) {
+                recordings[i].systemSpeechDraft = nil
+                saveLibrary()
+            }
+            throw TranscribeError.failed(String(localized: "没有识别到语音。"))
+        }
+        return draft.segments
+    }
+
+    private func run(_ id: UInt32) async -> Bool {
+        guard let rec = recordings.first(where: { $0.id == id }) else { return false }
 
         // 1. 转写
         if (rec.transcript ?? "").isEmpty || retranscribing.contains(id) {
@@ -157,26 +194,38 @@ extension BeanStore {
                     }
                     engine = QwenASR.displayName
                 } else {
-                    let text = try await Transcriber.transcribe(wavURL(id), language: settings.language)
-                    segments = text.isEmpty ? [] : [Segment(start: 0, text: text)]
+                    if settings.engine == .qwen {
+                        toast("waveform", qwenFallbackReason, seconds: 8)
+                        addLog(qwenFallbackReason)
+                    }
+                    segments = try await transcribeSystemRecording(rec)
                     engine = "系统语音识别"
                 }
-                guard let i = index(id) else { return }
+                guard let i = index(id) else { return false }
+                let previous = recordings[i]
+                recordings[i].systemSpeechDraft = nil
                 recordings[i].segments = segments.map { Segment(start: $0.start, text: applyVocabulary($0.text)) }
                 recordings[i].transcript = recordings[i].segments.map(\.text).joined(separator: "\n")
                 recordings[i].transcribedBy = engine
-                saveLibrary()
+                guard saveLibrary() else {
+                    recordings[i] = previous
+                    throw CocoaError(.fileWriteUnknown)
+                }
             } catch {
+                var detail = error.localizedDescription
+                if let draft = recordings.first(where: { $0.id == id })?.systemSpeechDraft {
+                    detail += String(localized: "\n已保存到 \(spokenDuration(Double(draft.endMs) / 1000))，可以继续转写。")
+                }
                 let kept = !(rec.transcript ?? "").isEmpty
                 problem = Problem(title: String(localized: "「\(rec.displayTitle)」没转写出来"),
-                                  detail: error.localizedDescription + (kept ? String(localized: "\n原来的文字稿和纪要都留着没动，可以再试一次。") : String(localized: "\n录音本身没问题，可以再试一次。")),
-                                  action: .process(id))
-                return
+                                  detail: detail + (kept ? String(localized: "\n原来的文字稿和纪要都留着没动，可以再试一次。") : String(localized: "\n录音本身没问题，可以再试一次。")),
+                                  action: .retryTranscription(id, cloud: viaCloud.contains(id)))
+                return false
             }
         }
 
         // 2. 整理
-        guard let i = index(id), let spoken = recordings[i].transcript else { return }
+        guard let i = index(id), let spoken = recordings[i].transcript else { return false }
         // 录音时标过重点的句子，单独告诉分析模型：这些是说话人自己认为要紧的
         let flagged = Self.markedSentences(recordings[i])
         let transcript = flagged.isEmpty ? spoken
@@ -186,7 +235,7 @@ extension BeanStore {
             recordings[i].scene = recordings[i].scene ?? .other
             recordings[i].analyzedBy = "—"
             saveLibrary()
-            return
+            return true
         }
         stages[id] = .analyzing
         let fixed = recordings[i].sceneLocked ? recordings[i].scene : nil
@@ -207,14 +256,14 @@ extension BeanStore {
         } else {
             result = Analyzer.fallback(transcript: spoken, duration: rec.duration, fixedScene: fixed)
         }
-        guard let j = index(id) else { return }
+        guard let j = index(id) else { return false }
         // 已经有模型出的纪要，这次模型没接通只能按关键词粗分：别用粗分把好的纪要、待办盖掉
         if result.source == "关键词规则", recordings[j].summary != nil,
            let before = recordings[j].analyzedBy, before != "关键词规则", before != "—" {
             problem = Problem(title: String(localized: "「\(rec.displayTitle)」这次没重新整理"),
                               detail: String(localized: "分析模型没接通，原来的纪要和待办都留着没动。检查一下设置里的分析模型，再点「重新整理纪要」。"),
                               action: .settings)
-            return
+            return false
         }
         recordings[j].scene = result.scene
         if !recordings[j].titleEdited, !result.title.isEmpty { recordings[j].title = result.title }
@@ -230,18 +279,19 @@ extension BeanStore {
 
         // 3. 润色：每句出一个去掉语气词、理顺了的版本，原文照旧留着
         let raw = recordings[j].segments
-        guard !raw.isEmpty, raw.contains(where: { $0.clean == nil }) else { return }
+        guard !raw.isEmpty, raw.contains(where: { $0.clean == nil }) else { return true }
         guard result.source != "关键词规则" else {
             // 没有分析模型时，至少用规则把语气词去掉
             for n in recordings[j].segments.indices { recordings[j].segments[n].clean = stripFillers(recordings[j].segments[n].text) }
             saveLibrary()
-            return
+            return true
         }
         if let cleaned = try? await withLLM({ config in try await Analyzer.polish(raw.map(\.text), config: config) }),
            let k = index(id), recordings[k].segments.count == cleaned.count {
             for n in cleaned.indices where !cleaned[n].isEmpty { recordings[k].segments[n].clean = applyVocabulary(cleaned[n]) }
             saveLibrary()
         }
+        return true
     }
 
     // MARK: 文字稿的修改

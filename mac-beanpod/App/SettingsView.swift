@@ -436,7 +436,7 @@ private struct ModelsPane: View {
                 case .qwen:
                     line(String(localized: "模型")) { downloadView(store.asrJob, ready: QwenASR.locateModel() != nil,
                                                readyText: String(localized: "\(QwenASR.displayName) · 已下载 · 1.0 GB"), size: String(localized: "约 1 GB")) { store.downloadASRModel() } }
-                    Text(store.asrAvailable ? "在这台 Mac 上运行，录音不会上传。" : "还没准备好之前，暂时用系统语音识别顶上。")
+                    Text(store.asrAvailable ? String(localized: "在这台 Mac 上运行，录音不会上传。") : store.qwenFallbackReason)
                         .font(.callout).foregroundStyle(store.asrAvailable ? Color.secondary : Theme.amber)
                 case .apple:
                     line(String(localized: "语言")) {
