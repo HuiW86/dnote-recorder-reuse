@@ -5,6 +5,7 @@ import importlib.util
 import json
 import uuid
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
 import pytest
 from conftest import BACKEND, bearer
@@ -15,6 +16,8 @@ from test_transcripts import ScriptedTranscriber, task_of
 from revive_api import summaries, tasks, usage
 from revive_api.asr import Segment, TranscriptResult
 from revive_api.llm import ChatModelError, ChatReply
+from revive_api.models import Summary
+from revive_api.routers.summaries import SummaryOut
 from revive_api.worker import HANDLERS
 
 GOOD = json.dumps(
@@ -26,6 +29,7 @@ GOOD = json.dumps(
         "todos": ["老王周二前测完", ""],
         "tags": ["#排期", "上线"],
         "people": ["老王"],
+        "outline": [{"title": "排期", "points": ["下周三上线"]}],
     },
     ensure_ascii=False,
 )
@@ -68,6 +72,22 @@ def test_reads_a_good_reply():
     assert (draft.scene, draft.title, draft.summary) == ("meeting", "周会排期", "下周三上线。")
     assert draft.sections == [{"heading": "结论与决定", "items": ["下周三上线"]}]
     assert (draft.todos, draft.tags, draft.people) == (["老王周二前测完"], ["排期", "上线"], ["老王"])
+
+
+def test_legacy_summary_response_keeps_existing_content():
+    content = summaries.parse(GOOD, None).content()
+    del content["outline"], content["quotes"]
+    row = Summary(
+        id=uuid.uuid4(),
+        recording_id=uuid.uuid4(),
+        scene="meeting",
+        content=content,
+        model="legacy",
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    result = SummaryOut.of(row)
+    assert result.outline == [] and result.quotes == []
+    assert result.summary == "下周三上线。" and result.sections[0].items == ["下周三上线"]
 
 
 def test_reads_json_wrapped_in_prose_and_thinking():
@@ -195,6 +215,7 @@ async def test_summarize_end_to_end(h, model):
     listed = (await h.http.get(path, headers=bearer(tokens))).json()
     assert len(listed) == 1
     got = listed[0]
+    assert got["outline"] == [{"title": "排期", "points": ["下周三上线"]}]
     assert (got["scene"], got["title"], got["summary"], got["model"]) == (
         "meeting",
         "周会排期",
@@ -207,11 +228,15 @@ async def test_summarize_end_to_end(h, model):
     assert [tuple(u) for u in usage] == [("asr_seconds", 62), ("llm_tokens", 120)]
 
     # Regenerating keeps the earlier one; the newest comes first.
-    model.replies = [GOOD.replace("周会排期", "第二版")]
+    model.replies = [GOOD.replace("周会排期", "第二版").replace("下周三上线", "周四发布")]
     h.clock.advance(seconds=1)
     await h.http.post(path, headers=bearer(tokens))
     await tasks.run_one(h.run, HANDLERS)
-    assert [s["title"] for s in (await h.http.get(path, headers=bearer(tokens))).json()] == ["第二版", "周会排期"]
+    versions = (await h.http.get(path, headers=bearer(tokens))).json()
+    assert [(s["title"], s["summary"], s["outline"][0]["points"]) for s in versions] == [
+        ("第二版", "周四发布。", ["周四发布"]),
+        ("周会排期", "下周三上线。", ["下周三上线"]),
+    ]
     # No template: the model chooses.
     assert model.calls[1]["system"] == summaries.system_prompt(None)
 

@@ -1,3 +1,4 @@
+import MeetingDocuments
 import Foundation
 import GRDB
 
@@ -283,17 +284,7 @@ extension Summary {
     }
 }
 
-/// One topic of a summary's outline (features.md G1 大纲, also drawn as 思维导图), in the order
-/// the recording took it up.
-public struct OutlineItem: Codable, Equatable, Sendable {
-    public var title: String
-    public var points: [String]
-
-    public init(title: String, points: [String]) {
-        self.title = title
-        self.points = points
-    }
-}
+public typealias OutlineItem = MeetingDocuments.OutlineItem
 
 /// A CEFR level, A1 (easiest) to C2 (hardest), for 单词分级 (features.md X20).
 public enum WordLevel: String, Codable, CaseIterable, Comparable, Sendable {
@@ -383,6 +374,20 @@ public struct Summary: Codable, Equatable, Sendable, FetchableRecord, Persistabl
         self.quotes = quotes
         self.model = model
         self.createdAt = createdAt
+    }
+
+    /// Nodes for the detail view and its exports. Historical summaries can be viewed
+    /// immediately using their saved sections or synopsis, without changing the stored row.
+    public var mindMapTopics: [OutlineItem] {
+        if !outline.isEmpty { return outline }
+        let topics = sections.compactMap { section -> OutlineItem? in
+            let title = section.heading.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty else { return nil }
+            return OutlineItem(title: title, points: section.items)
+        }
+        if !topics.isEmpty { return topics }
+        let text = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? [] : [OutlineItem(title: "摘要", points: [text])]
     }
 
     public static let databaseTableName = "summary"
