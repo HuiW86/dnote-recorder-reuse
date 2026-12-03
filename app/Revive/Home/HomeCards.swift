@@ -176,9 +176,9 @@ struct KeepOrDiscardCard: View {
             }
             buttons {
                 Button(action: keep) {
-                    Text("留着").frame(maxWidth: .infinity, minHeight: 32)
+                    Text("留着").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.accentProminent)
                 Button(action: discard) {
                     Text("不要").frame(maxWidth: .infinity, minHeight: 32)
                 }

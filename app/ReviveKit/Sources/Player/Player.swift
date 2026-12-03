@@ -50,10 +50,11 @@ public final class RecordingPlayer: NSObject {
         observeSession()
     }
 
-    /// Plays `recording` from the start, or resumes it if it is already loaded.
+    /// Plays `recording` from `time` (the current position, or the start when loading fresh, if
+    /// `time` is nil), resuming it if it is already loaded and paused.
     /// The first play may decode the file off the main thread (see the file header). Throws
     /// `CancellationError` if `stop` or another `play` comes in while that decode is running.
-    public func play(_ recording: Recording) async throws {
+    public func play(_ recording: Recording, from time: TimeInterval? = nil) async throws {
         guard !microphoneInUse() else { throw PlayerError.microphoneBusy }
         if recordingId != recording.id || player == nil {
             try await load(recording)
@@ -64,6 +65,7 @@ public final class RecordingPlayer: NSObject {
             stop()
             throw PlayerError.microphoneBusy
         }
+        if let time { seek(to: time) }
         try activateSession()
         player?.play()
         state = .playing

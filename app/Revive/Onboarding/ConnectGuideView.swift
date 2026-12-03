@@ -20,10 +20,9 @@ struct ConnectGuideView: View {
             .padding(.vertical, 24)
         } footer: {
             Button(action: onContinue) {
-                Text("继续").frame(maxWidth: .infinity)
+                Text("继续")
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
+            .buttonStyle(.primary)
         }
         .navigationTitle("唤醒录音卡")
         .navigationBarTitleDisplayMode(.inline)

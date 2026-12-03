@@ -618,6 +618,28 @@ struct PolishAndLoopTests {
         model.leave()
         f.player.stop()
     }
+
+    /// Tapping a transcript line or mark while already loaded and paused must resume playback at
+    /// that position, not silently move the scrubber while staying paused.
+    @Test func tappingTranscriptLineWhilePausedResumesPlayback() async throws {
+        let f = try await DetailFixture()
+        let segments = [
+            TranscriptSegment(startMs: 0, text: "第一句"),
+            TranscriptSegment(startMs: 600, text: "第二句"),
+        ]
+        try f.library.saveTranscript(Transcript(recordingId: f.recording.id, engine: "t", language: "zh-CN",
+                                                segments: segments, createdAt: Date()))
+        let model = RecordingDetailModel(recordingId: f.recording.id, library: f.library, player: f.player)
+        model.togglePlay()
+        await waitUntil("playing") { model.isPlaying }
+        model.togglePlay()
+        #expect(!model.isPlaying && f.player.state == .paused)
+
+        model.play(from: segments[1])
+        await waitUntil("resumed at second line") { model.isPlaying && model.currentSegmentIndex == 1 }
+        #expect(f.player.currentTime >= 0.5)
+        f.player.stop()
+    }
 }
 
 /// Answers each request with one chat completion, per host so parallel tests do not share it.
