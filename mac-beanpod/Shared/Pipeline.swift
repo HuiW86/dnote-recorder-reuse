@@ -128,7 +128,8 @@ extension BeanStore {
     }
 
     func processAllPending() {
-        recordings.filter { $0.downloaded && !$0.isAnalyzed && !$0.isDictation }.forEach { process($0.id) }
+        // Respect D·NOTE copy-only boundary: never batch-process card recordings automatically.
+        recordings.filter { $0.downloaded && !$0.isAnalyzed && !$0.isDictation && !$0.isDNoteCard }.forEach { process($0.id) }
     }
 
     private func index(_ id: UInt32) -> Int? { recordings.firstIndex { $0.id == id } }

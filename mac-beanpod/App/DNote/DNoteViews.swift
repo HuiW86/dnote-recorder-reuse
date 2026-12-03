@@ -12,27 +12,39 @@ struct DNotePanel: View {
     @State private var busyLibrary = false
 
     var body: some View {
-        Card(title: String(localized: "录音卡"), icon: "rectangle.portrait") {
-            if let error = store.dnote.libraryError {
-                Label("录音卡的同步库打不开：\(error)", systemImage: "exclamationmark.triangle")
-                    .font(.callout).foregroundStyle(.orange)
-            } else if let cards = store.dnote.cards {
-                DNoteStatus(model: cards, connecting: $connecting)
-                DNoteCopyOnlyNote()
-            } else {
-                Text("适用于 D·NOTE 录音卡。把卡上的录音复制到这台 Mac：不会删卡上的录音，也不影响卡和 iPhone 的配对。复制过来的录音和其他录音一样转写、整理。")
-                    .font(.callout).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack {
-                    Spacer()
-                    Button("连接录音卡…") {
-                        if store.dnote.startCards() != nil { connecting = true } else { busyLibrary = true }
+        Card {
+            VStack(alignment: .leading, spacing: 12) {
+                if let error = store.dnote.libraryError {
+                    headerRow(
+                        subtitle: String(localized: "同步库打不开"),
+                        statusColor: Theme.amber,
+                        syncing: false
+                    ) {
+                        EmptyView()
                     }
-                    .buttonStyle(.borderedProminent)
-                }
-                if busyLibrary {
-                    Text("录音卡的同步库正被别的程序使用，稍后再点一次。")
-                        .font(.caption).foregroundStyle(.secondary)
+                    Label("录音卡的同步库打不开：\(error)", systemImage: "exclamationmark.triangle")
+                        .font(.callout).foregroundStyle(.orange)
+                } else if let cards = store.dnote.cards, cards.card != nil {
+                    DNoteBoundStatus(model: cards, connecting: $connecting)
+                    DNoteCopyOnlyNote()
+                } else {
+                    // Unbound state (either before first connect or after cancelling the sheet):
+                    // show a single clean title and "连接录音卡…", never a duplicate title or "换一张卡…".
+                    headerRow(
+                        subtitle: String(localized: "未连接"),
+                        statusColor: .secondary.opacity(0.5),
+                        syncing: false
+                    ) {
+                        Button("连接录音卡…") {
+                            if store.dnote.startCards() != nil { connecting = true } else { busyLibrary = true }
+                        }
+                        .buttonStyle(.glassProminent).tint(Theme.accent)
+                    }
+                    DNoteCopyOnlyNote()
+                    if busyLibrary {
+                        Text("录音卡的同步库正被别的程序使用，稍后再点一次。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             }
         }
@@ -40,38 +52,94 @@ struct DNotePanel: View {
             if let cards = store.dnote.cards { DNoteConnectSheet(model: cards) }
         }
     }
+
+    @ViewBuilder
+    private func headerRow<Actions: View>(
+        subtitle: String,
+        statusColor: Color,
+        syncing: Bool,
+        @ViewBuilder actions: () -> Actions
+    ) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: Recording.Source.dnote.icon)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(Theme.warm700)
+                .frame(width: 40, height: 40)
+                .background(Theme.warm100, in: .rect(cornerRadius: Theme.Radius.card))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text("录音卡").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.warm900)
+                    Text("适用于 D·NOTE")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Theme.warm100, in: .rect(cornerRadius: Theme.Radius.chip))
+                }
+                HStack(spacing: 6) {
+                    if syncing {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Circle().fill(statusColor).frame(width: 7, height: 7).accessibilityHidden(true)
+                    }
+                    Text(subtitle).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 12)
+            actions()
+        }
+    }
 }
 
-private struct DNoteStatus: View {
+private struct DNoteBoundStatus: View {
     let model: CardCopyModel
     @Binding var connecting: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(model.isConnected ? Theme.ok : Color.secondary)
-                    .frame(width: 8, height: 8)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 12) {
+                Image(systemName: Recording.Source.dnote.icon)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(model.isConnected ? Theme.amber : Theme.warm700)
+                    .frame(width: 40, height: 40)
+                    .background((model.isConnected ? Theme.amber.opacity(0.16) : Theme.warm100), in: .rect(cornerRadius: Theme.Radius.card))
                     .accessibilityHidden(true)
-                Text(model.card?.name ?? String(localized: "录音卡")).font(.headline).lineLimit(1)
-                if model.isConnected, let battery = model.info?.battery {
-                    Text("\(battery)%").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(model.card?.name ?? String(localized: "录音卡"))
+                            .font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.warm900).lineLimit(1)
+                        Text("适用于 D·NOTE")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Theme.warm100, in: .rect(cornerRadius: Theme.Radius.chip))
+                    }
+                    HStack(spacing: 6) {
+                        if model.engine.isRunning {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Circle()
+                                .fill(model.isConnected ? Theme.ok : Color.secondary.opacity(0.5))
+                                .frame(width: 7, height: 7)
+                                .accessibilityHidden(true)
+                        }
+                        Text(statusSummary)
+                            .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                    }
                 }
-                Spacer()
-                Button("立即同步") { model.syncNow() }
-                    .disabled(!model.isConnected || model.engine.isRunning)
-                if model.isConnected || model.linkState == .connecting {
-                    Button("断开") { model.disconnect() }
-                } else if model.card != nil {
-                    Button("连接") { model.connectRememberedCard(afterUserChoice: true) }
+                Spacer(minLength: 12)
+                HStack(spacing: 8) {
+                    if model.isConnected {
+                        Button("立即同步") { model.syncNow() }
+                            .disabled(model.engine.isRunning)
+                    }
+                    if model.isConnected || model.linkState == .connecting {
+                        Button("断开") { model.disconnect() }
+                    } else {
+                        Button("连接") { model.connectRememberedCard(afterUserChoice: true) }
+                            .buttonStyle(.glassProminent).tint(Theme.accent)
+                    }
+                    Button("换一张卡…") { connecting = true }
                 }
-                Button("换一张卡…") { connecting = true }
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                if model.engine.isRunning { ProgressView().controlSize(.small) }
-                Text(model.statusText)
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
             // Firmware other than v1.50 is said, never blocked (CLAUDE.md rule 7).
             if model.unverifiedFirmware != nil {
@@ -80,6 +148,13 @@ private struct DNoteStatus: View {
             }
         }
     }
+
+    private var statusSummary: String {
+        if model.isConnected, let battery = model.info?.battery {
+            return "\(model.statusText) · \(battery)%"
+        }
+        return model.statusText
+    }
 }
 
 /// Card recordings are only copied; the app never transcribes or summarizes one on its own
@@ -87,9 +162,8 @@ private struct DNoteStatus: View {
 private struct DNoteCopyOnlyNote: View {
     var body: some View {
         Text("录音卡的录音只复制到这台 Mac，不会自动转写，也不会发给任何服务。需要时打开那条录音，点「转写并整理」。")
-            .font(.caption).foregroundStyle(.secondary)
+            .font(.caption).foregroundStyle(.tertiary)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, 4)
     }
 }
 

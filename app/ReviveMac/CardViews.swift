@@ -66,15 +66,17 @@ private struct CardStatusContent: View {
             }
             Spacer()
             Menu {
-                Button("立即同步") { model.syncNow() }
-                    .disabled(!model.isConnected || model.engine.isRunning)
-                if model.isConnected || model.linkState == .connecting {
-                    Button("断开") { model.disconnect() }
-                } else if model.card != nil {
-                    Button("连接") { model.connectRememberedCard(afterUserChoice: true) }
+                if model.card != nil {
+                    Button("立即同步") { model.syncNow() }
+                        .disabled(!model.isConnected || model.engine.isRunning)
+                    if model.isConnected || model.linkState == .connecting {
+                        Button("断开") { model.disconnect() }
+                    } else {
+                        Button("连接") { model.connectRememberedCard(afterUserChoice: true) }
+                    }
+                    Divider()
                 }
-                Divider()
-                Button("换一张卡…") { connecting = true }
+                Button(model.card == nil ? "连接录音卡…" : "换一张卡…") { connecting = true }
             } label: {
                 Image(systemName: "ellipsis.circle")
             }

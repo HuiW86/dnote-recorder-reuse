@@ -13,7 +13,7 @@ struct BeanPodApp: App {
     @Environment(\.openWindow) private var openWindow
 
     var body: some SwiftUI.Scene {
-        Window("豆仓", id: "main") {
+        Window("闻笺", id: "main") {
             RootView()
                 .environment(store).environment(nav).environment(dictation).environment(connector).environment(maker).environment(renoise).environment(clipboard)
                 .task { dictation.attach(store) }
@@ -126,7 +126,8 @@ struct BeanPodApp: App {
                 Button("试一次（录 5 秒，只显示结果）") { dictation.tryOnce() }
                     .keyboardShortcut("d", modifiers: [.command, .shift])
             }
-            CommandMenu("小豆") {
+            #if DEBUG
+            CommandMenu("Debug") {
                 Button("跟着真实状态") { store.mascotPreview = nil; store.card.endPreview() }
                 Button("看看：「录好了」卡片") { store.offerKeep(id: 0, seconds: 25, from: String(localized: "这台 Mac"), onMac: true) }
                 Button("看看：做成视频（选主播）") {
@@ -149,6 +150,7 @@ struct BeanPodApp: App {
                 Button("看看：刘海探头（开始录音）") { notch.preview(peek: true) }
                 Button("看看：刘海打印胶片（录完）") { notch.preview(peek: false) }
             }
+            #endif
         }
 
         Window("连接 AI 助手", id: "connect") {
@@ -206,7 +208,15 @@ struct MenuBarContent: View {
                 Button("结束录音") { store.finishRecording() }
             }
         } else {
-            Text(store.recordingOnMac ? "正在用这台 Mac 录音" : "录音豆未连接")
+            if store.recordingOnMac {
+                Text("正在用这台 Mac 录音")
+            } else if let name = store.dnoteDeviceName {
+                Text(String(localized: "\(name) 已连接") + (store.dnoteBattery.map { " · \($0)%" } ?? ""))
+            } else if store.card.link == .ready {
+                Text(String(localized: "\(store.card.name) 已连接") + (store.card.battery.map { " · \($0)%" } ?? ""))
+            } else {
+                Text("未连接录音设备")
+            }
             switch store.recState {
             case .idle: Button("用 Mac 录音") { store.startRecording() }
             case .recording:
@@ -219,7 +229,7 @@ struct MenuBarContent: View {
         }
         if !store.stages.isEmpty { Text("正在处理 \(store.stages.count) 条录音 · 还要\(BeanStore.spokenSpan(store.processingPlan().total, rough: true))") }
         Divider()
-        Button("打开豆仓") { openWindow(id: "main"); NSApp.activate(ignoringOtherApps: true) }
-        Button("退出豆仓") { NSApp.terminate(nil) }
+        Button("打开闻笺") { openWindow(id: "main"); NSApp.activate(ignoringOtherApps: true) }
+        Button("退出闻笺") { NSApp.terminate(nil) }
     }
 }

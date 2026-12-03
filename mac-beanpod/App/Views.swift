@@ -350,7 +350,7 @@ struct Sidebar: View {
                     .clipShape(.rect(cornerRadius: Theme.Radius.card))
                     .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).strokeBorder(Theme.warm300.opacity(0.5), lineWidth: 2))
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("豆仓").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.warm900)
+                    Text("闻笺").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.warm900)
                     Text("语音工作台").font(.system(size: 11)).foregroundStyle(Theme.warm500)
                 }
                 Spacer(minLength: 0)
@@ -584,6 +584,48 @@ struct SettingsChip: View {
     }
 }
 
+/// Unified hardware status helpers across Bean, D·NOTE card (DEBUG), and GetSeed card so every
+/// shell surface (sidebar chip, menu bar, dashboard hero) reflects all supported devices.
+extension BeanStore {
+    var dnoteConnected: Bool {
+        #if DEBUG
+        return dnote.cards?.isConnected == true
+        #else
+        return false
+        #endif
+    }
+
+    var dnoteSyncing: Bool {
+        #if DEBUG
+        return dnote.cards?.engine.isRunning == true
+        #else
+        return false
+        #endif
+    }
+
+    var dnoteDeviceName: String? {
+        #if DEBUG
+        guard dnote.cards?.isConnected == true else { return nil }
+        return dnote.cards?.card?.name ?? String(localized: "录音卡")
+        #else
+        return nil
+        #endif
+    }
+
+    var dnoteBattery: Int? {
+        #if DEBUG
+        guard dnote.cards?.isConnected == true else { return nil }
+        return dnote.cards?.info?.battery
+        #else
+        return nil
+        #endif
+    }
+
+    var anyHardwareConnected: Bool {
+        link == .ready || dnoteConnected || card.link == .ready
+    }
+}
+
 /// 侧栏底部的设备卡，点一下进设备页。
 struct DeviceChip: View {
     @Environment(BeanStore.self) private var store
@@ -591,17 +633,18 @@ struct DeviceChip: View {
 
     var body: some View {
         let on = nav.route == .device
+        let connected = store.anyHardwareConnected
         Button { nav.route = .device } label: {
             HStack(spacing: 8) {
-                Image(systemName: showCard ? "rectangle.fill" : "headphones")
-                    .font(.system(size: 13, weight: .medium)).foregroundStyle(store.link == .ready || showCard ? Theme.amber : Theme.warm500)
-                    .frame(width: 28, height: 28).background((store.link == .ready || showCard ? Theme.amber : Theme.warm400).opacity(0.16), in: .rect(cornerRadius: Theme.Radius.card))
+                Image(systemName: deviceIcon)
+                    .font(.system(size: 13, weight: .medium)).foregroundStyle(connected ? Theme.amber : Theme.warm500)
+                    .frame(width: 28, height: 28).background((connected ? Theme.amber : Theme.warm400).opacity(0.16), in: .rect(cornerRadius: Theme.Radius.card))
                 VStack(alignment: .leading, spacing: 2) {
                     Text("设备与同步").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.warm900)
                         .lineLimit(1).minimumScaleFactor(0.8)
                     HStack(spacing: 4) {
                         Circle().fill(statusColor).frame(width: 6, height: 6)
-                        Text(status).font(.system(size: 10.5)).foregroundStyle((store.link == .ready || showCard) && store.wifi == nil && store.recState == .idle ? Theme.ok : Theme.warm500).lineLimit(1)
+                        Text(status).font(.system(size: 10.5)).foregroundStyle(connected && store.wifi == nil && store.recState == .idle ? Theme.ok : Theme.warm500).lineLimit(1)
                     }
                     if let deviceName {
                         Text(deviceName).font(.system(size: 10.5)).foregroundStyle(Theme.warm700)
@@ -610,6 +653,7 @@ struct DeviceChip: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if let pull = store.pull { ProgressView(value: pull.fraction).progressViewStyle(.circular).controlSize(.small) }
+                else if showDNote, store.dnoteSyncing { ProgressView().progressViewStyle(.circular).controlSize(.small) }
                 else if showCard, let p = store.card.progress { ProgressView(value: p.fraction).progressViewStyle(.circular).controlSize(.small) }
             }
             .padding(.horizontal, 9).padding(.vertical, 11)
@@ -622,16 +666,25 @@ struct DeviceChip: View {
         .help(deviceName.map { String(localized: "\($0)：\(status)") } ?? status)
     }
 
-    /// 录音豆没连上、得到录音卡连着：这张卡片显示录音卡。
-    private var showCard: Bool { store.link != .ready && store.card.link == .ready }
+    private var showDNote: Bool { store.link != .ready && store.dnoteConnected }
+    private var showCard: Bool { store.link != .ready && !store.dnoteConnected && store.card.link == .ready }
+
+    private var deviceIcon: String {
+        if showDNote { return Recording.Source.dnote.icon }
+        if showCard { return Recording.Source.card.icon }
+        return Recording.Source.bean.icon
+    }
 
     private var deviceName: String? {
+        if store.link == .ready { return store.displayDeviceName }
+        if showDNote { return store.dnoteDeviceName }
         if showCard { return store.card.name }
-        return store.link == .ready ? store.displayDeviceName : nil
+        return nil
     }
 
     private var status: String {
         if store.wifi != nil { return String(localized: "Wi‑Fi 快传中") }
+        if showDNote { return store.dnoteSyncing ? String(localized: "正在复制…") : String(localized: "已连接") }
         if showCard { return store.card.progress != nil ? String(localized: "正在下载") : String(localized: "已连接") }
         switch store.link {
         case .ready:
@@ -648,7 +701,7 @@ struct DeviceChip: View {
 
     private var statusColor: Color {
         if store.wifi != nil { return Theme.accent }
-        if showCard { return Theme.ok }
+        if showDNote || showCard { return Theme.ok }
         if store.link == .ready { return store.info?.recording == true ? Theme.rec : Theme.ok }
         return .secondary.opacity(0.5)
     }
@@ -1139,7 +1192,7 @@ struct RecordingsView: View {
         if quick != .all { return quick.emptyHint }
         if source != nil { return String(localized: "在「来源」里换回「全部来源」，就能看到其它录音。") }
         switch nav.route {
-        case .materials: return String(localized: "把抖音、B 站、YouTube 这些视频链接贴到左边的框里，豆仓会下载声音、转成文字稿，再整理成纪要。")
+        case .materials: return String(localized: "把抖音、B 站、YouTube 这些视频链接贴到左边的框里，闻笺会下载声音、转成文字稿，再整理成纪要。")
         case .project: return String(localized: "在录音上右键「移到项目」，或在「录音」页点「选择」，一次移入多条。")
         case .tag: return String(localized: "在录音详情的标题下面点「＋ 标签」，就能给它加上。")
         default: return String(localized: "整理过的录音会自动归到对应的场景。")
@@ -1498,31 +1551,40 @@ struct RecordingDetail: View {
 
     /// 顶上一块：场景、时间、一排工具；下面是标题和三个页签。
     private var header: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 8) {
-                Menu {
-                    ForEach(Scene.allCases) { s in
-                        Button { store.setScene(recording.id, s) } label: {
-                            Label { Text(s.name) } icon: { s.icon }
+        VStack(alignment: .leading, spacing: 14) {
+            // Keep metadata pills and concise toolbar actions uncrowded; place time/duration on a
+            // dedicated quiet row below so narrow windows never truncate the timestamp (Apple HIG).
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Menu {
+                        ForEach(Scene.allCases) { s in
+                            Button { store.setScene(recording.id, s) } label: {
+                                Label { Text(s.name) } icon: { s.icon }
+                            }
                         }
+                    } label: {
+                        Label {
+                            Text(recording.scene?.name ?? String(localized: "未分类"))
+                        } icon: {
+                            recording.scene?.icon ?? Image(systemName: "tag")
+                        }
+                            .font(.system(size: 12, weight: .semibold)).labelStyle(.titleAndIcon)
+                            .foregroundStyle(Theme.warm700)
+                            .padding(.horizontal, 10).padding(.vertical, 4)
+                            .background(Theme.warm100, in: .rect(cornerRadius: Theme.Radius.card))
                     }
-                } label: {
-                    Label {
-                        Text(recording.scene?.name ?? String(localized: "未分类"))
-                    } icon: {
-                        recording.scene?.icon ?? Image(systemName: "tag")
-                    }
-                        .font(.system(size: 12, weight: .semibold)).labelStyle(.titleAndIcon)
-                        .foregroundStyle(Theme.warm700)
-                        .padding(.horizontal, 10).padding(.vertical, 4)
-                        .background(Theme.warm100, in: .rect(cornerRadius: Theme.Radius.card))
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                    .help("场景是自动判断的，判断错了可以在这里改")
+                    if !recording.isMaterial { SourceBadge(recording: recording, detailed: true).font(.system(size: 12, weight: .medium)) }
+                    Spacer(minLength: 12)
+                    tools
                 }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                .help("场景是自动判断的，判断错了可以在这里改")
-                if !recording.isMaterial { SourceBadge(recording: recording, detailed: true).font(.system(size: 12, weight: .medium)) }
-                Text(subtitle).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.warm500).lineLimit(1)
-                Spacer(minLength: 8)
-                tools
+                if !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Theme.warm500)
+                        .lineLimit(1)
+                }
             }
             HStack(alignment: .center, spacing: 16) {
                 // 标题长的时候折成两行，不被右边的页签挤掉
@@ -1541,13 +1603,10 @@ struct RecordingDetail: View {
         .background(Theme.surface.opacity(0.9))
     }
 
-    /// 右上角一排：重新整理、导出、星标、AI 起标题、更多、删除。
+    /// Top-right actions kept concise (<= 3 icons): Export, Star, and More (secondary + destructive
+    /// actions separated by a Divider at the bottom of the More menu per Apple HIG).
     private var tools: some View {
         HStack(spacing: 4) {
-            if recording.downloaded, recording.transcript != nil {
-                IconTool("arrow.triangle.2.circlepath", help: String(localized: "用分析模型重新判断场景、整理纪要")) { store.process(recording.id) }
-                    .disabled(store.stages[recording.id] != nil)
-            }
             if recording.downloaded {
                 IconMenu("square.and.arrow.up", help: String(localized: "导出")) {
                     Button("导出为 Markdown…") { store.exportMarkdown([recording]) }.disabled(!recording.isAnalyzed)
@@ -1560,42 +1619,50 @@ struct RecordingDetail: View {
             }
             IconTool(recording.starred ? "star.fill" : "star", help: recording.starred ? String(localized: "取消星标") : String(localized: "标为星标"),
                      tint: recording.starred ? Theme.accent : nil) { store.toggleStar(recording.id) }
-            if recording.transcript != nil {
-                IconTool("wand.and.sparkles", help: String(localized: "让 AI 重新起标题")) { store.retitle(recording.id) }
-                    .disabled(!store.analysisAvailable || store.retitling.contains(recording.id))
-            }
-            if recording.downloaded {
+            if recording.downloaded || recording.onDevice {
                 IconMenu("ellipsis", help: String(localized: "更多")) {
-                    Menu("移到项目") { ProjectMenuItems(ids: [recording.id]) }
-                    Divider()
-                    Button("重新整理纪要") { store.process(recording.id) }.disabled(recording.transcript == nil)
-                    Button("重新转写") { store.process(recording.id, retranscribe: true) }.disabled(recording.textOnly)
-                    Button(store.settings.asrConfig == nil ? "交给云端重转（先在设置里配好云端转写）" : "交给云端重转") {
-                        store.process(recording.id, retranscribe: true, cloud: true)
-                    }
-                    .disabled(recording.textOnly || store.settings.asrConfig == nil || store.settings.engine == .cloud)
-                    if recording.isMaterial {
+                    if recording.downloaded {
+                        Menu("移到项目") { ProjectMenuItems(ids: [recording.id]) }
                         Divider()
-                        if store.hasVideo(recording.id) {
-                            Button("删掉画面（保留声音和文字稿）") { store.removeVideo(recording.id) }
-                        } else {
-                            Button(store.videoWorking.contains(recording.id) ? "正在下载画面…" : "下载画面（最高 720p）") { store.fetchVideo(recording.id) }
-                                .disabled(store.videoWorking.contains(recording.id) || recording.source == nil)
+                        Button("让 AI 重新起标题") { store.retitle(recording.id) }
+                            .disabled(recording.transcript == nil || !store.analysisAvailable || store.retitling.contains(recording.id))
+                        Button("重新整理纪要") { store.process(recording.id) }
+                            .disabled(recording.transcript == nil || store.stages[recording.id] != nil)
+                        Button("重新转写") { store.process(recording.id, retranscribe: true) }
+                            .disabled(recording.textOnly || store.stages[recording.id] != nil)
+                        Button(store.settings.asrConfig == nil ? "交给云端重转（先在设置里配好云端转写）" : "交给云端重转") {
+                            store.process(recording.id, retranscribe: true, cloud: true)
+                        }
+                        .disabled(recording.textOnly || store.settings.asrConfig == nil || store.settings.engine == .cloud || store.stages[recording.id] != nil)
+                        if recording.isMaterial {
+                            Divider()
+                            if store.hasVideo(recording.id) {
+                                Button("删掉画面（保留声音和文字稿）") { store.removeVideo(recording.id) }
+                            } else {
+                                Button(store.videoWorking.contains(recording.id) ? "正在下载画面…" : "下载画面（最高 720p）") { store.fetchVideo(recording.id) }
+                                    .disabled(store.videoWorking.contains(recording.id) || recording.source == nil)
+                            }
+                        }
+                        Divider()
+                        if let source = recording.source, let url = URL(string: source) {
+                            Button("打开原链接") { NSWorkspace.shared.open(url) }
+                            Button("拷贝原链接") { copy(source) }
+                        }
+                        if !recording.textOnly { Button("在访达中显示音频") { store.reveal(recording.id) } }
+                        if let url = FeishuSync.shared.link(for: recording.id) { Button("在飞书妙记里打开") { NSWorkspace.shared.open(url) } }
+                    }
+                    if recording.downloaded || recording.onDevice {
+                        Divider()
+                        if recording.downloaded {
+                            Button("移到最近删除", role: .destructive) { store.trashWithUndo([recording.id]) }
+                                .disabled(store.recState != .idle)
+                        }
+                        if recording.onDevice {
+                            Button("从录音豆删除…", role: .destructive) { nav.confirmDeviceDelete = true }
+                                .disabled(store.link != .ready || store.recState != .idle)
                         }
                     }
-                    Divider()
-                    if let source = recording.source, let url = URL(string: source) {
-                        Button("打开原链接") { NSWorkspace.shared.open(url) }
-                        Button("拷贝原链接") { copy(source) }
-                    }
-                    if recording.origin == nil { Button("在访达中显示音频") { store.reveal(recording.id) } }
-                    if let url = FeishuSync.shared.link(for: recording.id) { Button("在飞书妙记里打开") { NSWorkspace.shared.open(url) } }
                 }
-                .disabled(store.stages[recording.id] != nil)
-            }
-            IconMenu("trash", help: String(localized: "删除"), danger: true) {
-                if recording.downloaded { Button("移到最近删除") { store.trashWithUndo([recording.id]) } }
-                if recording.onDevice { Button("从录音豆删除…") { nav.confirmDeviceDelete = true } }
             }
         }
     }
@@ -1611,7 +1678,7 @@ struct RecordingDetail: View {
             parts.append(thisYear ? d.formatted(.dateTime.month().day().hour().minute()) : d.formatted(.dateTime.year().month().day().hour().minute()))
         }
         if !recording.textOnly { parts.append(spokenDuration(recording.duration)) }
-        return "•  " + parts.joined(separator: "  •  ")
+        return parts.joined(separator: "  ·  ")
     }
 
     private func processing(_ stage: BeanStore.Stage) -> some View {
@@ -2560,14 +2627,24 @@ struct DeviceView: View {
     @State private var justPaired = false
 
     var body: some View {
-        // 这一页内容不多：摆在页面正中间，不贴着左上角留一大片空
-        GeometryReader { page in
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("录音设备")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 4)
                 switch store.link {
                 case .ready: connected
-                case .off: ContentUnavailableView("蓝牙没打开", systemImage: "antenna.radiowaves.left.and.right.slash", description: Text("请在菜单栏或系统设置里打开蓝牙。"))
-                case .unauthorized: ContentUnavailableView("没有蓝牙权限", systemImage: "lock", description: Text("请到 系统设置 → 隐私与安全性 → 蓝牙 里允许「豆仓」。"))
+                case .off:
+                    Card {
+                        Label("蓝牙没打开：请在菜单栏或系统设置里打开蓝牙后再连接录音设备。", systemImage: "antenna.radiowaves.left.and.right.slash")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                case .unauthorized:
+                    Card {
+                        Label("没有蓝牙权限：请到 系统设置 → 隐私与安全性 → 蓝牙 里允许「闻笺」。", systemImage: "lock")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
                 case .connecting: connecting
                 case .idle, .scanning: scanner
                 }
@@ -2575,68 +2652,109 @@ struct DeviceView: View {
                 // D·NOTE 录音卡，经闻笺的 ReviveKit 只读复制（App/DNote，docs/adr/014）
                 DNotePanel()
                 #endif
-                // 得到 AI 录音卡：和录音豆各连各的（CardViews.swift）
+                // 得到 AI 录音卡：与录音豆、D·NOTE 录音卡采用统一的硬件卡片契约（CardViews.swift）
                 CardPanel()
+
+                Text("云端同步")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 6)
+                    .padding(.leading, 4)
                 // 手机 App 把录音同步进飞书后，从飞书拉回来（FeishuPanel.swift）
                 FeishuPanel()
+
                 Button("诊断日志") { openWindow(id: "log") }.buttonStyle(.plain).foregroundStyle(.tertiary).font(.caption)
                     .frame(maxWidth: .infinity)
+                    .padding(.top, 4)
             }
             .padding(24)
             .frame(maxWidth: 680, alignment: .leading)
-            .frame(maxWidth: .infinity, minHeight: page.size.height, alignment: .center)
-        }
+            .frame(maxWidth: .infinity, alignment: .top)
         }
         .navigationTitle("设备与同步")
     }
 
     private var connecting: some View {
         Card {
-            VStack(spacing: 14) {
-                Radar(active: true, found: true)
-                Text(store.waitingForKnownDevice ? "正在等「\(store.displayDeviceName)」出现" : "正在连接…").font(.headline)
-                Text("把录音豆从充电盒里取出来，放在电脑旁边。\n手机连着它的话，先关掉手机蓝牙。")
-                    .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                Button("取消") { store.disconnect() }
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .center, spacing: 12) {
+                    Image(systemName: Recording.Source.bean.icon)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(Theme.amber)
+                        .frame(width: 40, height: 40)
+                        .background(Theme.amber.opacity(0.16), in: .rect(cornerRadius: Theme.Radius.card))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("录音豆").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.warm900)
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.mini)
+                            Text(store.waitingForKnownDevice ? "正在等「\(store.displayDeviceName)」出现" : "正在连接…")
+                                .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: 12)
+                    Button("取消") { store.disconnect() }
+                }
+                Text("把录音豆从充电盒取出放在电脑旁；若手机连着它，请先关掉手机蓝牙。")
+                    .font(.caption).foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxWidth: .infinity)
         }
     }
 
     private var scanner: some View {
         Card {
             let beans = store.found.filter(\.isBean)
-            VStack(spacing: 14) {
-                Radar(active: store.link == .scanning, found: !beans.isEmpty)
-                Text(beans.isEmpty ? (store.link == .scanning ? "正在找附近的录音豆" : "连接录音豆") : (beans.count == 1 ? "找到了，正在连接…" : "找到 \(beans.count) 颗，选一颗"))
-                    .font(.headline)
-                    .contentTransition(.opacity)
-                if beans.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        step("1", String(localized: "把录音豆从充电盒里取出来"))
-                        step("2", String(localized: "放在电脑旁边"))
-                        step("3", String(localized: "手机连着它的话，先关掉手机蓝牙"))
-                    }
-                    .padding(.top, 2)
-                }
-                ForEach(beans) { device in
-                    Button { store.autoConnectAllowed = true; store.connect(device) } label: {
-                        HStack {
-                            Image(systemName: "mic.circle.fill").font(.title2).foregroundStyle(Theme.accent)
-                            Text(device.name).fontWeight(.medium)
-                            Spacer()
-                            Text("连接").foregroundStyle(Theme.accent)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .center, spacing: 12) {
+                    Image(systemName: Recording.Source.bean.icon)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(Theme.warm700)
+                        .frame(width: 40, height: 40)
+                        .background(Theme.warm100, in: .rect(cornerRadius: Theme.Radius.card))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("录音豆").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.warm900)
+                        HStack(spacing: 6) {
+                            if store.link == .scanning {
+                                ProgressView().controlSize(.mini)
+                            } else {
+                                Circle().fill(.secondary.opacity(0.5)).frame(width: 7, height: 7).accessibilityHidden(true)
+                            }
+                            Text(beans.isEmpty
+                                 ? (store.link == .scanning ? String(localized: "正在找附近的录音豆…") : String(localized: "未连接"))
+                                 : (beans.count == 1 ? String(localized: "找到了，正在连接…") : String(localized: "找到 \(beans.count) 颗，选一颗")))
+                                .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                                .contentTransition(.opacity)
                         }
-                        .padding(10).glassEffect(.regular.interactive(), in: .rect(cornerRadius: Theme.Radius.card)).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .transition(.scale(scale: 0.9).combined(with: .opacity))
+                    Spacer(minLength: 12)
+                    Button(store.link == .scanning ? "停止搜索" : "开始搜索") {
+                        if store.link == .scanning { store.stopScan() } else { store.autoConnectAllowed = true; store.scan() }
+                    }
                 }
-                Button(store.link == .scanning ? "停止搜索" : "开始搜索") {
-                    if store.link == .scanning { store.stopScan() } else { store.autoConnectAllowed = true; store.scan() }
+                if beans.isEmpty {
+                    Text("把录音豆从充电盒取出放在电脑旁；若手机连着它，请先关掉手机蓝牙。")
+                        .font(.caption).foregroundStyle(.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    VStack(spacing: 8) {
+                        ForEach(beans) { device in
+                            Button { store.autoConnectAllowed = true; store.connect(device) } label: {
+                                HStack {
+                                    Image(systemName: "mic.circle.fill").font(.title3).foregroundStyle(Theme.accent)
+                                    Text(device.name).fontWeight(.medium)
+                                    Spacer()
+                                    Text("连接").foregroundStyle(Theme.accent)
+                                }
+                                .padding(10).glassEffect(.regular.interactive(), in: .rect(cornerRadius: Theme.Radius.card)).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .transition(.scale(scale: 0.96).combined(with: .opacity))
+                        }
+                    }
                 }
             }
-            .frame(maxWidth: .infinity)
             .animation(.spring(response: 0.4, dampingFraction: 0.8), value: beans.count)
         }
         .onAppear { if store.link == .idle, store.autoConnectAllowed { store.scan() } }

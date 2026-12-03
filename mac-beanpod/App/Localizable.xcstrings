@@ -1,212 +1,15 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
-    "在录音上右键「移到项目」，或在「录音」页点「选择」，一次移入多条。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Right-click a recording and choose “Move to Project,” or click Select in Recordings to move several at once."
-          }
-        }
-      }
+    "": {
+      "shouldTranslate": false
     },
-    "支持抖音、B 站、YouTube、TikTok、X 等公开内容。导入后在「链接素材」中查看。": {
+    "\n原来的文字稿和纪要都留着没动，可以再试一次。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Import public content from Douyin, Bilibili, YouTube, TikTok, X, and other sites. Find imports in Linked Media."
-          }
-        }
-      }
-    },
-    "设备与同步": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Devices & Sync"
-          }
-        }
-      }
-    },
-    "链接素材": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Linked Media"
-          }
-        }
-      }
-    },
-    "搜索「%@」": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Search %@"
-          }
-        }
-      }
-    },
-    "试试其他关键词，或到知识库搜索录音和链接素材。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Try other keywords, or search recordings and linked media in the Knowledge Base."
-          }
-        }
-      }
-    },
-    "查看链接素材": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "View Linked Media"
-          }
-        }
-      }
-    },
-    "从文件导入": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Import Files"
-          }
-        }
-      }
-    },
-    "已有文字稿，可以在搜索框里找原话。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Transcripts are ready. Use search to find the original words."
-          }
-        }
-      }
-    },
-    "录音转成文字后，可以在这里找原话。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Once a recording is transcribed, you can search for the original words here."
-          }
-        }
-      }
-    },
-    "音频写不进磁盘": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The audio could not be saved to disk"
-          }
-        }
-      }
-    },
-    "录音库索引写不进磁盘": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The library index could not be saved to disk"
-          }
-        }
-      }
-    },
-    "选择音频、视频或文字文件。导入后可在录音列表找到。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose audio, video, or text files. Find imported files in Recordings."
-          }
-        }
-      }
-    },
-    "已导入 %lld 条。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Imported %lld."
-          }
-        }
-      }
-    },
-    "未能导入文件": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Could Not Import Files"
-          }
-        }
-      }
-    },
-    "已导入 %lld 条，%lld 条未导入": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Imported %1$lld. Failed to import %2$lld."
-          }
-        }
-      }
-    },
-    "原文件仍在原位置。请检查文件格式或磁盘空间。重试时，只重新选择未导入的文件。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The original files are still in place. Check the format or available disk space. When retrying, select only the files that failed."
-          }
-        }
-      }
-    },
-    "%@\n原始音轨没有删，在「%@」。腾出空间后可以把它们导入。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$@\nThe original tracks are in “%2$@.” Free some disk space and import them again."
-          }
-        }
-      }
-    },
-    "缺少 Qwen 模型，暂用系统语音识别。请先下载模型。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Using system speech recognition because the Qwen model is missing. Download the model to use Qwen."
-          }
-        }
-      }
-    },
-    "缺少 llama-server，暂用系统语音识别。请在本机运行环境中安装或指定程序位置。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Using system speech recognition because llama-server is missing. Install it or select its path in the local runtime settings."
-          }
-        }
-      }
-    },
-    "没有识别到语音。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No speech was recognized."
+            "value": "\nThe existing transcript and notes are untouched. You can try again."
           }
         }
       }
@@ -217,59 +20,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "\nSaved through %@. You can resume transcription."
-          }
-        }
-      }
-    },
-    "转写未完成，已保存到 %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Transcription incomplete. Saved through %@."
-          }
-        }
-      }
-    },
-    "继续转写": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Resume transcription"
-          }
-        }
-      }
-    },
-    "正在转写 %lld%%": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Transcribing %lld%%"
-          }
-        }
-      }
-    },
-    "正在转写": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Transcribing…"
-          }
-        }
-      }
-    },
-    "": {
-      "shouldTranslate": false
-    },
-    "\n原来的文字稿和纪要都留着没动，可以再试一次。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "\nThe existing transcript and notes are untouched. You can try again."
           }
         }
       }
@@ -404,6 +154,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%.1f hr"
+          }
+        }
+      }
+    },
+    "%@\n原始音轨没有删，在「%@」。腾出空间后可以把它们导入。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@\nThe original tracks are in “%2$@.” Free some disk space and import them again."
           }
         }
       }
@@ -612,12 +372,12 @@
         }
       }
     },
-    "%@上次在豆仓登录的腾讯元宝过期了，再扫一次码。": {
+    "%@上次在闻笺登录的腾讯元宝过期了，再扫一次码。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@Your Tencent Yuanbao sign-in in BeanPod has expired. Scan the code again."
+            "value": "%@Your Tencent Yuanbao sign-in in Wenjian has expired. Scan the code again."
           }
         }
       }
@@ -702,12 +462,12 @@
         }
       }
     },
-    "%@要登录之后才给看这条内容。可以用别的工具把它下载成文件，再拖进豆仓的窗口。": {
+    "%@要登录之后才给看这条内容。可以用别的工具把它下载成文件，再拖进闻笺的窗口。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ only shows this content after you sign in. You can download it as a file with another tool, then drag it into the BeanPod window."
+            "value": "%@ only shows this content after you sign in. You can download it as a file with another tool, then drag it into the Wenjian window."
           }
         }
       }
@@ -722,12 +482,12 @@
         }
       }
     },
-    "%@视频号网页版不给下载地址，豆仓借腾讯元宝的视频号解析拿视频。在下面点「登录」用微信扫码，登好了点右边的按钮%@。只要登一次。": {
+    "%@视频号网页版不给下载地址，闻笺借腾讯元宝的视频号解析拿视频。在下面点「登录」用微信扫码，登好了点右边的按钮%@。只要登一次。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@The WeChat Channels website doesn't give a download link, so BeanPod gets the video through Tencent Yuanbao's Channels parser. Click “Sign In” below and scan with WeChat; once signed in, click the button on the right%@. You only need to do this once."
+            "value": "%@The WeChat Channels website doesn't give a download link, so Wenjian gets the video through Tencent Yuanbao's Channels parser. Click “Sign In” below and scan with WeChat; once signed in, click the button on the right%@. You only need to do this once."
           }
         }
       }
@@ -1402,22 +1162,22 @@
         }
       }
     },
-    "Claude、Codex 这些助手连上后，可以直接问豆仓里的录音、纪要和待办。": {
+    "Claude、Codex 这些助手连上后，可以直接问闻笺里的录音、纪要和待办。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Once assistants like Claude and Codex are connected, they can ask about recordings, notes and to-dos in BeanPod directly."
+            "value": "Once assistants like Claude and Codex are connected, they can ask about recordings, notes and to-dos in Wenjian directly."
           }
         }
       }
     },
-    "Claude、Codex、OpenClaw、Grok Bot 都可以。连上后在它们那边就能直接问豆仓里的录音和待办。": {
+    "Claude、Codex、OpenClaw、Grok Bot 都可以。连上后在它们那边就能直接问闻笺里的录音和待办。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude, Codex, OpenClaw and Grok Bot all work. Once connected, you can ask about recordings and to-dos in BeanPod directly from them."
+            "value": "Claude, Codex, OpenClaw and Grok Bot all work. Once connected, you can ask about recordings and to-dos in Wenjian directly from them."
           }
         }
       }
@@ -1442,12 +1202,12 @@
         }
       }
     },
-    "Grok Bot 只认网址：拷贝豆仓的地址，到它的设置里粘贴。豆仓要开着才连得上": {
+    "Grok Bot 只认网址：拷贝闻笺的地址，到它的设置里粘贴。闻笺要开着才连得上": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Grok Bot only takes a URL: copy BeanPod's address and paste it in its settings. BeanPod must be open to connect"
+            "value": "Grok Bot only takes a URL: copy Wenjian's address and paste it in its settings. Wenjian must be open to connect"
           }
         }
       }
@@ -2263,7 +2023,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "BeanPod works without them: only the feature for a missing permission is unavailable; everything else works as usual."
+            "value": "Wenjian works without them: only the feature for a missing permission is unavailable; everything else works as usual."
           }
         }
       }
@@ -2788,6 +2548,16 @@
         }
       }
     },
+    "从文件导入": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import Files"
+          }
+        }
+      }
+    },
     "从文件导入…": {
       "localizations": {
         "en": {
@@ -2804,26 +2574,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Audio imported from a file"
-          }
-        }
-      }
-    },
-    "从豆仓移除": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Remove from BeanPod"
-          }
-        }
-      }
-    },
-    "从豆仓移除「%@」？": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Remove “%@” from BeanPod?"
           }
         }
       }
@@ -2948,6 +2698,26 @@
         }
       }
     },
+    "从闻笺移除": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove from Wenjian"
+          }
+        }
+      }
+    },
+    "从闻笺移除「%@」？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove “%@” from Wenjian?"
+          }
+        }
+      }
+    },
     "从飞书妙记拉回了 %lld 条录音": {
       "localizations": {
         "en": {
@@ -3010,12 +2780,12 @@
         }
       }
     },
-    "会打开浏览器，在网页上点「允许并连接」。豆仓不经手你的密码。": {
+    "会打开浏览器，在网页上点「允许并连接」。闻笺不经手你的密码。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Opens your browser — click “Allow and Connect” on the page. BeanPod never sees your password."
+            "value": "Opens your browser — click “Allow and Connect” on the page. Wenjian never sees your password."
           }
         }
       }
@@ -3550,12 +3320,12 @@
         }
       }
     },
-    "关着的时候，豆仓不会监听任何按键。": {
+    "关着的时候，闻笺不会监听任何按键。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "When off, BeanPod doesn't listen to any keys."
+            "value": "When off, Wenjian doesn't listen to any keys."
           }
         }
       }
@@ -3570,12 +3340,12 @@
         }
       }
     },
-    "其中 %lld 条豆仓还没下载过。": {
+    "其中 %lld 条闻笺还没下载过。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld of them were never downloaded to BeanPod."
+            "value": "%lld of them were never downloaded to Wenjian."
           }
         }
       }
@@ -3962,12 +3732,12 @@
         }
       }
     },
-    "到 Grok Bot 的设置里把豆仓那一条删掉就行。": {
+    "到 Grok Bot 的设置里把闻笺那一条删掉就行。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Just delete the BeanPod entry in Grok Bot's settings."
+            "value": "Just delete the Wenjian entry in Grok Bot's settings."
           }
         }
       }
@@ -3982,12 +3752,12 @@
         }
       }
     },
-    "到系统设置的「隐私与安全性 → 麦克风」里把豆仓打开，再点一次录音。": {
+    "到系统设置的「隐私与安全性 → 麦克风」里把闻笺打开，再点一次录音。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Turn on BeanPod under “Privacy & Security → Microphone” in System Settings, then click Record again."
+            "value": "Turn on Wenjian under “Privacy & Security → Microphone” in System Settings, then click Record again."
           }
         }
       }
@@ -4224,6 +3994,16 @@
         }
       }
     },
+    "原文件仍在原位置。请检查文件格式或磁盘空间。重试时，只重新选择未导入的文件。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The original files are still in place. Check the format or available disk space. When retrying, select only the files that failed."
+          }
+        }
+      }
+    },
     "去打开": {
       "localizations": {
         "en": {
@@ -4444,12 +4224,12 @@
         }
       }
     },
-    "只从豆仓里去掉。这张照片在你 Renoise 账号里的素材不会被删除。": {
+    "只从闻笺里去掉。这张照片在你 Renoise 账号里的素材不会被删除。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Removes it from BeanPod only. This photo's asset in your Renoise account won't be deleted."
+            "value": "Removes it from Wenjian only. This photo's asset in your Renoise account won't be deleted."
           }
         }
       }
@@ -4614,12 +4394,12 @@
         }
       }
     },
-    "只认网址的填（豆仓开着时才有）：": {
+    "只认网址的填（闻笺开着时才有）：": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "For tools that only take a URL (available while BeanPod is open):"
+            "value": "For tools that only take a URL (available while Wenjian is open):"
           }
         }
       }
@@ -4944,12 +4724,12 @@
         }
       }
     },
-    "在 Claude Code 里说：「查一下豆仓里昨天的会议，把待办列出来」": {
+    "在 Claude Code 里说：「查一下闻笺里昨天的会议，把待办列出来」": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "In Claude Code, say: “Check yesterday's meeting in BeanPod and list the to-dos”"
+            "value": "In Claude Code, say: “Check yesterday's meeting in Wenjian and list the to-dos”"
           }
         }
       }
@@ -4964,32 +4744,32 @@
         }
       }
     },
-    "在 Claude 里说：「豆仓里关于新品发布都说过什么？」": {
+    "在 Claude 里说：「闻笺里关于新品发布都说过什么？」": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "In Claude, say: “What has been said in BeanPod about the new product launch?”"
+            "value": "In Claude, say: “What has been said in Wenjian about the new product launch?”"
           }
         }
       }
     },
-    "在 Codex 里说：「把豆仓里最新一条录音的脚本拿出来，做成网页」": {
+    "在 Codex 里说：「把闻笺里最新一条录音的脚本拿出来，做成网页」": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "In Codex, say: “Take the script from the latest recording in BeanPod and make it a web page”"
+            "value": "In Codex, say: “Take the script from the latest recording in Wenjian and make it a web page”"
           }
         }
       }
     },
-    "在 Grok Bot 里添加上面的地址，然后说：「搜一下豆仓里提到黄仁勋的录音」": {
+    "在 Grok Bot 里添加上面的地址，然后说：「搜一下闻笺里提到黄仁勋的录音」": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add the address above in Grok Bot, then say: “Search BeanPod for recordings that mention Jensen Huang”"
+            "value": "Add the address above in Grok Bot, then say: “Search Wenjian for recordings that mention Jensen Huang”"
           }
         }
       }
@@ -5104,6 +4884,16 @@
         }
       }
     },
+    "在录音上右键「移到项目」，或在「录音」页点「选择」，一次移入多条。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Right-click a recording and choose “Move to Project,” or click Select in Recordings to move several at once."
+          }
+        }
+      }
+    },
     "在录音详情的标题下面点「＋ 标签」，就能给它加上。": {
       "localizations": {
         "en": {
@@ -5134,12 +4924,12 @@
         }
       }
     },
-    "在微信里对它说：「帮我查豆仓，这周答应了谁什么事」": {
+    "在微信里对它说：「帮我查闻笺，这周答应了谁什么事」": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "In WeChat, tell it: “Check BeanPod — what did I promise to whom this week?”"
+            "value": "In WeChat, tell it: “Check Wenjian — what did I promise to whom this week?”"
           }
         }
       }
@@ -5194,22 +4984,22 @@
         }
       }
     },
-    "在豆仓里删掉过，不会再自动拉回": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Deleted in BeanPod; won't be pulled back automatically"
-          }
-        }
-      }
-    },
     "在这台 Mac 上运行，录音不会上传。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Runs on this Mac. Recordings aren't uploaded."
+          }
+        }
+      }
+    },
+    "在闻笺里删掉过，不会再自动拉回": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deleted in Wenjian; won't be pulled back automatically"
           }
         }
       }
@@ -5294,12 +5084,12 @@
         }
       }
     },
-    "声音下下来了，但豆仓读不出这个音频文件。": {
+    "声音下下来了，但闻笺读不出这个音频文件。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The audio was downloaded, but BeanPod can't read the file."
+            "value": "The audio was downloaded, but Wenjian can't read the file."
           }
         }
       }
@@ -5324,12 +5114,12 @@
         }
       }
     },
-    "复制了抖音、B 站、YouTube 这些链接，切回豆仓时提示一键导入。只看链接，不存剪贴板内容。": {
+    "复制了抖音、B 站、YouTube 这些链接，切回闻笺时提示一键导入。只看链接，不存剪贴板内容。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "When you copy a Douyin, Bilibili or YouTube link, BeanPod offers one-click import when you switch back. Only the link is checked; clipboard contents aren't stored."
+            "value": "When you copy a Douyin, Bilibili or YouTube link, Wenjian offers one-click import when you switch back. Only the link is checked; clipboard contents aren't stored."
           }
         }
       }
@@ -5494,12 +5284,12 @@
         }
       }
     },
-    "它还没下载到豆仓，删了就没有了。": {
+    "它还没下载到闻笺，删了就没有了。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "It hasn't been downloaded to BeanPod yet. Once deleted, it's gone."
+            "value": "It hasn't been downloaded to Wenjian yet. Once deleted, it's gone."
           }
         }
       }
@@ -5664,12 +5454,12 @@
         }
       }
     },
-    "导入要登录才能看的内容时，豆仓会弹出登录窗口让你自己登录。登录状态只存在这台 Mac 上。": {
+    "导入要登录才能看的内容时，闻笺会弹出登录窗口让你自己登录。登录状态只存在这台 Mac 上。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "When importing content that requires sign-in, BeanPod opens a sign-in window for you to sign in yourself. Sign-in state is stored only on this Mac."
+            "value": "When importing content that requires sign-in, Wenjian opens a sign-in window for you to sign in yourself. Sign-in state is stored only on this Mac."
           }
         }
       }
@@ -5924,12 +5714,12 @@
         }
       }
     },
-    "已在豆仓": {
+    "已在闻笺": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Already in BeanPod"
+            "value": "Already in Wenjian"
           }
         }
       }
@@ -5944,12 +5734,12 @@
         }
       }
     },
-    "已存进豆仓": {
+    "已存进闻笺": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Saved to BeanPod"
+            "value": "Saved to Wenjian"
           }
         }
       }
@@ -5974,12 +5764,32 @@
         }
       }
     },
-    "已安装 · 连没连上豆仓看不出来": {
+    "已安装 · 连没连上闻笺看不出来": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Installed · can't tell if it's connected to BeanPod"
+            "value": "Installed · can't tell if it's connected to Wenjian"
+          }
+        }
+      }
+    },
+    "已导入 %lld 条。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imported %lld."
+          }
+        }
+      }
+    },
+    "已导入 %lld 条，%lld 条未导入": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imported %1$lld. Failed to import %2$lld."
           }
         }
       }
@@ -6190,6 +6000,16 @@
         }
       }
     },
+    "已有文字稿，可以在搜索框里找原话。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcripts are ready. Use search to find the original words."
+          }
+        }
+      }
+    },
     "已用 %@": {
       "localizations": {
         "en": {
@@ -6252,22 +6072,22 @@
         }
       }
     },
-    "已经带着你在豆仓里的%@登录状态试过了，还是被拦下。可能是登录过期了（去设置的「连接」里清掉重新登录），也可能是%@改了接口。": {
+    "已经带着你在闻笺里的%@登录状态试过了，还是被拦下。可能是登录过期了（去设置的「连接」里清掉重新登录），也可能是%@改了接口。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Already tried with your %@ sign-in in BeanPod, and it was still blocked. The sign-in may have expired (clear it under Connections in Settings and sign in again), or %@ may have changed its API."
+            "value": "Already tried with your %@ sign-in in Wenjian, and it was still blocked. The sign-in may have expired (clear it under Connections in Settings and sign in again), or %@ may have changed its API."
           }
         }
       }
     },
-    "已经带着你在豆仓里的%@登录状态试过了，还是被拦在登录页。可能是登录过期了，去设置的「连接」里退出后重新登录。": {
+    "已经带着你在闻笺里的%@登录状态试过了，还是被拦在登录页。可能是登录过期了，去设置的「连接」里退出后重新登录。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Already tried with your %@ sign-in from BeanPod, but it's still stuck at the sign-in page. The sign-in may have expired. Sign out and sign in again under “Connections” in Settings."
+            "value": "Already tried with your %@ sign-in from Wenjian, but it's still stuck at the sign-in page. The sign-in may have expired. Sign out and sign in again under “Connections” in Settings."
           }
         }
       }
@@ -6312,12 +6132,12 @@
         }
       }
     },
-    "已经连上 %lld 个。在它们那边就能直接问豆仓里的内容。": {
+    "已经连上 %lld 个。在它们那边就能直接问闻笺里的内容。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld connected. You can ask about BeanPod content directly from them."
+            "value": "%lld connected. You can ask about Wenjian content directly from them."
           }
         }
       }
@@ -6332,12 +6152,12 @@
         }
       }
     },
-    "已连上你的飞书。手机 App 同步走的录音会在设备页列出来，可以拉回豆仓。": {
+    "已连上你的飞书。手机 App 同步走的录音会在设备页列出来，可以拉回闻笺。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Connected to your Feishu. Recordings taken by the phone app's sync are listed on the Devices page and can be pulled back into BeanPod."
+            "value": "Connected to your Feishu. Recordings taken by the phone app's sync are listed on the Devices page and can be pulled back into Wenjian."
           }
         }
       }
@@ -6462,12 +6282,12 @@
         }
       }
     },
-    "应该是，比如：豆仓": {
+    "应该是，比如：闻笺": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Should be, e.g. BeanPod"
+            "value": "Should be, e.g. Wenjian"
           }
         }
       }
@@ -6814,6 +6634,16 @@
         }
       }
     },
+    "录音库索引写不进磁盘": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The library index could not be saved to disk"
+          }
+        }
+      }
+    },
     "录音整理之后会自动归类到会议、访谈、销售等场景。": {
       "localizations": {
         "en": {
@@ -7104,16 +6934,6 @@
         }
       }
     },
-    "闻笺把录音变成文字和纪要。接下来几步把要准备的东西过一遍，几分钟就好；每一步都能先跳过。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wenjian turns recordings into transcripts and notes. The next few steps walk through what to set up and take just a few minutes. You can skip any step for now."
-          }
-        }
-      }
-    },
     "录音豆还没准备好，稍等一下": {
       "localizations": {
         "en": {
@@ -7232,6 +7052,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Recordings land here automatically once transcribed and summarized; no need to add them yourself. Then just ask."
+          }
+        }
+      }
+    },
+    "录音转成文字后，可以在这里找原话。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Once a recording is transcribed, you can search for the original words here."
           }
         }
       }
@@ -7568,22 +7398,22 @@
         }
       }
     },
-    "手机上的录音豆 App 先连上录音豆的话，录音会被同步进飞书、录音豆上就没有了。装好飞书命令行工具并授权后，豆仓能把它们拉回来。": {
+    "手机上的录音豆 App 先连上录音豆的话，录音会被同步进飞书、录音豆上就没有了。装好飞书命令行工具并授权后，闻笺能把它们拉回来。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "If the bean app on your phone connects to the bean first, recordings get synced into Feishu and disappear from the bean. With the Feishu command-line tool installed and authorized, BeanPod can pull them back."
+            "value": "If the bean app on your phone connects to the bean first, recordings get synced into Feishu and disappear from the bean. With the Feishu command-line tool installed and authorized, Wenjian can pull them back."
           }
         }
       }
     },
-    "手机上的录音豆 App 把录音同步到飞书后，录音豆上就没有了。豆仓从飞书把它们拉回来。": {
+    "手机上的录音豆 App 把录音同步到飞书后，录音豆上就没有了。闻笺从飞书把它们拉回来。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Once the bean's phone app syncs recordings to Feishu, they're gone from the bean. BeanPod pulls them back from Feishu."
+            "value": "Once the bean's phone app syncs recordings to Feishu, they're gone from the bean. Wenjian pulls them back from Feishu."
           }
         }
       }
@@ -7688,16 +7518,6 @@
         }
       }
     },
-    "打开豆仓": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open BeanPod"
-          }
-        }
-      }
-    },
     "打开这条录音": {
       "localizations": {
         "en": {
@@ -7714,6 +7534,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Open Connection Page…"
+          }
+        }
+      }
+    },
+    "打开闻笺": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Wenjian"
           }
         }
       }
@@ -7848,12 +7678,12 @@
         }
       }
     },
-    "把抖音、B 站、YouTube 这些视频链接贴到左边的框里，豆仓会下载声音、转成文字稿，再整理成纪要。": {
+    "把抖音、B 站、YouTube 这些视频链接贴到左边的框里，闻笺会下载声音、转成文字稿，再整理成纪要。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Paste video links from Douyin, Bilibili, YouTube and the like into the box on the left. BeanPod downloads the audio, transcribes it, and summarizes it into notes."
+            "value": "Paste video links from Douyin, Bilibili, YouTube and the like into the box on the left. Wenjian downloads the audio, transcribes it, and summarizes it into notes."
           }
         }
       }
@@ -7978,12 +7808,12 @@
         }
       }
     },
-    "拉回来的录音来源标成「飞书」。有音频的由豆仓自己转写整理；拿不到音频时先用飞书的文字稿。": {
+    "拉回来的录音来源标成「飞书」。有音频的由闻笺自己转写整理；拿不到音频时先用飞书的文字稿。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Recordings pulled back are marked with the source “Feishu”. Those with audio are transcribed and summarized by BeanPod; when audio isn't available, Feishu's transcript is used for now."
+            "value": "Recordings pulled back are marked with the source “Feishu”. Those with audio are transcribed and summarized by Wenjian; when audio isn't available, Feishu's transcript is used for now."
           }
         }
       }
@@ -8358,12 +8188,12 @@
         }
       }
     },
-    "接上之后，在你常用的 AI 助手里就能直接问豆仓里的录音、纪要和待办，也能让它们把内容存进豆仓。": {
+    "接上之后，在你常用的 AI 助手里就能直接问闻笺里的录音、纪要和待办，也能让它们把内容存进闻笺。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Once connected, you can ask your usual AI assistant about the recordings, notes and to-dos in BeanPod, and have it save things into BeanPod."
+            "value": "Once connected, you can ask your usual AI assistant about the recordings, notes and to-dos in Wenjian, and have it save things into Wenjian."
           }
         }
       }
@@ -8494,6 +8324,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Search titles, content, topics"
+          }
+        }
+      }
+    },
+    "搜索「%@」": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search %@"
           }
         }
       }
@@ -8648,6 +8488,16 @@
         }
       }
     },
+    "支持抖音、B 站、YouTube、TikTok、X 等公开内容。导入后在「链接素材」中查看。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import public content from Douyin, Bilibili, YouTube, TikTok, X, and other sites. Find imports in Linked Media."
+          }
+        }
+      }
+    },
     "收起": {
       "localizations": {
         "en": {
@@ -8678,12 +8528,12 @@
         }
       }
     },
-    "收起舞台，回到豆仓。录音不会停（Esc）": {
+    "收起舞台，回到闻笺。录音不会停（Esc）": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Close the stage and return to BeanPod. Recording keeps going (Esc)"
+            "value": "Close the stage and return to Wenjian. Recording keeps going (Esc)"
           }
         }
       }
@@ -9530,6 +9380,16 @@
         }
       }
     },
+    "未能导入文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could Not Import Files"
+          }
+        }
+      }
+    },
     "未设置": {
       "localizations": {
         "en": {
@@ -9778,6 +9638,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "View All Materials"
+          }
+        }
+      }
+    },
+    "查看链接素材": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View Linked Media"
           }
         }
       }
@@ -10548,6 +10418,26 @@
         }
       }
     },
+    "正在转写": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcribing…"
+          }
+        }
+      }
+    },
+    "正在转写 %lld%%": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcribing %lld%%"
+          }
+        }
+      }
+    },
     "正在转写整理。": {
       "localizations": {
         "en": {
@@ -10984,6 +10874,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nothing to pull back"
+          }
+        }
+      }
+    },
+    "没有识别到语音。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No speech was recognized."
           }
         }
       }
@@ -11800,12 +11700,12 @@
         }
       }
     },
-    "电脑里这段时间没有播放任何声音，或者系统没有把声音交给豆仓。": {
+    "电脑里这段时间没有播放任何声音，或者系统没有把声音交给闻笺。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nothing was playing on your Mac during this time, or macOS didn't pass the audio to BeanPod."
+            "value": "Nothing was playing on your Mac during this time, or macOS didn't pass the audio to Wenjian."
           }
         }
       }
@@ -12560,12 +12460,12 @@
         }
       }
     },
-    "系统要你亲自允许一次：到「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」里把豆仓打开，然后退出豆仓再重新打开。\n豆仓只取其中的声音，不会保存屏幕画面。": {
+    "系统要你亲自允许一次：到「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」里把闻笺打开，然后退出闻笺再重新打开。\n闻笺只取其中的声音，不会保存屏幕画面。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "macOS needs you to allow it once yourself: go to “System Settings → Privacy & Security → Screen & System Audio Recording”, turn on BeanPod, then quit and reopen BeanPod.\nBeanPod only takes the audio and never saves the screen."
+            "value": "macOS needs you to allow it once yourself: go to “System Settings → Privacy & Security → Screen & System Audio Recording”, turn on Wenjian, then quit and reopen Wenjian.\nWenjian only takes the audio and never saves the screen."
           }
         }
       }
@@ -12860,6 +12760,16 @@
         }
       }
     },
+    "继续转写": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resume transcription"
+          }
+        }
+      }
+    },
     "综艺感花字、表情和音效更热闹：适合吐槽、生活建议、娱乐向人设": {
       "localizations": {
         "en": {
@@ -12886,6 +12796,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "ID %@ isn't an image."
+          }
+        }
+      }
+    },
+    "缺少 Qwen 模型，暂用系统语音识别。请先下载模型。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Using system speech recognition because the Qwen model is missing. Download the model to use Qwen."
+          }
+        }
+      }
+    },
+    "缺少 llama-server，暂用系统语音识别。请在本机运行环境中安装或指定程序位置。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Using system speech recognition because llama-server is missing. Install it or select its path in the local runtime settings."
           }
         }
       }
@@ -13250,12 +13180,12 @@
         }
       }
     },
-    "要做就在 Claude 对话里回复确认，它按这个报价加 10% 余量封顶。豆仓会自动跟进度。": {
+    "要做就在 Claude 对话里回复确认，它按这个报价加 10% 余量封顶。闻笺会自动跟进度。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "To go ahead, confirm by replying in the Claude chat. It caps spending at this quote plus 10%. BeanPod will follow the progress automatically."
+            "value": "To go ahead, confirm by replying in the Claude chat. It caps spending at this quote plus 10%. Wenjian will follow the progress automatically."
           }
         }
       }
@@ -13460,6 +13390,16 @@
         }
       }
     },
+    "设备与同步": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Devices & Sync"
+          }
+        }
+      }
+    },
     "设备没有回传数据。把录音豆靠近电脑再试一次。": {
       "localizations": {
         "en": {
@@ -13590,6 +13530,16 @@
         }
       }
     },
+    "试试其他关键词，或到知识库搜索录音和链接素材。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try other keywords, or search recordings and linked media in the Knowledge Base."
+          }
+        }
+      }
+    },
     "语言": {
       "localizations": {
         "en": {
@@ -13682,12 +13632,12 @@
         }
       }
     },
-    "请到 系统设置 → 隐私与安全性 → 蓝牙 里允许「豆仓」。": {
+    "请到 系统设置 → 隐私与安全性 → 蓝牙 里允许「闻笺」。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Go to System Settings → Privacy & Security → Bluetooth and allow “BeanPod”."
+            "value": "Go to System Settings → Privacy & Security → Bluetooth and allow “Wenjian”."
           }
         }
       }
@@ -13728,156 +13678,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Course"
-          }
-        }
-      }
-    },
-    "豆仓": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "BeanPod"
-          }
-        }
-      }
-    },
-    "豆仓不再跟进这条。Claude 里那个会话要在 Claude 里停": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "BeanPod will stop following this one. Stop the session itself in Claude"
-          }
-        }
-      }
-    },
-    "豆仓录音库里的那份不受影响。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The copy in your BeanPod library isn't affected."
-          }
-        }
-      }
-    },
-    "豆仓用不了%@的麦克风": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "BeanPod can't use the %@ microphone"
-          }
-        }
-      }
-    },
-    "豆仓的命令行工具还没装好（应该在 ~/.local/bin/beanpod），下面的连接暂时都用不了。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "BeanPod's command-line tool isn't installed yet (it should be at ~/.local/bin/beanpod), so the connections below won't work for now."
-          }
-        }
-      }
-    },
-    "豆仓的命令行工具还没装好，连不了。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "BeanPod's command-line tool isn't installed yet, so it can't connect."
-          }
-        }
-      }
-    },
-    "豆仓的网址入口是通的。Grok Bot 那边有没有填对，要在它里面问一句才知道。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "BeanPod's URL endpoint is working. Whether Grok Bot is set up right, you'll only know by asking it something."
-          }
-        }
-      }
-    },
-    "豆仓的网址入口没应答，重开一次豆仓再试。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "BeanPod's URL endpoint isn't responding. Reopen BeanPod and try again."
-          }
-        }
-      }
-    },
-    "豆仓要靠「辅助功能」权限来听到这个按键、把文字打进其他 App。没有权限时，文字只会放进剪贴板。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "BeanPod needs Accessibility permission to detect this key and type text into other apps. Without it, the text only goes to the clipboard."
-          }
-        }
-      }
-    },
-    "豆仓还不能录电脑里的声音": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "BeanPod can't record computer audio yet"
-          }
-        }
-      }
-    },
-    "豆仓这边正常，但 Claude Code 说没连上：%@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "BeanPod is fine, but Claude Code says it isn't connected: %@"
-          }
-        }
-      }
-    },
-    "豆仓这边的入口是通的。%@ 那边要新开一个会话问一句才算真的验证。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "BeanPod's endpoint is working. To truly verify, start a new session in %@ and ask it something."
-          }
-        }
-      }
-    },
-    "豆仓这边的入口没有应答。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "BeanPod's endpoint isn't responding."
-          }
-        }
-      }
-    },
-    "豆仓里「改写」下面的「做成视频」靠它生成数字人口播。它是按积分收费的服务，每次生成前豆仓都会先报价。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "“Make video” under “Rewrite” in BeanPod uses it to generate digital-human talking-head videos. It's a credit-based service; BeanPod shows a quote before each generation."
-          }
-        }
-      }
-    },
-    "豆仓需要的权限": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Permissions BeanPod Needs"
           }
         }
       }
@@ -14008,6 +13808,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Transcription service returned error %lld: %@"
+          }
+        }
+      }
+    },
+    "转写未完成，已保存到 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcription incomplete. Saved through %@."
           }
         }
       }
@@ -14264,12 +14074,12 @@
         }
       }
     },
-    "还没授权豆仓读取你的飞书妙记。在终端里运行 lark-cli auth login --domain minutes，在浏览器里确认后回来点「现在检查」。": {
+    "还没授权闻笺读取你的飞书妙记。在终端里运行 lark-cli auth login --domain minutes，在浏览器里确认后回来点「现在检查」。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "BeanPod isn't authorized to read your Feishu Minutes yet. In Terminal, run lark-cli auth login --domain minutes, confirm in the browser, then come back and click “Check Now”."
+            "value": "Wenjian isn't authorized to read your Feishu Minutes yet. In Terminal, run lark-cli auth login --domain minutes, confirm in the browser, then come back and click “Check Now”."
           }
         }
       }
@@ -14584,12 +14394,12 @@
         }
       }
     },
-    "这个地址只在这台电脑上能访问，而且只有豆仓开着的时候才通。": {
+    "这个地址只在这台电脑上能访问，而且只有闻笺开着的时候才通。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This address is only reachable from this Mac, and only while BeanPod is open."
+            "value": "This address is only reachable from this Mac, and only while Wenjian is open."
           }
         }
       }
@@ -15174,12 +14984,12 @@
         }
       }
     },
-    "连上之后，在它们那边就能直接查你的录音、纪要和待办，也能把文字和音频存进豆仓。": {
+    "连上之后，在它们那边就能直接查你的录音、纪要和待办，也能把文字和音频存进闻笺。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Once connected, they can look up your recordings, notes and to-dos directly, and save text and audio into BeanPod."
+            "value": "Once connected, they can look up your recordings, notes and to-dos directly, and save text and audio into Wenjian."
           }
         }
       }
@@ -15364,12 +15174,12 @@
         }
       }
     },
-    "退出豆仓": {
+    "退出闻笺": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quit BeanPod"
+            "value": "Quit Wenjian"
           }
         }
       }
@@ -15434,12 +15244,12 @@
         }
       }
     },
-    "选择录音文件（m4a、mp3、wav 等）或文字文件，豆仓会转写并整理。": {
+    "选择录音文件（m4a、mp3、wav 等）或文字文件，闻笺会转写并整理。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose audio files (m4a, mp3, wav, etc.) or text files. BeanPod will transcribe and summarize them."
+            "value": "Choose audio files (m4a, mp3, wav, etc.) or text files. Wenjian will transcribe and summarize them."
           }
         }
       }
@@ -15454,6 +15264,16 @@
         }
       }
     },
+    "选择音频、视频或文字文件。导入后可在录音列表找到。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose audio, video, or text files. Find imported files in Recordings."
+          }
+        }
+      }
+    },
     "通义千问": {
       "localizations": {
         "en": {
@@ -15464,12 +15284,12 @@
         }
       }
     },
-    "通了：Claude Code 报告已连接，豆仓给了它 %lld 个可用的动作。": {
+    "通了：Claude Code 报告已连接，闻笺给了它 %lld 个可用的动作。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Working: Claude Code reports it's connected, and BeanPod offers it %lld actions."
+            "value": "Working: Claude Code reports it's connected, and Wenjian offers it %lld actions."
           }
         }
       }
@@ -15614,12 +15434,12 @@
         }
       }
     },
-    "重新打开豆仓后生效。": {
+    "重新打开闻笺后生效。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Takes effect after you reopen BeanPod."
+            "value": "Takes effect after you reopen Wenjian."
           }
         }
       }
@@ -15744,6 +15564,16 @@
         }
       }
     },
+    "链接素材": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Linked Media"
+          }
+        }
+      }
+    },
     "链接里没找到作品号。在视频号里点「分享 → 复制链接」，贴进来的应该是 https://weixin.qq.com/sph/… 这样的链接。": {
       "localizations": {
         "en": {
@@ -15800,6 +15630,166 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ask the Knowledge Base"
+          }
+        }
+      }
+    },
+    "闻笺": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenjian"
+          }
+        }
+      }
+    },
+    "闻笺不再跟进这条。Claude 里那个会话要在 Claude 里停": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenjian will stop following this one. Stop the session itself in Claude"
+          }
+        }
+      }
+    },
+    "闻笺录音库里的那份不受影响。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The copy in your Wenjian library isn't affected."
+          }
+        }
+      }
+    },
+    "闻笺把录音变成文字和纪要。接下来几步把要准备的东西过一遍，几分钟就好；每一步都能先跳过。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenjian turns recordings into transcripts and notes. The next few steps walk through what to set up and take just a few minutes. You can skip any step for now."
+          }
+        }
+      }
+    },
+    "闻笺用不了%@的麦克风": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenjian can't use the %@ microphone"
+          }
+        }
+      }
+    },
+    "闻笺的命令行工具还没装好（应该在 ~/.local/bin/beanpod），下面的连接暂时都用不了。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenjian's command-line tool isn't installed yet (it should be at ~/.local/bin/beanpod), so the connections below won't work for now."
+          }
+        }
+      }
+    },
+    "闻笺的命令行工具还没装好，连不了。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenjian's command-line tool isn't installed yet, so it can't connect."
+          }
+        }
+      }
+    },
+    "闻笺的网址入口是通的。Grok Bot 那边有没有填对，要在它里面问一句才知道。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenjian's URL endpoint is working. Whether Grok Bot is set up right, you'll only know by asking it something."
+          }
+        }
+      }
+    },
+    "闻笺的网址入口没应答，重开一次闻笺再试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenjian's URL endpoint isn't responding. Reopen Wenjian and try again."
+          }
+        }
+      }
+    },
+    "闻笺要靠「辅助功能」权限来听到这个按键、把文字打进其他 App。没有权限时，文字只会放进剪贴板。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenjian needs Accessibility permission to detect this key and type text into other apps. Without it, the text only goes to the clipboard."
+          }
+        }
+      }
+    },
+    "闻笺还不能录电脑里的声音": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenjian can't record computer audio yet"
+          }
+        }
+      }
+    },
+    "闻笺这边正常，但 Claude Code 说没连上：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenjian is fine, but Claude Code says it isn't connected: %@"
+          }
+        }
+      }
+    },
+    "闻笺这边的入口是通的。%@ 那边要新开一个会话问一句才算真的验证。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenjian's endpoint is working. To truly verify, start a new session in %@ and ask it something."
+          }
+        }
+      }
+    },
+    "闻笺这边的入口没有应答。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenjian's endpoint isn't responding."
+          }
+        }
+      }
+    },
+    "闻笺里「改写」下面的「做成视频」靠它生成数字人口播。它是按积分收费的服务，每次生成前闻笺都会先报价。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Make video” under “Rewrite” in Wenjian uses it to generate digital-human talking-head videos. It's a credit-based service; Wenjian shows a quote before each generation."
+          }
+        }
+      }
+    },
+    "闻笺需要的权限": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permissions Wenjian Needs"
           }
         }
       }
@@ -15880,6 +15870,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Audio, transcript and notes will all be deleted. This can't be undone."
+          }
+        }
+      }
+    },
+    "音频写不进磁盘": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The audio could not be saved to disk"
           }
         }
       }
@@ -16024,12 +16024,12 @@
         }
       }
     },
-    "飞书没给音频：你的飞书应用还没开通「导出妙记音视频」权限，先拉回的是飞书的文字稿。开通后再拉，就能拿到音频、由豆仓自己转写。": {
+    "飞书没给音频：你的飞书应用还没开通「导出妙记音视频」权限，先拉回的是飞书的文字稿。开通后再拉，就能拿到音频、由闻笺自己转写。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Feishu didn't provide audio: your Feishu app doesn't have the “Export Minutes audio/video” permission yet, so Feishu's transcript was pulled for now. Once it's enabled, pull again to get the audio and BeanPod will transcribe it itself."
+            "value": "Feishu didn't provide audio: your Feishu app doesn't have the “Export Minutes audio/video” permission yet, so Feishu's transcript was pulled for now. Once it's enabled, pull again to get the audio and Wenjian will transcribe it itself."
           }
         }
       }
@@ -16214,22 +16214,22 @@
         }
       }
     },
-    "，豆仓会接着导入": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ", and BeanPod will continue importing"
-          }
-        }
-      }
-    },
     "，都已下载": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": ", all downloaded"
+          }
+        }
+      }
+    },
+    "，闻笺会接着导入": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ", and Wenjian will continue importing"
           }
         }
       }

@@ -204,7 +204,7 @@ struct NotchShowView: View {
         let out = Ease.clamp((t - 3.2) / 0.3)
         return HStack(spacing: 5) {
             Image(systemName: "checkmark.circle.fill").foregroundStyle(rose)
-            Text("已存进豆仓").foregroundStyle(.black.opacity(0.82))
+            Text("已存进闻笺").foregroundStyle(.black.opacity(0.82))
         }
         .font(.system(size: 12, weight: .semibold))
         .padding(.horizontal, 10).padding(.vertical, 6)

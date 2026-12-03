@@ -185,7 +185,9 @@ struct DashboardView: View {
     /// 还有事情没做完时才出现的一栏。
     @ViewBuilder private var pending: some View {
         let toDownload = store.recordings.filter { $0.onDevice && !$0.downloaded && !$0.inProgress }.count
-        let toProcess = store.recordings.filter { $0.downloaded && !$0.isAnalyzed && !$0.isDictation && store.stages[$0.id] == nil }.count
+        // Exclude D·NOTE card recordings from batch processing: they are copy-only and never
+        // auto-transcribed or sent to external services without explicit per-recording consent.
+        let toProcess = store.recordings.filter { $0.downloaded && !$0.isAnalyzed && !$0.isDictation && !$0.isDNoteCard && store.stages[$0.id] == nil }.count
         let working = store.stages.count
         let rough = store.roughCount
         if toDownload > 0 || toProcess > 0 || working > 0 || !store.analysisAvailable || rough > 0 {
@@ -304,8 +306,8 @@ struct Hero: View {
             if case .transcribing = stage { return .writing }
             return .thinking
         }
-        if store.wifi != nil { return .writing }
-        if store.link != .ready { return .sleeping }
+        if store.wifi != nil || store.dnoteSyncing || store.card.progress != nil { return .writing }
+        if !store.anyHardwareConnected { return .sleeping }
         return .idle
     }
 
@@ -322,7 +324,19 @@ struct Hero: View {
         if store.isRecording { return store.recordingOnMac ? String(localized: "在听，录的是这台 Mac 的\(store.macSource.name)。") : String(localized: "在听，你说。") }
         // Wi‑Fi 快传时蓝牙是自己主动断开的，别说「没连上」
         if store.wifi != nil { return String(localized: "正在用 Wi‑Fi 把录音搬回来，这一分钟电脑上不了网，马上就好。") }
-        if store.link != .ready, store.stages.isEmpty, store.recState == .idle { return String(localized: "录音豆没连上。把它拿出来我就醒；想现在就录，用这台 Mac 也行。") }
+        if store.link != .ready, store.stages.isEmpty, store.recState == .idle {
+            if let name = store.dnoteDeviceName {
+                return store.dnoteSyncing
+                    ? String(localized: "正在从「\(name)」复制录音到这台 Mac…")
+                    : String(localized: "「\(name)」已连上，录音会自动复制过来；想现在就录，用这台 Mac 也行。")
+            }
+            if store.card.link == .ready {
+                return store.card.progress != nil
+                    ? String(localized: "正在从「\(store.card.name)」下载录音…")
+                    : String(localized: "「\(store.card.name)」已连上；想现在就录，用这台 Mac 也行。")
+            }
+            return String(localized: "还没连上录音设备。打开录音豆或录音卡，或者直接用这台 Mac 录也行。")
+        }
         if store.recState == .paused { return String(localized: "先歇一下。想接着录就点继续，录完了点结束。") }
         if cheering, store.stages.isEmpty { return String(localized: "连上啦，随时可以开始。") }
         if let stage = store.stages.values.first {

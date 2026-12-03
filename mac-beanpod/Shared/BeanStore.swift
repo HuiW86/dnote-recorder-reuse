@@ -325,7 +325,7 @@ final class BeanStore {
             if let self, self.link == .idle { self.scan() }
             self?.card.scanBriefly()
         }
-        addLog("豆仓启动，本地录音 \(recordings.count) 条")
+        addLog("闻笺启动，本地录音 \(recordings.count) 条")
     }
 
     // MARK: 连接
@@ -870,14 +870,14 @@ final class BeanStore {
             !recordings.contains { $0.id == id && $0.downloaded } && !trash.contains { $0.recording.id == id }
         }.count
         if !gone.isEmpty {
-            addLog("上次在录音豆里的 \(gone.count) 条不在了，豆仓没删过（其中 \(missed) 条没下载过）：\(gone.sorted().map(String.init).joined(separator: " "))")
+            addLog("上次在录音豆里的 \(gone.count) 条不在了，闻笺没删过（其中 \(missed) 条没下载过）：\(gone.sorted().map(String.init).joined(separator: " "))")
         }
         if pending > 0 {
             guard !settings.autoDownload else { return }
             announce("arrow.down.circle", String(localized: "录音豆里有 \(pending) 条新录音，自动下载关着，可以在录音列表里下载"))
         } else if !gone.isEmpty {
             announce("iphone", String(localized: "录音豆里没有新录音：上次在里面的 \(gone.count) 条不见了，可能被手机同步走了"),
-                     body: (missed > 0 ? String(localized: "其中 \(missed) 条豆仓还没下载过。") : "")
+                     body: (missed > 0 ? String(localized: "其中 \(missed) 条闻笺还没下载过。") : "")
                         + String(localized: "录音豆同一时间只连一台设备，手机上的录音豆 App 或飞书连过它的话，会把录音同步走，这期间新录的也在那边。"),
                      seconds: 10)
         } else if info?.recording != true, open == 0 {
@@ -1061,7 +1061,11 @@ final class BeanStore {
     }
 
     #if os(macOS)
-    func reveal(_ id: UInt32) { NSWorkspace.shared.activateFileViewerSelecting([oggURL(id)]) }
+    func reveal(_ id: UInt32) {
+        let ogg = oggURL(id)
+        let target = FileManager.default.fileExists(atPath: ogg.path) ? ogg : wavURL(id)
+        NSWorkspace.shared.activateFileViewerSelecting([target])
+    }
     #endif
 
     /// 连上录音豆时「叮」一声。手机上用一下轻震代替。
@@ -1081,7 +1085,19 @@ final class BeanStore {
             return
         }
         stop()
-        guard let p = try? AVAudioPlayer(contentsOf: wavURL(id)) else { problem = Problem(title: String(localized: "这条录音打不开"), detail: String(localized: "这台 Mac 上的音频文件可能坏了。如果录音豆里还有这一条，删掉本地副本再重新下载就好。")); return }
+        guard let p = try? AVAudioPlayer(contentsOf: wavURL(id)) else {
+            let rec = recordings.first { $0.id == id }
+            let detail: String
+            if rec?.isDNoteCard == true {
+                detail = String(localized: "这台 Mac 上的音频文件可能损坏或已被移动。录音卡上的原文件不受影响，请检查本地录音目录，切勿直接删除本地副本以免不再自动复制。")
+            } else if rec?.onDevice == true {
+                detail = String(localized: "这台 Mac 上的音频文件可能坏了。如果录音豆里还有这一条，删掉本地副本再重新下载就好。")
+            } else {
+                detail = String(localized: "这台 Mac 上的音频文件可能损坏或已被移动。")
+            }
+            problem = Problem(title: String(localized: "这条录音打不开"), detail: detail)
+            return
+        }
         p.enableRate = true; p.rate = playRate
         player = p; playingID = id; playhead = 0
         p.play(); isPlaying = true
