@@ -49,10 +49,16 @@ jobs:
         working-directory: mac-beanpod
         run: swift test --disable-xctest
 
-      - name: Build the app (Debug)
+      - name: Build and test the app (Debug)
         working-directory: mac-beanpod
         run: |
           brew install xcodegen
           xcodegen generate
-          xcodebuild build -project RevivePod.xcodeproj -scheme BeanPod -configuration Debug \
+          xcodebuild test -project RevivePod.xcodeproj -scheme BeanPod -configuration Debug \
             -derivedDataPath "$RUNNER_TEMP/RevivePod" -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO
+
+      - name: Build the app (Release)
+        working-directory: mac-beanpod
+        run: |
+          xcodebuild build -project RevivePod.xcodeproj -scheme BeanPod -configuration Release \
+            -derivedDataPath "$RUNNER_TEMP/RevivePodRelease" -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO

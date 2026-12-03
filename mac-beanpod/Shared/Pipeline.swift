@@ -59,7 +59,7 @@ extension BeanStore {
         if cloud { viaCloud.insert(id) }
         stages[id] = .queued
         workQueue.append(id)
-        guard worker == nil else { return }
+        guard launchWorker, worker == nil else { return }
         worker = Task { [weak self] in
             while let self {
                 while !self.workQueue.isEmpty {
@@ -127,9 +127,15 @@ extension BeanStore {
         }
     }
 
+    /// Recordings eligible for one-click batch transcription & analysis.
+    /// Excludes D·NOTE card recordings (copy-only; never auto-processed or uploaded) and dictation.
+    var pendingBatchRecordings: [Recording] {
+        recordings.filter { $0.downloaded && !$0.isAnalyzed && !$0.isDictation && !$0.isDNoteCard && stages[$0.id] == nil }
+    }
+
     func processAllPending() {
         // Respect D·NOTE copy-only boundary: never batch-process card recordings automatically.
-        recordings.filter { $0.downloaded && !$0.isAnalyzed && !$0.isDictation && !$0.isDNoteCard }.forEach { process($0.id) }
+        pendingBatchRecordings.forEach { process($0.id) }
     }
 
     private func index(_ id: UInt32) -> Int? { recordings.firstIndex { $0.id == id } }

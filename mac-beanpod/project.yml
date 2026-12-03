@@ -62,12 +62,32 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.huiw86.revive.macpod
         # RevivePod.app, not BeanPod.app: the original 豆仓 can sit next to it (docs/adr/014).
         PRODUCT_NAME: RevivePod
+        # Distinct Swift module name so it does not collide with beanpod-cli's revivepod.swiftmodule
+        # on case-insensitive macOS volumes when unit tests @testable import the app target.
+        PRODUCT_MODULE_NAME: RevivePodApp
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_IDENTITY: "-"
         ENABLE_HARDENED_RUNTIME: NO
         GENERATE_INFOPLIST_FILE: NO
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    scheme:
+      testTargets:
+        - BeanPodTests
+  BeanPodTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [AppTests]
+    dependencies:
+      - target: BeanPod
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.huiw86.revive.macpod.tests
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/RevivePod.app/Contents/MacOS/RevivePod"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: "-"
+        ENABLE_HARDENED_RUNTIME: NO
   beanpod-cli:
     type: tool
     platform: macOS
