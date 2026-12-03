@@ -23,6 +23,13 @@ struct MeetingExportTests {
         #expect(old.meetingOutline.first?.points == ["周五发布"])
     }
 
+    @Test func historicalSummaryWithoutTranscriptIsVisibleAndProducesAnOfflineMap() {
+        var old = Recording(id: 0, size: 0, date: nil, duration: 10)
+        old.summary = "发布还需验收"
+        #expect(old.hasMeetingContent)
+        #expect(old.meetingOutline.first?.points == ["发布还需验收"])
+    }
+
     @Test func silentRecordingHasNoMindMap() {
         var empty = Recording(id: 0, size: 0, date: nil, duration: 10)
         empty.transcript = "  "

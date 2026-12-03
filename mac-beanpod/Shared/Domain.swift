@@ -400,10 +400,17 @@ nonisolated struct Recording: Identifiable, Equatable, Codable {
 
     var hasSpokenContent: Bool { !(transcript ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
+    var hasMeetingContent: Bool { transcript != nil || summary != nil || !sections.isEmpty || !outline.isEmpty || !rewrites.isEmpty }
+
     var meetingOutline: [OutlineItem] {
         if !outline.isEmpty { return outline }
         if !sections.isEmpty { return sections.map { OutlineItem(title: $0.heading, points: $0.items) } }
-        guard hasSpokenContent, let summary, !summary.isEmpty else { return [] }
+        guard let summary, !summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
+        // The short-recording path stores a localized status sentence as the summary.
+        // Older notes may have a genuine summary but no longer have a transcript.
+        if !hasSpokenContent && (summary == "这条录音里没有识别到说话内容。" || summary == "No speech was detected in this recording.") {
+            return []
+        }
         return [OutlineItem(title: String(localized: "摘要"), points: [summary])]
     }
 

@@ -1495,7 +1495,7 @@ struct RecordingDetail: View {
                                 Button("继续转写") { store.process(recording.id, retranscribe: true) }
                             }
                         }
-                        if recording.transcript != nil {
+                        if recording.hasMeetingContent {
                             switch tab {
                             case 0: NotesView(recording: recording)
                             case 1: TranscriptView(recording: recording)
@@ -1587,16 +1587,13 @@ struct RecordingDetail: View {
                         .lineLimit(1)
                 }
             }
-            HStack(alignment: .center, spacing: 16) {
-                // 标题长的时候折成两行，不被右边的页签挤掉
-                TextField("标题", text: $title, prompt: Text(recording.displayTitle), axis: .vertical)
-                    .lineLimit(1...2)
-                    .textFieldStyle(.plain).font(.system(size: 24, weight: .bold)).foregroundStyle(Theme.warm900)
-                    .onSubmit { store.rename(recording.id, to: title) }
-                    .disabled(!recording.downloaded)
-                if recording.downloaded, recording.transcript != nil {
-                    PaneSwitch(selection: $tab, titles: [String(localized: "纪要"), String(localized: "文字稿"), String(localized: "改写"), String(localized: "思维导图")])
-                }
+            TextField("标题", text: $title, prompt: Text(recording.displayTitle), axis: .vertical)
+                .lineLimit(1...2)
+                .textFieldStyle(.plain).font(.system(size: 24, weight: .bold)).foregroundStyle(Theme.warm900)
+                .onSubmit { store.rename(recording.id, to: title) }
+                .disabled(!recording.downloaded)
+            if recording.downloaded, recording.hasMeetingContent {
+                PaneSwitch(selection: $tab, titles: [String(localized: "纪要"), String(localized: "文字稿"), String(localized: "改写"), String(localized: "思维导图")])
             }
             if recording.downloaded { TagBar(recording: recording) }
         }

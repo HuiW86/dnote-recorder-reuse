@@ -1303,7 +1303,9 @@ private struct MindMapTree: View {
                                         Text(point)
                                             .font(.footnote)
                                             .foregroundStyle(Theme.ink)
-                                            .frame(maxWidth: 220, alignment: .leading)
+                                            .lineLimit(nil)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                            .frame(width: 220, alignment: .leading)
                                     }
                                 }
                             }
@@ -1326,6 +1328,8 @@ private struct MindMapTree: View {
         Text(text)
             .font(emphasis ? .headline : .subheadline.weight(.medium))
             .foregroundStyle(emphasis ? Theme.onAccent : Theme.ink)
+            .lineLimit(nil)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: 200, alignment: .leading)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
