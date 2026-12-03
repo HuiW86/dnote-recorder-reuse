@@ -82,8 +82,10 @@ struct TrashView: View {
             Menu {
                 Button("恢复并打开") {
                     store.restore([entry.id])
-                    nav.route = rec.isMaterial ? .materials : .all
-                    nav.selection = rec.id
+                    if !store.trash.contains(where: { $0.id == entry.id }),
+                       let restored = store.recordings.first(where: { $0.id == rec.id }) {
+                        nav.open(restored)
+                    }
                 }
                 Divider()
                 Button("彻底删除…", role: .destructive) { forever = entry }

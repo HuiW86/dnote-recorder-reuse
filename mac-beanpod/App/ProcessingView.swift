@@ -52,8 +52,7 @@ struct ProcessingList: View {
     private func row(_ item: BeanStore.ETA, position: Int) -> some View {
         let r = store.recordings.first { $0.id == item.id }
         return Button {
-            nav.route = (r?.isMaterial ?? false) ? .materials : .all
-            nav.selection = item.id
+            if let r { nav.open(r) }
         } label: {
             HStack(spacing: 14) {
                 (r?.scene?.icon ?? Image(systemName: r?.isMaterial == true ? "play.rectangle" : "waveform"))

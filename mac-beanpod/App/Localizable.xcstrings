@@ -1,6 +1,186 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "在录音上右键「移到项目」，或在「录音」页点「选择」，一次移入多条。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Right-click a recording and choose “Move to Project,” or click Select in Recordings to move several at once."
+          }
+        }
+      }
+    },
+    "支持抖音、B 站、YouTube、TikTok、X 等公开内容。导入后在「链接素材」中查看。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import public content from Douyin, Bilibili, YouTube, TikTok, X, and other sites. Find imports in Linked Media."
+          }
+        }
+      }
+    },
+    "设备与同步": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Devices & Sync"
+          }
+        }
+      }
+    },
+    "链接素材": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Linked Media"
+          }
+        }
+      }
+    },
+    "搜索「%@」": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search %@"
+          }
+        }
+      }
+    },
+    "试试其他关键词，或到知识库搜索录音和链接素材。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try other keywords, or search recordings and linked media in the Knowledge Base."
+          }
+        }
+      }
+    },
+    "查看链接素材": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View Linked Media"
+          }
+        }
+      }
+    },
+    "从文件导入": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import Files"
+          }
+        }
+      }
+    },
+    "已有文字稿，可以在搜索框里找原话。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcripts are ready. Use search to find the original words."
+          }
+        }
+      }
+    },
+    "录音转成文字后，可以在这里找原话。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Once a recording is transcribed, you can search for the original words here."
+          }
+        }
+      }
+    },
+    "音频写不进磁盘": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The audio could not be saved to disk"
+          }
+        }
+      }
+    },
+    "录音库索引写不进磁盘": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The library index could not be saved to disk"
+          }
+        }
+      }
+    },
+    "选择音频、视频或文字文件。导入后可在录音列表找到。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose audio, video, or text files. Find imported files in Recordings."
+          }
+        }
+      }
+    },
+    "已导入 %lld 条。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imported %lld."
+          }
+        }
+      }
+    },
+    "未能导入文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could Not Import Files"
+          }
+        }
+      }
+    },
+    "已导入 %lld 条，%lld 条未导入": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imported %1$lld. Failed to import %2$lld."
+          }
+        }
+      }
+    },
+    "原文件仍在原位置。请检查文件格式或磁盘空间。重试时，只重新选择未导入的文件。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The original files are still in place. Check the format or available disk space. When retrying, select only the files that failed."
+          }
+        }
+      }
+    },
+    "%@\n原始音轨没有删，在「%@」。腾出空间后可以把它们导入。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@\nThe original tracks are in “%2$@.” Free some disk space and import them again."
+          }
+        }
+      }
+    },
     "缺少 Qwen 模型，暂用系统语音识别。请先下载模型。": {
       "localizations": {
         "en": {

@@ -146,23 +146,25 @@ extension BeanStore {
             toast("checkmark.circle", String(localized: "导入过了，在素材里：\(String((old.title ?? title).prefix(18)))"))
             return
         }
-        let before = Set(recordings.map(\.id))
-        importFile(audio, consume: true, processNow: false)
-        guard let k = recordings.firstIndex(where: { !before.contains($0.id) }) else {
-            problem = Problem(title: String(localized: "这条\(platform)链接没能导入"), detail: String(localized: "声音下下来了，但豆仓读不出这个音频文件。"))
+        let result = importFile(audio, consume: true, processNow: false) { recording in
+            recording.title = title.isEmpty ? nil : String(title.prefix(80))
+            recording.titleEdited = !title.isEmpty
+            recording.origin = author.isEmpty ? platform : "\(platform) · @\(author)"
+            recording.source = page
+            if cues.count >= 3 {
+                recording.segments = cues.map { Segment(start: $0.start, text: self.applyVocabulary($0.text)) }
+                recording.transcript = recording.segments.map(\.text).joined(separator: "\n")
+                recording.transcribedBy = "平台字幕"
+            }
+        }
+        let rid: UInt32
+        switch result {
+        case .success(let recordingID):
+            rid = recordingID
+        case .failure(let error):
+            problem = Problem(title: String(localized: "这条\(platform)链接没能导入"), detail: error.reason)
             return
         }
-        let rid = recordings[k].id
-        recordings[k].title = title.isEmpty ? nil : String(title.prefix(80))
-        recordings[k].titleEdited = !title.isEmpty        // 原作者起的标题留着，整理时不换
-        recordings[k].origin = author.isEmpty ? platform : "\(platform) · @\(author)"
-        recordings[k].source = page
-        if cues.count >= 3 {
-            recordings[k].segments = cues.map { Segment(start: $0.start, text: applyVocabulary($0.text)) }
-            recordings[k].transcript = recordings[k].segments.map(\.text).joined(separator: "\n")
-            recordings[k].transcribedBy = "平台字幕"
-        }
-        saveLibrary()
         addLog("链接导入完成：\(rid)「\(title)」\(cues.count >= 3 ? "，用了平台字幕 \(cues.count) 句" : "")")
         toast("checkmark.circle.fill", String(localized: "导入好了：\(title.isEmpty ? platform : String(title.prefix(18)))"))
         // 画面：按设置（和导入时的勾选）决定留不留

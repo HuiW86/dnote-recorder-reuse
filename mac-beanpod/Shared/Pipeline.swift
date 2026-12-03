@@ -927,6 +927,20 @@ extension BeanStore {
 
     // MARK: 导入
 
+    enum FileImportError: Error {
+        case unreadableText, emptyText, invalidAudio, audioWrite, indexWrite
+
+        var reason: String {
+            switch self {
+            case .unreadableText: String(localized: "读不出文字")
+            case .emptyText: String(localized: "内容是空的")
+            case .invalidAudio: String(localized: "不是能识别的音频")
+            case .audioWrite: String(localized: "音频写不进磁盘")
+            case .indexWrite: String(localized: "录音库索引写不进磁盘")
+            }
+        }
+    }
+
     #if os(macOS)
     /// 让用户挑音频或文字文件导进来。原文件不动。（手机上用系统的文件选择器，在界面那边。）
     func chooseFilesToImport() {
@@ -935,9 +949,34 @@ extension BeanStore {
         panel.canChooseDirectories = false
         panel.allowedContentTypes = [.audio, .movie, .plainText, .text]
         panel.prompt = String(localized: "导入")
-        panel.message = String(localized: "选择录音文件（m4a、mp3、wav 等）或文字文件，豆仓会转写并整理。")
+        panel.message = String(localized: "选择音频、视频或文字文件。导入后可在录音列表找到。")
         guard panel.runModal() == .OK else { return }
-        panel.urls.forEach { importFile($0, consume: false) }
+        importFilesPreservingSources(panel.urls)
+    }
+
+    @discardableResult
+    func importFilesPreservingSources(_ files: [URL]) -> Bool {
+        guard !files.isEmpty else { return false }
+        var saved = 0
+        var failures: [String] = []
+        for file in files {
+            switch importFile(file, consume: false) {
+            case .success:
+                saved += 1
+            case .failure(let error):
+                failures.append(String(localized: "「\(file.lastPathComponent)」没能导入：\(error.reason)。"))
+            }
+        }
+        if failures.isEmpty {
+            toast("checkmark.circle", String(localized: "已导入 \(saved) 条。"))
+        } else {
+            let title = saved == 0
+                ? String(localized: "未能导入文件")
+                : String(localized: "已导入 \(saved) 条，\(failures.count) 条未导入")
+            let recovery = String(localized: "原文件仍在原位置。请检查文件格式或磁盘空间。重试时，只重新选择未导入的文件。")
+            problem = Problem(title: title, detail: (failures + [recovery]).joined(separator: "\n"))
+        }
+        return saved > 0
     }
     #endif
 
@@ -985,13 +1024,11 @@ extension BeanStore {
         }
     }
 
-    /// consume：处理完把原文件删掉。收件箱里的文件是这样；用户自己选的文件不动它。
-    /// prepare: changes to the new recording that go into the same library.json write (a Mac
-    /// recording's origin and marks, #181 review). Returns the new id and whether the index is on
-    /// disk, or nil when nothing was imported.
+    /// Returns a recording ID only once audio and metadata are on disk.
+    /// prepare sets metadata before that write. Only managed inputs may be consumed.
     @discardableResult
     func importFile(_ file: URL, consume: Bool = true, processNow: Bool = true,
-                    prepare: ((inout Recording) -> Void)? = nil) -> (id: UInt32, saved: Bool)? {
+                    prepare: ((inout Recording) -> Void)? = nil) -> Result<UInt32, FileImportError> {
         let fm = FileManager.default
         let id = newRecordingID(near: .now)
         let ext = file.pathExtension.lowercased()
@@ -999,50 +1036,50 @@ extension BeanStore {
         var name = file.deletingPathExtension().lastPathComponent
         if let dash = name.firstIndex(of: "-"), name[..<dash].allSatisfy(\.isNumber) { name = String(name[name.index(after: dash)...]) }
 
+        func fail(_ error: FileImportError) -> Result<UInt32, FileImportError> {
+            if consume { reject(file, error.reason) }
+            return .failure(error)
+        }
+
+        var rec: Recording
         if ["md", "txt"].contains(ext) {
-            guard var text = try? String(contentsOf: file, encoding: .utf8) else { reject(file, String(localized: "读不出文字"), consume); return nil }
+            guard var text = try? String(contentsOf: file, encoding: .utf8) else { return fail(.unreadableText) }
             var title: String?
             if text.hasPrefix("# "), let end = text.firstIndex(of: "\n") {
                 title = String(text[text.index(text.startIndex, offsetBy: 2)..<end]).trimmingCharacters(in: .whitespaces)
                 text = String(text[end...])
             }
             text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty else { reject(file, String(localized: "内容是空的"), consume); return nil }
-            var rec = Recording(id: id, size: UInt32(text.utf8.count), date: .now, duration: 0)
-            rec.downloaded = true; rec.textOnly = true; rec.origin = "文字笔记"
+            guard !text.isEmpty else { return fail(.emptyText) }
+            rec = Recording(id: id, size: UInt32(text.utf8.count), date: .now, duration: 0)
+            rec.textOnly = true; rec.origin = "文字笔记"
             rec.title = title; rec.transcript = text; rec.transcribedBy = "外部文字"
-            prepare?(&rec)
-            recordings.insert(rec, at: 0)
         } else {
-            let source = file
-            guard let samples = Self.decodeAnyAudio(source), samples.count > 1600 else { reject(file, String(localized: "不是能识别的音频"), consume); return nil }
-            do { try QwenASR.wav(samples).write(to: wavURL(id), options: .atomic) } catch { reject(file, String(localized: "写不进磁盘"), consume); return nil }
-            var rec = Recording(id: id, size: UInt32(samples.count * 2), date: .now, duration: Double(samples.count) / 16000)
-            rec.downloaded = true; rec.origin = "导入的音频"; rec.title = name
-            prepare?(&rec)
-            recordings.insert(rec, at: 0)
+            guard let samples = Self.decodeAnyAudio(file), samples.count > 1600 else { return fail(.invalidAudio) }
+            do { try QwenASR.wav(samples).write(to: wavURL(id), options: .atomic) }
+            catch { return fail(.audioWrite) }
+            rec = Recording(id: id, size: UInt32(samples.count * 2), date: .now, duration: Double(samples.count) / 16000)
+            rec.origin = "导入的音频"; rec.title = name
         }
+        rec.downloaded = true
+        prepare?(&rec)
+        recordings.insert(rec, at: 0)
         // The source goes, and processing starts, only once library.json holds the new recording
         // (#181 review). Otherwise undo: the source stays (the inbox tries it again), no stray WAV.
         guard saveLibrary() else {
-            let textOnly = recordings.first(where: { $0.id == id })?.textOnly ?? false
             recordings.removeAll { $0.id == id }
-            if !textOnly { try? fm.removeItem(at: wavURL(id)) }
+            if !rec.textOnly { try? fm.removeItem(at: wavURL(id)) }
             addLog("导入 \(file.lastPathComponent) 时录音库索引没能写盘，原文件留着")
-            return (id, false)
+            return .failure(.indexWrite)
         }
         if consume { try? fm.removeItem(at: file) }
         addLog("导入 \(file.lastPathComponent) → \(id)")
-        if processNow, settings.autoProcess || recordings.first(where: { $0.id == id })?.textOnly == true { process(id) }
-        return (id, true)
+        if processNow, settings.autoProcess || rec.textOnly { process(id) }
+        return .success(id)
     }
 
     /// 处理不了的文件挪到「没能导入」里，不删，也不反复重试。
-    private func reject(_ file: URL, _ why: String, _ consume: Bool = true) {
-        guard consume else {
-            notice = String(localized: "「\(file.lastPathComponent)」没能导入：\(why)。")
-            return
-        }
+    private func reject(_ file: URL, _ why: String) {
         let dir = inboxFolder.appendingPathComponent("没能导入", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try? FileManager.default.moveItem(at: file, to: dir.appendingPathComponent(file.lastPathComponent))

@@ -29,6 +29,7 @@ enum Route: Hashable {
 final class Navigator {
     var route: Route = .dashboard
     var selection: UInt32?
+    private(set) var recordingOpen = UUID()
     /// 录音舞台是不是铺开着。录音一开始就铺开，可以收起来接着用豆仓。
     var stageOpen = false
     /// 上手引导是不是开着。
@@ -47,7 +48,16 @@ final class Navigator {
     var renamingProject: UUID?
     var deletingProject: UUID?
 
-    func open(_ id: UInt32) { route = .all; selection = id }
+    func open(_ recording: Recording) {
+        if recording.isMaterial {
+            route = .materials
+        } else {
+            route = recording.isDictation ? .dictation : .all
+        }
+        selection = recording.id
+        // An explicit open starts a fresh list so an old filter cannot hide its target.
+        recordingOpen = UUID()
+    }
 }
 
 struct RootView: View {
@@ -67,17 +77,18 @@ struct RootView: View {
             case .knowledge: KnowledgeView().background(Backdrop())
             case .device: DeviceView().background(Backdrop())
             case .trash: TrashView().background(Backdrop())
-            case .dictation: DictationView().background(Backdrop())
-            case .all, .starred, .scene, .materials, .project, .tag: RecordingsView().background(Backdrop())
+            case .dictation: DictationView().id(nav.recordingOpen).background(Backdrop())
+            case .all, .starred, .scene, .materials, .project, .tag:
+                RecordingsView().id(nav.recordingOpen).background(Backdrop())
             }
         }
         .accessibilityHidden(nav.stageOpen && store.recState != .idle)
         .preferredColorScheme(store.settings.appearance.scheme)
         .onChange(of: store.recState != .idle) { _, recording in nav.stageOpen = recording }
         .dropDestination(for: URL.self) { urls, _ in
-            urls.forEach { store.importFile($0, consume: false) }
-            if !urls.isEmpty { nav.route = .all }
-            return !urls.isEmpty
+            guard !urls.isEmpty else { return false }
+            if store.importFilesPreservingSources(urls) { nav.route = .all }
+            return true
         }
         .overlay(alignment: .bottom) { if !nav.stageOpen { RecordDock().padding(.bottom, 16) } }
         .overlay {
@@ -205,7 +216,10 @@ struct RootView: View {
             if !UserDefaults.standard.bool(forKey: "welcomed"), store.recordings.isEmpty { nav.welcomeOpen = true }
         }
         .onReceive(NotificationCenter.default.publisher(for: NotificationRouter.open)) { note in
-            if let id = note.object as? UInt32 { nav.stageOpen = false; nav.open(id) }
+            if let id = note.object as? UInt32, let recording = store.recordings.first(where: { $0.id == id }) {
+                nav.stageOpen = false
+                nav.open(recording)
+            }
         }
     }
 }
@@ -353,7 +367,7 @@ struct Sidebar: View {
             VStack(spacing: 4) {
                 item(String(localized: "总览"), "house.fill", 0) { nav.route = .dashboard }
                 item(String(localized: "录音"), "waveform", 1, count: store.ownRecordings.count) { nav.route = .all }
-                item(String(localized: "素材"), "play.rectangle.fill", 3, count: store.recordings.filter(\.isMaterial).count) { nav.route = .materials }
+                item(String(localized: "链接素材"), "play.rectangle.fill", 3, count: store.recordings.filter(\.isMaterial).count) { nav.route = .materials }
                 // 语音输入：开着「记下说过的话」或者已经记过才出现
                 if store.settings.dictationSave || !store.dictations.isEmpty {
                     item(String(localized: "语音输入"), "keyboard", 4, count: store.dictations.count) { nav.route = .dictation }
@@ -578,18 +592,20 @@ struct DeviceChip: View {
     var body: some View {
         let on = nav.route == .device
         Button { nav.route = .device } label: {
-            // 侧栏窄：名字要整行放得下（「soundcore Work」原先被右边的箭头挤成「soundcor…」）。
-            // 整张卡本身就是按钮、选中时有描边，不再放箭头；只有正在下载时右边放进度圈
             HStack(spacing: 8) {
                 Image(systemName: showCard ? "rectangle.fill" : "headphones")
                     .font(.system(size: 13, weight: .medium)).foregroundStyle(store.link == .ready || showCard ? Theme.amber : Theme.warm500)
                     .frame(width: 28, height: 28).background((store.link == .ready || showCard ? Theme.amber : Theme.warm400).opacity(0.16), in: .rect(cornerRadius: Theme.Radius.card))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(showCard ? store.card.name : store.link == .ready ? store.displayDeviceName : String(localized: "录音豆")).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.warm900)
-                        .lineLimit(1).minimumScaleFactor(0.8).truncationMode(.middle)
+                    Text("设备与同步").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.warm900)
+                        .lineLimit(1).minimumScaleFactor(0.8)
                     HStack(spacing: 4) {
                         Circle().fill(statusColor).frame(width: 6, height: 6)
                         Text(status).font(.system(size: 10.5)).foregroundStyle((store.link == .ready || showCard) && store.wifi == nil && store.recState == .idle ? Theme.ok : Theme.warm500).lineLimit(1)
+                    }
+                    if let deviceName {
+                        Text(deviceName).font(.system(size: 10.5)).foregroundStyle(Theme.warm700)
+                            .lineLimit(1).truncationMode(.middle)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -603,11 +619,16 @@ struct DeviceChip: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(showCard ? "\(store.card.name)：卡里的录音和连接" : "\(store.link == .ready ? store.displayDeviceName : String(localized: "录音豆"))：电量、存储和连接")
+        .help(deviceName.map { String(localized: "\($0)：\(status)") } ?? status)
     }
 
     /// 录音豆没连上、得到录音卡连着：这张卡片显示录音卡。
     private var showCard: Bool { store.link != .ready && store.card.link == .ready }
+
+    private var deviceName: String? {
+        if showCard { return store.card.name }
+        return store.link == .ready ? store.displayDeviceName : nil
+    }
 
     private var status: String {
         if store.wifi != nil { return String(localized: "Wi‑Fi 快传中") }
@@ -858,10 +879,10 @@ struct RecordingsView: View {
         switch nav.route {
         case .starred: String(localized: "星标")
         case .scene(let s): s.name
-        case .materials: String(localized: "素材库")
+        case .materials: String(localized: "链接素材")
         case .project(let id): store.project(id)?.name ?? String(localized: "项目")
         case .tag(let t): "#\(t)"
-        default: String(localized: "全部录音")
+        default: String(localized: "录音")
         }
     }
 
@@ -963,7 +984,7 @@ struct RecordingsView: View {
                     // 搜索就放在列表头上：在哪找，就在哪输
                     HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass").font(.system(size: 13)).foregroundStyle(Theme.warm400)
-                        TextField("搜标题、内容、话题", text: $query).textFieldStyle(.plain).font(.system(size: 13))
+                        TextField("搜索「\(title)」", text: $query).textFieldStyle(.plain).font(.system(size: 13))
                         if !query.isEmpty {
                             Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.warm400) }
                                 .buttonStyle(.plain).help("清空").accessibilityLabel("清空搜索")
@@ -1023,6 +1044,9 @@ struct RecordingsView: View {
                     .focusable().focused($listFocused).focusEffectDisabled()
                     .onKeyPress(.upArrow) { move(-1, proxy); return .handled }
                     .onKeyPress(.downArrow) { move(1, proxy); return .handled }
+                    .onAppear {
+                        if let id = nav.selection { proxy.scrollTo(id) }
+                    }
                 }
                 .overlay {
                     // 列表空的时候这里只留一句小字；要说的话放在右边，一个页面只出现一个空状态
@@ -1111,12 +1135,12 @@ struct RecordingsView: View {
     }
 
     private var emptyDetail: String {
-        if !query.isEmpty { return String(localized: "换个词试试，或者到知识库里直接提问。") }
+        if !query.isEmpty { return String(localized: "试试其他关键词，或到知识库搜索录音和链接素材。") }
         if quick != .all { return quick.emptyHint }
         if source != nil { return String(localized: "在「来源」里换回「全部来源」，就能看到其它录音。") }
         switch nav.route {
         case .materials: return String(localized: "把抖音、B 站、YouTube 这些视频链接贴到左边的框里，豆仓会下载声音、转成文字稿，再整理成纪要。")
-        case .project: return String(localized: "在任意一条录音上右键「移到项目」，或者在「全部录音」里点「选择」，一次放好几条进来。")
+        case .project: return String(localized: "在录音上右键「移到项目」，或在「录音」页点「选择」，一次移入多条。")
         case .tag: return String(localized: "在录音详情的标题下面点「＋ 标签」，就能给它加上。")
         default: return String(localized: "整理过的录音会自动归到对应的场景。")
         }
@@ -2563,7 +2587,7 @@ struct DeviceView: View {
             .frame(maxWidth: .infinity, minHeight: page.size.height, alignment: .center)
         }
         }
-        .navigationTitle("设备")
+        .navigationTitle("设备与同步")
     }
 
     private var connecting: some View {

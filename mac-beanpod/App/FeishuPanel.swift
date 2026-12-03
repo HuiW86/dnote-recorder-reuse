@@ -122,7 +122,9 @@ struct FeishuPanel: View {
                 Text("新的").font(.caption.weight(.medium)).foregroundStyle(Theme.accent)
                     .padding(.horizontal, 8).padding(.vertical, 3).background(Theme.accent.opacity(0.12), in: .capsule)
             case .inLibrary(let id):
-                Button { nav.route = .all; nav.selection = id } label: { Label("已在豆仓", systemImage: "checkmark") }
+                Button {
+                    if let recording = store.recordings.first(where: { $0.id == id }) { nav.open(recording) }
+                } label: { Label("已在豆仓", systemImage: "checkmark") }
                     .buttonStyle(.plain).font(.caption).foregroundStyle(.secondary).help("打开这条录音")
             case .removed:
                 Text("拉回后删掉了").font(.caption).foregroundStyle(.tertiary).help("在豆仓里删掉过，不会再自动拉回")
