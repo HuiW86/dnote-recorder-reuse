@@ -185,9 +185,8 @@ struct DashboardView: View {
     /// 还有事情没做完时才出现的一栏。
     @ViewBuilder private var pending: some View {
         let toDownload = store.recordings.filter { $0.onDevice && !$0.downloaded && !$0.inProgress }.count
-        // Exclude D·NOTE card recordings from batch processing: they are copy-only and never
-        // auto-transcribed or sent to external services without explicit per-recording consent.
-        let toProcess = store.recordings.filter { $0.downloaded && !$0.isAnalyzed && !$0.isDictation && !$0.isDNoteCard && store.stages[$0.id] == nil }.count
+        // Uses the same single-source predicate as processAllPending() (excludes D·NOTE card copies).
+        let toProcess = store.pendingBatchRecordings.count
         let working = store.stages.count
         let rough = store.roughCount
         if toDownload > 0 || toProcess > 0 || working > 0 || !store.analysisAvailable || rough > 0 {

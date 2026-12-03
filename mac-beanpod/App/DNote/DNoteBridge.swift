@@ -38,7 +38,13 @@ final class DNoteBridge {
     }
     private static let mirroredKey = "dnoteMirrored"
 
-    init() {
+    init(forTesting: Bool = false) {
+        if forTesting {
+            mirrored = [:]
+            library = nil
+            libraryError = nil
+            return
+        }
         mirrored = (UserDefaults.standard.dictionary(forKey: Self.mirroredKey) as? [String: NSNumber] ?? [:])
             .mapValues(\.uint32Value)
         do {

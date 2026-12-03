@@ -235,7 +235,7 @@ final class BeanStore {
     let card = CardSync()
     #if DEBUG
     /// D·NOTE cards through ReviveKit (App/DNote, docs/adr/014): copied read-only, then into this library.
-    let dnote = DNoteBridge()
+    let dnote: DNoteBridge
     #endif
     @ObservationIgnored private var crypto = CryptoSession()
     @ObservationIgnored private var job: PullJob?
@@ -250,6 +250,8 @@ final class BeanStore {
     @ObservationIgnored private var poller: Task<Void, Never>?
     @ObservationIgnored var worker: Task<Void, Never>?
     @ObservationIgnored var workQueue: [UInt32] = []
+    /// Disabled only in unit tests so batch-enqueue behavior can be verified without starting ASR/LLM tasks.
+    @ObservationIgnored var launchWorker = true
     /// 要重新转写的录音：旧文字稿留到新的转出来为止
     @ObservationIgnored var retranscribing: Set<UInt32> = []
     /// 这几条重新转写时走云端（录音页「交给云端重转」），不管平时用哪个引擎。
@@ -276,14 +278,27 @@ final class BeanStore {
     /// 给 README 截图用，不碰真实录音（示例库由 scripts/make-demo-library.py 生成）。
     nonisolated static let demo = CommandLine.arguments.contains("-demo")
 
-    let folder: URL = {
+    let folder: URL
+
+    init(forTesting: Bool = false) {
+        if forTesting {
+            let dir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("revivepod-test-\(UUID().uuidString)", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            self.folder = dir
+            #if DEBUG
+            self.dnote = DNoteBridge(forTesting: true)
+            #endif
+            self.launchWorker = false
+            return
+        }
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         let dir = base.appendingPathComponent(BeanStore.demo ? "RevivePod/Demo/Recordings" : "RevivePod/Recordings", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
-    }()
-
-    init() {
+        self.folder = dir
+        #if DEBUG
+        self.dnote = DNoteBridge()
+        #endif
         // A restore that stopped half way first (#181 review): it can leave a recording's WAV set
         // aside, and loadLibrary drops entries whose WAV is missing; the next save would then
         // write the library without them.
