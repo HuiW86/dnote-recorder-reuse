@@ -92,7 +92,7 @@ private struct RecordingDetailContent: View {
                     Label("找不到这条录音的音频文件", systemImage: "exclamationmark.triangle")
                 } actions: {
                     Button("删除这条记录", role: .destructive) { model.delete() }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.bordered)
                 }
                 .paperPage()
             } else {

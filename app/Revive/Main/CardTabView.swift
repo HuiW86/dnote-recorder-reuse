@@ -28,10 +28,10 @@ struct CardTabView: View {
                             .foregroundStyle(Theme.inkMuted)
                     } else if env.isCardless {
                         Button("添加录音卡") { env.addFirstCard() }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.accentProminent)
                     } else {
                         NavigationLink(value: Route.connectGuide) { Text("添加录音卡") }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.accentProminent)
                     }
                 }
                 .paperPage()

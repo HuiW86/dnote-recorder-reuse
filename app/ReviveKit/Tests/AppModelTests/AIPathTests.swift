@@ -82,7 +82,11 @@ struct AIPathTests {
         let transcribe = AccountAI.situation(for: .transcribe, preferences: preferences, onDeviceSupported: false,
                                              ownTranscription: false, ownService: true, accountSignedIn: false,
                                              hasTranscript: false)
-        #expect(transcribe.options == [AIPathOption(.onDevice, problem: .unsupported), AIPathOption(.account, problem: .signedOut)])
+        #expect(transcribe.options == [
+            AIPathOption(.onDevice, problem: .unsupported),
+            AIPathOption(.ownService, problem: .notConfigured),
+            AIPathOption(.account, problem: .signedOut),
+        ])
         let summarize = AccountAI.situation(for: .summarize, preferences: preferences, onDeviceSupported: true,
                                             ownTranscription: false, ownService: false, accountSignedIn: nil,
                                             hasTranscript: true)

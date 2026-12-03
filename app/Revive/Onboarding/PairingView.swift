@@ -105,7 +105,7 @@ private struct PairingContent: View {
             Text("请把卡靠近手机，按住录音键，白灯闪烁后松手")
         } actions: {
             Button("再试一次") { model.scan() }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.accentProminent)
         }
     }
 
@@ -129,10 +129,9 @@ private struct PairingContent: View {
         } footer: {
             Button(action: onFinished) {
                 // 开始使用 for the first card; another card is just 完成 (#153).
-                Text(firstCard ? "开始使用" : "完成").frame(maxWidth: .infinity)
+                Text(firstCard ? "开始使用" : "完成")
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
+            .buttonStyle(.primary)
         }
     }
 }
@@ -195,7 +194,7 @@ private struct PairingStepsView: View {
                     .foregroundStyle(.red)
                 HStack {
                     Button("重试") { model.retry() }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.accentProminent)
                     Button("换一张卡") { model.scan() }
                         .buttonStyle(.bordered)
                 }
@@ -272,9 +271,9 @@ struct BluetoothProblemView: View {
                 Button("去设置") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.accentProminent)
             case .bluetoothUnsupported:
-                Button("重试", action: retry).buttonStyle(.borderedProminent)
+                Button("重试", action: retry).buttonStyle(.accentProminent)
             default:
                 EmptyView()  // bluetoothOff: recovers by itself once Bluetooth is on
             }

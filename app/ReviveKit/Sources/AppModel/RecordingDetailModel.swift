@@ -940,16 +940,23 @@ public final class RecordingDetailModel {
     private func play(fromMs offsetMs: Int) {
         guard hasAudio else { return }  // text only (features.md E2): nothing to play
         let target = Double(offsetMs) / 1000
-        if isLoaded {
+        if isLoaded, isPlaying {
             player.seek(to: target)
             return
         }
         guard let recording, playTask == nil else { return }
         playTask = Task {
-            defer { playTask = nil }
+            let spinner = Task {
+                try await Task.sleep(for: .milliseconds(150))
+                isPreparing = true
+            }
+            defer {
+                spinner.cancel()
+                isPreparing = false
+                playTask = nil
+            }
             do {
-                try await player.play(recording)
-                player.seek(to: target)
+                try await player.play(recording, from: target)
             } catch is CancellationError {
                 // Left the page: silent, as in `togglePlay`.
             } catch PlayerError.audioMissing {

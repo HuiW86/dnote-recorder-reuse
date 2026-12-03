@@ -22,8 +22,9 @@ private final class PathFixture {
     /// Which paths were asked to transcribe.
     var used: [AIPath] = []
     var onDevice: Result<[TranscriptSegment], TranscriptionError> = .success([TranscriptSegment(startMs: 0, text: "本机")])
-    var signedIn = true
+    var signedIn: Bool? = true
     var supported = true
+    var ownTranscription = false
     /// Runs as a path starts transcribing, before its result (an edit made meanwhile).
     var whileTranscribing: (@MainActor (AIPath) -> Void)?
 
@@ -48,7 +49,7 @@ private final class PathFixture {
         let paths = AIPaths(
             situation: { [unowned self] work, hasTranscript in
                 AccountAI.situation(for: work, preferences: preferences, onDeviceSupported: supported,
-                                    ownTranscription: false, ownService: false, accountSignedIn: signedIn,
+                                    ownTranscription: ownTranscription, ownService: false, accountSignedIn: signedIn,
                                     hasTranscript: hasTranscript)
             },
             transcriber: { [unowned self] path in
@@ -93,7 +94,10 @@ struct AIPathPageTests {
         let model = f.model()
         model.transcribe()
         await waitUntil("prompt") { model.aiPrompt != nil }
-        #expect(model.aiPrompt == .choose(.transcribe, [AIPathOption(.account)], because: .unsupported, remember: false))
+        #expect(model.aiPrompt == .choose(.transcribe, [
+            AIPathOption(.ownService, problem: .notConfigured),
+            AIPathOption(.account),
+        ], because: .unsupported, remember: false))
 
         // The account asks before the audio goes up; agreeing keeps it and goes ahead.
         model.pick(.account)
@@ -150,8 +154,11 @@ struct AIPathPageTests {
         model.transcribe()
         await waitUntil("prompt") { model.aiPrompt != nil }
         // The default cannot be used now: the list says why.
-        #expect(model.aiPrompt == .choose(.transcribe, [AIPathOption(.onDevice), AIPathOption(.account, problem: .signedOut)],
-                                          because: .signedOut, remember: false))
+        #expect(model.aiPrompt == .choose(.transcribe, [
+            AIPathOption(.onDevice),
+            AIPathOption(.ownService, problem: .notConfigured),
+            AIPathOption(.account, problem: .signedOut),
+        ], because: .signedOut, remember: false))
         model.pick(.account)
         await waitUntil("sign in") { model.aiPrompt == .signIn }
         #expect(f.used.isEmpty)
@@ -232,5 +239,43 @@ struct AIPathPageTests {
         // Only text goes: the text confirmation, not the upload one.
         await waitUntil("confirm") { model.aiPrompt != nil }
         #expect(model.aiPrompt == .confirm(.summarize, .account, .sendText))
+    }
+
+    /// Without a backend server, an unsupported on-device recognizer must still offer setting up the
+    /// user's own AI service instead of trapping the user in a one-option dead loop.
+    @Test func noServerAndUnsupportedPhoneOffersOwnServiceSetupAndResumes() async throws {
+        let f = try await PathFixture()
+        f.signedIn = nil
+        f.supported = false
+        let model = f.model()
+        model.transcribe()
+        await waitUntil("choose list") { model.aiPrompt != nil }
+        #expect(model.aiPrompt == .choose(.transcribe, [
+            AIPathOption(.onDevice, problem: .unsupported),
+            AIPathOption(.ownService, problem: .notConfigured),
+        ], because: .unsupported, remember: false))
+
+        model.pick(.ownService)
+        await waitUntil("setup sheet") { model.aiPrompt == .setUp }
+        f.ownTranscription = true
+        model.setupDone()
+        model.aiPrompt = nil
+        model.promptClosed()
+        await waitUntil("transcribed via ownService") { model.transcript != nil && !model.isTranscribing }
+        #expect(f.used == [.ownService])
+    }
+
+    /// When on-device transcription fails at runtime in a no-server build, the user's own AI
+    /// service is still offered as a recovery path to configure.
+    @Test func noServerRuntimeFailureStillOffersOwnService() async throws {
+        let f = try await PathFixture()
+        f.signedIn = nil
+        f.onDevice = .failure(.failed("mock"))
+        let model = f.model()
+        model.transcribe()
+        await waitUntil("recovery list") { model.aiPrompt != nil }
+        #expect(model.aiPrompt == .choose(.transcribe, [
+            AIPathOption(.ownService, problem: .notConfigured),
+        ], because: nil, remember: false))
     }
 }

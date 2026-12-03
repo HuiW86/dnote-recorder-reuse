@@ -144,6 +144,28 @@ struct PrimaryButtonStyle: ButtonStyle {
     }
 }
 
+/// A compact filled button in the accent colour (empty-state actions, inline retry, card actions).
+/// Uses `Theme.onAccent` so dark mode keeps 6.8:1 contrast instead of SwiftUI's `.borderedProminent`
+/// white text over `#FF7A5C` (2.56:1, fails WCAG 2.2 AA).
+struct AccentProminentButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.headline)
+            .foregroundStyle(Theme.onAccent)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
+            .frame(minHeight: 44)
+            .background(Theme.accent.opacity(isEnabled ? 1 : 0.45), in: .rect(cornerRadius: Theme.Radius.control))
+            .opacity(configuration.isPressed ? 0.85 : 1)
+    }
+}
+
 extension ButtonStyle where Self == PrimaryButtonStyle {
     static var primary: PrimaryButtonStyle { PrimaryButtonStyle() }
+}
+
+extension ButtonStyle where Self == AccentProminentButtonStyle {
+    static var accentProminent: AccentProminentButtonStyle { AccentProminentButtonStyle() }
 }

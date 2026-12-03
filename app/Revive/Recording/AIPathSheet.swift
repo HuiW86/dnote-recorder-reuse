@@ -90,6 +90,7 @@ private struct ChooseList: View {
                         }
                         .padding(.vertical, 2)
                     }
+                    .disabled(option.problem == .unsupported || option.problem == .offline)
                 }
             } header: {
                 if let because { Text(headerText(for: because)) }
@@ -144,8 +145,7 @@ private struct ConfirmPane: View {
                 .foregroundStyle(Theme.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button(consent.button, action: agree)
-                .buttonStyle(.borderedProminent)
-                .frame(maxWidth: .infinity)
+                .buttonStyle(.primary)
             Spacer()
         }
         .padding(20)

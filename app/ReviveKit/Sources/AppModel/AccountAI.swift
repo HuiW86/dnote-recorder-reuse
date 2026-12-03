@@ -105,12 +105,8 @@ public enum AccountAI {
             case .onDevice:
                 options.append(AIPathOption(.onDevice, problem: onDeviceSupported ? nil : .unsupported))
             case .ownService:
-                // Transcription lists the user's service only once it has a transcription model.
-                if work == .transcribe {
-                    if ownTranscription { options.append(AIPathOption(.ownService)) }
-                } else {
-                    options.append(AIPathOption(.ownService, problem: ownService ? nil : .notConfigured))
-                }
+                let ready = work == .transcribe ? ownTranscription : ownService
+                options.append(AIPathOption(.ownService, problem: ready ? nil : .notConfigured))
             case .account:
                 if let signedIn = accountSignedIn {
                     options.append(AIPathOption(.account, problem: signedIn ? nil : .signedOut))

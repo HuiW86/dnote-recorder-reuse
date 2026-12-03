@@ -28,7 +28,7 @@ struct WelcomeView: View {
                     Text("在「设置」里允许闻笺使用蓝牙，然后回到这里。")
                 } actions: {
                     Button("去设置") { openSettings() }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.accentProminent)
                     // Without Bluetooth the card cannot work, but the phone can still record.
                     useWithoutCard
                 }
@@ -85,7 +85,7 @@ struct WelcomeView: View {
                 } label: {
                     Group {
                         if model.phase == .requesting {
-                            ProgressView().motionTransition(.fade)
+                            ProgressView().tint(Theme.onAccent).motionTransition(.fade)
                         } else {
                             Text("继续").motionTransition(.fade)
                         }
@@ -93,8 +93,7 @@ struct WelcomeView: View {
                     .frame(maxWidth: .infinity)
                     .motion(Motion.standard, value: model.phase == .requesting)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
+                .buttonStyle(.primary)
                 useWithoutCard
             }
             .disabled(model.phase == .requesting)

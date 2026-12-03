@@ -23,6 +23,11 @@ patterns=(
   # Shadows (use Theme.shadow) and tinted washes (use Theme tokens).
   'Color\.black\.opacity'
   'Color\.(orange|yellow|green|blue|gray|purple|pink)\.opacity'
+  # Filled accent buttons must use .primary or .accentProminent (Theme.onAccent on Theme.accent),
+  # not .borderedProminent: in dark mode SwiftUI draws white text over Theme.accent (#FF7A5C),
+  # which is 2.56:1 and fails WCAG 2.2 AA (4.5:1).
+  '\.buttonStyle\([[:space:]]*\.borderedProminent\b'
+  '\bBorderedProminentButtonStyle\b'
 )
 regex="$(IFS='|'; echo "${patterns[*]}")"
 
