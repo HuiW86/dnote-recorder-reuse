@@ -82,6 +82,7 @@ targets:
       - target: BeanPod
     settings:
       base:
+        GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.huiw86.revive.macpod.tests
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/RevivePod.app/Contents/MacOS/RevivePod"
         BUNDLE_LOADER: "$(TEST_HOST)"

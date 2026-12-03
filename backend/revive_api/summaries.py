@@ -107,7 +107,8 @@ def system_prompt(fixed_scene: str | None, profession: str = "") -> str:
 
 要求：
 - sections 必须使用所选场景的栏目名，某一栏没有内容就不要输出这一栏。
-- outline 按时间顺序，3 到 7 个话题；quotes 最多 5 句，必须是文字稿里的原话。
+- outline 同时用作思维导图：按议题归并重复讨论，按首次提及的顺序排列，只列原文要点。
+- quotes 最多 5 句，必须是文字稿里的原话。
 - 只写录音里真有的内容。数字、金额、日期、人名照原样写，听不清的不要猜。
 - 全部用简体中文。"""
     job = profession.strip()[:PROFESSION_LIMIT]
