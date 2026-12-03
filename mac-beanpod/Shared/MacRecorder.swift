@@ -222,22 +222,15 @@ extension BeanStore {
                 rec.title = nil
                 rec.marks = marks.filter { $0 <= rec.duration + 1 }
             }
-            guard let result else {
-                // Not imported (import said why): keep what was recorded.
+            let id: UInt32
+            switch result {
+            case .success(let recordingID):
+                id = recordingID
+            case .failure(let error):
                 let kept = keepUnsavedTracks(tracks + [mixed])
                 addLog("Mac 录音没能导入；音轨留在 \(kept?.path ?? "临时目录")")
-                return
-            }
-            let id = result.id
-            guard result.saved else {
-                // The index is not on disk, so nothing on disk refers to this WAV: take the recording
-                // out of the list and keep the raw files where the user can find them.
-                recordings.removeAll { $0.id == id }
-                try? FileManager.default.removeItem(at: wavURL(id))
-                let kept = keepUnsavedTracks(tracks + [mixed])
-                addLog("Mac 录音的索引没能写盘；音轨留在 \(kept?.path ?? "临时目录")")
                 problem = Problem(title: String(localized: "这次录音没能保存"),
-                                  detail: String(localized: "录音库的索引写不进磁盘（可能满了）。录到的声音没有删，在「\(kept?.path ?? FileManager.default.temporaryDirectory.path)」，腾出空间后可以导入。"))
+                                  detail: String(localized: "\(error.reason)\n原始音轨没有删，在「\(kept?.path ?? FileManager.default.temporaryDirectory.path)」。腾出空间后可以把它们导入。"))
                 return
             }
             for u in tracks + [mixed] { try? FileManager.default.removeItem(at: u) }

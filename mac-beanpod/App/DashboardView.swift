@@ -141,7 +141,7 @@ struct DashboardView: View {
                         .buttonStyle(.plain).help("做完了，勾掉").accessibilityLabel("勾掉：\(item.todo.text)")
                         VStack(alignment: .leading, spacing: 3) {
                             Text(item.todo.text).font(.body.weight(.medium)).lineLimit(2)
-                            Button("来自「\(item.recording.displayTitle)」") { nav.open(item.recording.id) }
+                            Button("来自「\(item.recording.displayTitle)」") { nav.open(item.recording) }
                                 .buttonStyle(.plain).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }
@@ -159,7 +159,7 @@ struct DashboardView: View {
                     Text("录一段试试，录完会出现在这里。").foregroundStyle(.secondary).padding(.vertical, 10)
                 }
                 ForEach(store.ownRecordings.prefix(4)) { r in
-                    Button { nav.open(r.id) } label: {
+                    Button { nav.open(r) } label: {
                         HStack(spacing: 12) {
                             (r.scene ?? .other).icon.font(.system(size: 16, weight: .medium)).foregroundStyle(Theme.accent)
                                 .frame(width: 36, height: 36)
@@ -355,10 +355,8 @@ struct Hero: View {
                     .contentTransition(.opacity).animation(.easeInOut(duration: 0.3), value: line)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
-                    if store.link != .ready, store.wifi == nil {
-                        Button { nav.route = .device } label: { Label("连接录音豆", systemImage: "antenna.radiowaves.left.and.right").fixedSize() }
-                    }
-                    Button { store.chooseFilesToImport() } label: { Label("导入录音", systemImage: "square.and.arrow.down").fixedSize() }
+                    Button { nav.route = .device } label: { Label("设备与同步", systemImage: "antenna.radiowaves.left.and.right").fixedSize() }
+                    Button { store.chooseFilesToImport() } label: { Label("从文件导入", systemImage: "square.and.arrow.down").fixedSize() }
                     if store.recordings.contains(where: \.isAnalyzed) {
                         Button { nav.route = .knowledge } label: { Label("问问知识库", systemImage: "sparkles").fixedSize() }
                     }
@@ -401,7 +399,7 @@ struct LinkModule: View {
                 Image(systemName: "link").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.accent)
                 Text("从链接导入").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.warm900)
                 Spacer()
-                Button("查看全部素材") { nav.route = .materials }
+                Button("查看链接素材") { nav.route = .materials }
                     .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.warm500)
             }
             HStack(spacing: 8) {
@@ -417,12 +415,12 @@ struct LinkModule: View {
             .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 6)
             .background(Theme.warm100.opacity(0.7), in: .rect(cornerRadius: Theme.Radius.card))
             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).strokeBorder(Theme.warm200.opacity(0.8), lineWidth: 1))
-            Text("支持抖音、B 站、YouTube、TikTok、X 等公开内容。导入后和录音放在一起，可以拆解写法、照结构仿写。")
+            Text("支持抖音、B 站、YouTube、TikTok、X 等公开内容。导入后在「链接素材」中查看。")
                 .font(.system(size: 11)).foregroundStyle(Theme.warm500)
             if !recent.isEmpty {
                 HStack(spacing: 10) {
                     ForEach(recent) { r in
-                        Button { nav.route = .materials; nav.selection = r.id } label: {
+                        Button { nav.open(r) } label: {
                             HStack(spacing: 10) {
                                 Image(systemName: "play.fill").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.amber)
                                     .frame(width: 26, height: 26).background(Theme.amber.opacity(0.12), in: .rect(cornerRadius: Theme.Radius.chip))

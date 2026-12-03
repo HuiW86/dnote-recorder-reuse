@@ -23,11 +23,13 @@ struct KnowledgeView: View {
     }
 
     var body: some View {
+        let records = store.knowledgeRecordings
+        let analyzed = records.filter(\.isAnalyzed)
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 askBox
 
-                if store.recordings.contains(where: \.isAnalyzed) {
+                if !analyzed.isEmpty || records.contains(where: { $0.transcript?.isEmpty == false }) {
                     // 找东西的两条路：按条件收窄，或者点一个话题
                     VStack(alignment: .leading, spacing: 10) {
                         searchFilters
@@ -39,10 +41,16 @@ struct KnowledgeView: View {
                             }
                         }
                     }
-                    if searching { results } else { digest }
+                    if searching {
+                        results
+                    } else if !analyzed.isEmpty {
+                        digest(analyzed)
+                    } else {
+                        Text("已有文字稿，可以在搜索框里找原话。").foregroundStyle(.secondary)
+                    }
                 } else {
                     ContentUnavailableView("知识库还是空的", systemImage: "books.vertical",
-                                           description: Text("录音转写整理之后会自动进到这里，不用手动添加。到时候直接问就行。"))
+                                           description: Text("录音转成文字后，可以在这里找原话。"))
                         .padding(.top, 40)
                 }
             }
@@ -51,7 +59,7 @@ struct KnowledgeView: View {
             .frame(maxWidth: .infinity)
         }
         .navigationTitle("知识库")
-        .navigationSubtitle(store.recordings.contains(where: \.isAnalyzed) ? "来自 \(store.recordings.filter(\.isAnalyzed).count) 条录音" : "")
+        .navigationSubtitle(analyzed.isEmpty ? "" : "来自 \(analyzed.count) 条录音")
         .searchable(text: $query, prompt: "找原话：搜标题、要点和文字稿")
         .toolbar {
             Button("导出 Markdown", systemImage: "square.and.arrow.up") { store.exportMarkdown(store.recordings.filter(\.isAnalyzed)) }
@@ -126,7 +134,7 @@ struct KnowledgeView: View {
                                 FlowLayout(spacing: 6) {
                                     ForEach(Array(store.answerSources.enumerated()), id: \.offset) { n, id in
                                         if let r = store.recordings.first(where: { $0.id == id }) {
-                                            Button { nav.open(id) } label: {
+                                            Button { nav.open(r) } label: {
                                                 // 前面的编号对应回答里的 [1] [2]
                                                 (Text("\(n + 1)  ").foregroundStyle(Theme.accent).fontWeight(.semibold) + Text(r.displayTitle)).font(.callout).lineLimit(1)
                                                     .padding(.horizontal, 10).padding(.vertical, 5)
@@ -154,12 +162,12 @@ struct KnowledgeView: View {
     }
 
     /// 没在找东西的时候：按录音一条一条摆，每条是它的摘要，不是拆碎的要点。
-    @ViewBuilder private var digest: some View {
+    @ViewBuilder private func digest(_ recordings: [Recording]) -> some View {
         Text("最近整理好的").font(.system(size: 20, weight: .semibold, design: .rounded)).padding(.top, 6)
         // 三张一排的摘要卡
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 12, alignment: .top)], spacing: 12) {
-            ForEach(store.recordings.filter(\.isAnalyzed).prefix(9)) { r in
-                Button { nav.open(r.id) } label: {
+            ForEach(recordings.prefix(9)) { r in
+                Button { nav.open(r) } label: {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 7) {
                             (r.scene ?? .other).icon.font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.accent)
@@ -181,7 +189,7 @@ struct KnowledgeView: View {
     /// 一条录音一张卡：标题、时间、摘要；搜索时再带上命中的那几句原话。
     private func recordingCard(_ r: Recording, snippets: [BeanStore.SearchHit]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button { nav.open(r.id) } label: {
+            Button { nav.open(r) } label: {
                 HStack(alignment: .top, spacing: 10) {
                     (r.scene ?? .other).icon.font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.accent)
                         .frame(width: 30, height: 30).background(Theme.accent.opacity(0.14), in: .rect(cornerRadius: Theme.Radius.card))
@@ -198,20 +206,23 @@ struct KnowledgeView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            ForEach(snippets.prefix(3)) { hit in
+            let timed = snippets.filter { $0.time != nil }
+            let untimed = snippets.filter { $0.time == nil }
+            ForEach((timed + untimed).prefix(3)) { hit in
+                let playbackTime = r.downloaded && !r.textOnly ? hit.time : nil
                 Button {
-                    nav.open(hit.recordingID)
-                    if let t = hit.time { store.play(hit.recordingID, at: t) }
+                    nav.open(r)
+                    if let t = playbackTime { store.play(r.id, at: t) }
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        if let t = hit.time { Text(clock(t)).font(.caption.monospacedDigit()).foregroundStyle(Theme.accent).frame(width: 40, alignment: .trailing) }
+                        if let t = playbackTime { Text(clock(t)).font(.caption.monospacedDigit()).foregroundStyle(Theme.accent).frame(width: 40, alignment: .trailing) }
                         else { Image(systemName: "text.quote").font(.caption).foregroundStyle(.tertiary).frame(width: 40, alignment: .trailing) }
                         Text(hit.snippet).font(.callout).multilineTextAlignment(.leading).lineLimit(2)
                         Spacer(minLength: 0)
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).help(hit.time == nil ? "打开这条录音" : "从这一句开始听")
+                .buttonStyle(.plain).help(playbackTime == nil ? "打开这条录音" : "从这一句开始听")
             }
             if snippets.count > 3 { Text("这条里还有 \(snippets.count - 3) 处").font(.caption).foregroundStyle(.tertiary).padding(.leading, 48) }
         }

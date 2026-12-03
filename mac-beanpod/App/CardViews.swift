@@ -137,7 +137,9 @@ struct CardPanel: View {
             } else if card.isQueued(file) {
                 Text("排队中").font(.caption).foregroundStyle(.secondary)
             } else if let id = card.importedID(file) {
-                Button("已在录音库") { nav.route = .all; nav.selection = id }
+                Button("已在录音库") {
+                    if let recording = store.recordings.first(where: { $0.id == id }) { nav.open(recording) }
+                }
                     .buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
                     .help("打开这条录音")
             } else {

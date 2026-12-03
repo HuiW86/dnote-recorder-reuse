@@ -28,6 +28,15 @@ struct DictationView: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            history.onAppear {
+                if let id = nav.selection { proxy.scrollTo(id) }
+            }
+        }
+        .navigationTitle("语音输入")
+    }
+
+    private var history: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 HStack(alignment: .top, spacing: 16) {
@@ -67,6 +76,8 @@ struct DictationView: View {
                                 ForEach(Array(group.items.enumerated()), id: \.element.id) { i, r in
                                     if i > 0 { Divider().padding(.leading, 84) }
                                     DictationRow(recording: r)
+                                        .id(r.id)
+                                        .accessibilityAddTraits(nav.selection == r.id ? .isSelected : [])
                                 }
                             }
                             .padding(.vertical, 4)
@@ -84,7 +95,6 @@ struct DictationView: View {
             .frame(maxWidth: 900, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
-        .navigationTitle("语音输入")
     }
 }
 
@@ -121,7 +131,7 @@ private struct DictationRow: View {
                 Menu {
                     Button("转成录音") {
                         store.convertDictationToRecording(recording.id)
-                        nav.route = .all; nav.selection = recording.id
+                        if let converted = store.recordings.first(where: { $0.id == recording.id }) { nav.open(converted) }
                     }
                     .help("挪进录音列表，照常整理成纪要")
                     Divider()
