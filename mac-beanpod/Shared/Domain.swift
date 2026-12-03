@@ -1,4 +1,5 @@
 import Foundation
+import MeetingDocuments
 import SwiftUI
 
 // MARK: - 场景
@@ -395,6 +396,17 @@ nonisolated struct Recording: Identifiable, Equatable, Codable {
     var sceneLocked = false
     var summary: String?
     var sections: [NoteSection] = []
+    var outline: [OutlineItem] = []
+
+    var hasSpokenContent: Bool { !(transcript ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var meetingOutline: [OutlineItem] {
+        if !outline.isEmpty { return outline }
+        if !sections.isEmpty { return sections.map { OutlineItem(title: $0.heading, points: $0.items) } }
+        guard hasSpokenContent, let summary, !summary.isEmpty else { return [] }
+        return [OutlineItem(title: String(localized: "摘要"), points: [summary])]
+    }
+
     var todos: [Todo] = []
     var tags: [String] = []
     var people: [String] = []
@@ -516,7 +528,7 @@ nonisolated struct Recording: Identifiable, Equatable, Codable {
 
     private enum CodingKeys: String, CodingKey {
         case id, systemSpeechDraft, size, date, duration, title, titleEdited, tagsEdited, downloaded, onDevice, transcript, segments, transcribedBy, speakers, rewrites
-        case scene, sceneLocked, summary, sections, todos, tags, people, analyzedBy, starred, origin, source, cardRecording, project, translation, textOnly, marks, videos, typedInto, studyMode, study
+        case scene, sceneLocked, summary, sections, outline, todos, tags, people, analyzedBy, starred, origin, source, cardRecording, project, translation, textOnly, marks, videos, typedInto, studyMode, study
     }
 
     /// 每个字段都容错读取：以后加字段，旧的记录文件照样能打开。
@@ -540,6 +552,7 @@ nonisolated struct Recording: Identifiable, Equatable, Codable {
         scene = try? c.decodeIfPresent(Scene.self, forKey: .scene)
         sceneLocked = try c.decodeIfPresent(Bool.self, forKey: .sceneLocked) ?? false
         summary = try c.decodeIfPresent(String.self, forKey: .summary)
+        outline = (try? c.decodeIfPresent([OutlineItem].self, forKey: .outline)) ?? []
         sections = (try? c.decodeIfPresent([NoteSection].self, forKey: .sections)) ?? []
         todos = (try? c.decodeIfPresent([Todo].self, forKey: .todos)) ?? []
         tags = (try? c.decodeIfPresent([String].self, forKey: .tags)) ?? []

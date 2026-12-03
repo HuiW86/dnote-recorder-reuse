@@ -9,7 +9,7 @@ enum LaunchOptions {
         string("startTab").flatMap(MainTab.init(rawValue:))
     }
 
-    /// `-startPane summary|transcript|rewrite`.
+    /// `-startPane summary|transcript|rewrite|mindMap`.
     static var startPane: DetailPane? {
         string("startPane").flatMap(DetailPane.init(rawValue:))
     }

@@ -1,13 +1,14 @@
 import AppModel
 import Assistant
 import Library
+import OSLog
 import Player
 import SwiftUI
 import Transcription
 
-/// The three panes of the detail page (#89).
+/// Content available from recording detail.
 enum DetailPane: String, CaseIterable, Identifiable {
-    case summary, transcript, rewrite
+    case summary, transcript, rewrite, mindMap
 
     var id: String { rawValue }
 
@@ -16,6 +17,7 @@ enum DetailPane: String, CaseIterable, Identifiable {
         case .summary: "纪要"
         case .transcript: "文字稿"
         case .rewrite: "改写"
+        case .mindMap: "思维导图"
         }
     }
 }
@@ -69,8 +71,7 @@ private struct RecordingDetailContent: View {
     /// The question last sent, until its answer starts (see `askEnded`).
     @State private var sentQuestion: String?
     @State private var shareURL: URL?
-    /// 思维导图 (features.md G1) in a sheet.
-    @State private var showsMindMap = false
+    @State private var documentExport = DocumentShare()
     /// 生词 (features.md X20 单词分级) in a sheet.
     @State private var showsWords = false
     @State private var renaming = false
@@ -104,7 +105,7 @@ private struct RecordingDetailContent: View {
             if model.recording != nil {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     // Said in words, not only a spinner (#153).
-                    if model.isExporting {
+                    if model.isExporting || documentExport.preparing {
                         busyLabel("正在导出")
                     } else if model.isRetitling {
                         busyLabel("正在起标题")
@@ -147,6 +148,7 @@ private struct RecordingDetailContent: View {
                onDismiss: { RecordingExporter.cleanUp() }) {
             if let shareURL { ShareSheet(url: shareURL).presentationDetents([.medium, .large]) }
         }
+        .modifier(DocumentSharePresentation(export: documentExport))
         .onChange(of: model.isTranscribing) { _, running in
             if !running { model.reloadTranscript() }
         }
@@ -161,11 +163,6 @@ private struct RecordingDetailContent: View {
         }
         // The only toast here with "撤销" follows 让 AI 重新起标题.
         .toast($model.toast) { model.undoRetitle() }
-        .sheet(isPresented: $showsMindMap) {
-            if let summary = model.summary {
-                MindMapSheet(title: model.title, outline: summary.outline)
-            }
-        }
         .sheet(isPresented: $showsWords) {
             WordListSheet(model: model)
         }
@@ -197,6 +194,28 @@ private struct RecordingDetailContent: View {
     /// 分享: the recording's audio and its text, in the formats other apps open.
     private var shareMenu: some View {
         Menu {
+            if currentPane == .summary, let summary = model.summary {
+                Section("当前纪要") {
+                    DocumentFormatButtons { format in
+                        documentExport.text(title: summary.title.isEmpty ? model.title : summary.title,
+                                            body: Self.summaryBody(summary), format: format)
+                    }
+                }
+            } else if currentPane == .transcript, let transcript = model.transcript, !transcript.segments.isEmpty {
+                Section("当前文字稿") {
+                    DocumentFormatButtons { format in
+                        let text = transcript.segments.map { segment in
+                            model.hasAudio ? "\(model.timeText(segment))  \(segment.text)" : segment.text
+                        }.joined(separator: "\n")
+                        documentExport.text(title: model.title, body: text, format: format)
+                    }
+                }
+            } else if currentPane == .mindMap, let summary = model.summary, !summary.mindMapTopics.isEmpty {
+                Button("导出思维导图图片（PNG）", systemImage: "photo") {
+                    documentExport.map(title: summary.title.isEmpty ? model.title : summary.title,
+                                       topics: summary.mindMapTopics)
+                }
+            }
             if model.hasAudio, !model.audioMissing {
                 Button("M4A（微信等大多数 App 可播放）", systemImage: "waveform") {
                     Task { shareURL = await model.exportM4A() }
@@ -228,7 +247,29 @@ private struct RecordingDetailContent: View {
             Image(systemName: "square.and.arrow.up")
         }
         .accessibilityLabel("分享")
-        .disabled(model.isExporting)
+        .disabled(model.isExporting || documentExport.preparing)
+    }
+
+    private static func summaryBody(_ summary: Summary) -> String {
+        var blocks = [summary.summary]
+        if !summary.people.isEmpty { blocks.append("人物：" + summary.people.joined(separator: "、")) }
+        if !summary.tags.isEmpty { blocks.append("标签：" + summary.tags.joined(separator: "、")) }
+        for section in summary.sections {
+            blocks.append(([section.heading] + section.items.map { "• " + $0 }).joined(separator: "\n"))
+        }
+        if !summary.todos.isEmpty {
+            blocks.append((["待办"] + summary.todos.map { ($0.done ? "☑ " : "☐ ") + $0.text }).joined(separator: "\n"))
+        }
+        if !summary.outline.isEmpty {
+            var lines = ["大纲"]
+            for item in summary.outline {
+                lines.append(item.title)
+                lines += item.points.map { "  • " + $0 }
+            }
+            blocks.append(lines.joined(separator: "\n"))
+        }
+        if !summary.quotes.isEmpty { blocks.append((["金句"] + summary.quotes).joined(separator: "\n")) }
+        return blocks.filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
     private var moreMenu: some View {
@@ -364,6 +405,8 @@ private struct RecordingDetailContent: View {
                     transcriptSection
                 case .rewrite:
                     rewriteSection
+                case .mindMap:
+                    mindMapSection
                 }
             }
             .listStyle(.plain)
@@ -564,6 +607,8 @@ extension RecordingDetailContent {
                 }
             } label: {
                 Label("改写成…", systemImage: "square.and.pencil")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
             }
             .disabled(model.isAsking)
             HStack {
@@ -653,7 +698,7 @@ extension RecordingDetailContent {
                         HStack {
                             CardHeading(title: "大纲", symbol: "list.number")
                             Spacer()
-                            Button("思维导图", systemImage: "point.3.connected.trianglepath.dotted") { showsMindMap = true }
+                            Button("思维导图", systemImage: "point.3.connected.trianglepath.dotted") { pane = .mindMap }
                                 .font(.subheadline)
                                 .buttonStyle(.borderless)
                         }
@@ -732,6 +777,31 @@ extension RecordingDetailContent {
         }
         .listRowBackground(Color.clear)
         .listSectionSeparator(.hidden)
+    }
+
+    private var mindMapSection: some View {
+        Section {
+            if let summary = model.summary, !summary.mindMapTopics.isEmpty {
+                ScrollView(.horizontal) {
+                    MindMapTree(title: summary.title.isEmpty ? model.title : summary.title, outline: summary.mindMapTopics)
+                }
+                .listRowInsets(EdgeInsets())
+            } else if model.isSummarizing {
+                busyLabel("正在整理会议大纲")
+            } else if model.canSummarize {
+                Text(model.summary == nil ? "生成纪要后，可在这里查看会议主题和要点。" : "这份纪要没有大纲，可以重新生成纪要。")
+                Button(model.summary == nil ? "生成纪要" : "重新生成纪要", systemImage: "sparkles") {
+                    model.summarizeAgain()
+                }
+            } else if model.transcript == nil, model.canTranscribe {
+                TranscribeCallout(model: model, reason: "先转成文字，再整理成思维导图。") {
+                    model.transcribe()
+                }
+            } else {
+                Text(model.summaryHint ?? "这条记录还没有可展示的会议大纲。")
+            }
+        }
+        .listRowBackground(Color.clear)
     }
 
     /// 文字稿 (features.md X9): made on this phone; tapping a line plays from there.
@@ -1130,6 +1200,7 @@ private struct WordListSheet: View {
 /// arrives (features.md G3); closing it stops the request.
 private struct AssistantOutputSheet: View {
     let output: AssistantOutput
+    @State private var documentExport = DocumentShare()
     @Environment(\.dismiss) private var dismiss
 
     private var dismissTitle: LocalizedStringKey {
@@ -1175,14 +1246,22 @@ private struct AssistantOutputSheet: View {
                     if output.isStreaming {
                         ProgressView().accessibilityLabel("正在接收")
                     } else {
-                        ShareLink(item: output.text) {
+                        Menu {
+                            DocumentFormatButtons { format in
+                                documentExport.text(title: output.title, body: output.text, format: format)
+                            }
+                            ShareLink("分享纯文本", item: output.text)
+                        } label: {
                             Image(systemName: "square.and.arrow.up")
                         }
                         .accessibilityLabel("分享")
+                        .accessibilityIdentifier("assistantOutput.share")
+                        .disabled(output.text.isEmpty || documentExport.preparing)
                     }
                 }
             }
         }
+        .modifier(DocumentSharePresentation(export: documentExport))
     }
 }
 
@@ -1202,53 +1281,40 @@ private struct Bullet: View {
 
 /// 思维导图 (features.md G1): the outline as a tree, the recording in the middle of the left
 /// edge, one branch per topic and its points as leaves. Scrolls both ways for long outlines.
-private struct MindMapSheet: View {
+private struct MindMapTree: View {
     let title: String
     let outline: [OutlineItem]
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
-            ScrollView([.horizontal, .vertical]) {
-                HStack(alignment: .center, spacing: 0) {
-                    node(title, emphasis: true)
-                    connector
-                    VStack(alignment: .leading, spacing: 14) {
-                        ForEach(Array(outline.enumerated()), id: \.offset) { _, item in
-                            HStack(alignment: .center, spacing: 0) {
-                                connector
-                                node(item.title, emphasis: false)
-                                if !item.points.isEmpty {
-                                    connector
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        ForEach(Array(item.points.enumerated()), id: \.offset) { _, point in
-                                            HStack(spacing: 0) {
-                                                connector
-                                                Text(point)
-                                                    .font(.footnote)
-                                                    .foregroundStyle(Theme.ink)
-                                                    .frame(maxWidth: 220, alignment: .leading)
-                                            }
-                                        }
+        HStack(alignment: .center, spacing: 0) {
+            node(title, emphasis: true)
+            connector
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(Array(outline.enumerated()), id: \.offset) { _, item in
+                    HStack(alignment: .center, spacing: 0) {
+                        connector
+                        node(item.title, emphasis: false)
+                        if !item.points.isEmpty {
+                            connector
+                            VStack(alignment: .leading, spacing: 6) {
+                                ForEach(Array(item.points.enumerated()), id: \.offset) { _, point in
+                                    HStack(spacing: 0) {
+                                        connector
+                                        Text(point)
+                                            .font(.footnote)
+                                            .foregroundStyle(Theme.ink)
+                                            .frame(maxWidth: 220, alignment: .leading)
                                     }
-                                    .overlay(alignment: .leading) { Rectangle().fill(Theme.line).frame(width: 1) }
                                 }
                             }
+                            .overlay(alignment: .leading) { Rectangle().fill(Theme.line).frame(width: 1) }
                         }
                     }
-                    .overlay(alignment: .leading) { Rectangle().fill(Theme.line).frame(width: 1) }
-                }
-                .padding(20)
-            }
-            .background(Theme.paper)
-            .navigationTitle("思维导图")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("完成") { dismiss() }
                 }
             }
+            .overlay(alignment: .leading) { Rectangle().fill(Theme.line).frame(width: 1) }
         }
+        .padding(20)
         .accessibilityElement(children: .contain)
     }
 
@@ -1265,5 +1331,101 @@ private struct MindMapSheet: View {
             .padding(.vertical, 8)
             .background(emphasis ? Theme.accent : Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).strokeBorder(emphasis ? Color.clear : Theme.line))
+    }
+}
+
+private enum DocumentFormat: String, Sendable {
+    case pdf, docx, png
+}
+
+private struct DocumentFormatButtons: View {
+    let export: (DocumentFormat) -> Void
+
+    var body: some View {
+        Button("PDF 文档", systemImage: "doc.richtext") { export(.pdf) }
+        Button("Word 文档（DOCX）", systemImage: "doc.text") { export(.docx) }
+        Button("阅读图片（PNG）", systemImage: "photo") { export(.png) }
+    }
+}
+
+@MainActor @Observable
+private final class DocumentShare {
+    var preparing = false
+    var errorMessage: String?
+    var files: [URL] = []
+    var presenting = false
+
+    func text(title: String, body: String, format: DocumentFormat) {
+        prepare(title: title, format: format) {
+            switch format {
+            case .pdf: [PDFExport.pdf(title: title, body: body)]
+            case .docx: [DOCXExport.docx(title: title, body: body)]
+            case .png: try MeetingImageExport.pages(title: title, body: body)
+            }
+        }
+    }
+
+    func map(title: String, topics: [OutlineItem]) {
+        prepare(title: title, format: .png) {
+            [try MeetingImageExport.mindMap(title: title, outline: topics)]
+        }
+    }
+
+    private func prepare(title: String, format: DocumentFormat, render: @escaping @Sendable () throws -> [Data]) {
+        guard !preparing else { return }
+        preparing = true
+        let started = ContinuousClock.now
+        let log = Logger(subsystem: "com.huiw86.revive", category: "DocumentExport")
+        Task {
+            defer { preparing = false }
+            do {
+                files = try await Task.detached(priority: .userInitiated) {
+                    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("export", isDirectory: true)
+                        .appendingPathComponent(UUID().uuidString, isDirectory: true)
+                    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                    do {
+                        let pages = try render()
+                        guard !pages.isEmpty else { throw CocoaError(.fileWriteUnknown) }
+                        return try pages.enumerated().map { index, data in
+                            guard !data.isEmpty else { throw CocoaError(.fileWriteUnknown) }
+                            let prefix = pages.count == 1 ? "" : String(format: "%03d-", index + 1)
+                            let name = RecordingExporter.fileName(for: prefix + String(title.prefix(40)),
+                                                                  fileExtension: format.rawValue)
+                            let url = dir.appendingPathComponent(name)
+                            try data.write(to: url, options: .atomic)
+                            return url
+                        }
+                    } catch {
+                        try? FileManager.default.removeItem(at: dir)
+                        throw error
+                    }
+                }.value
+                log.info("Export completed format=\(format.rawValue, privacy: .public) duration=\(String(describing: started.duration(to: .now)), privacy: .public)")
+                presenting = true
+            } catch {
+                log.error("Export failed format=\(format.rawValue, privacy: .public) duration=\(String(describing: started.duration(to: .now)), privacy: .public)")
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func cleanUp() {
+        if let directory = files.first?.deletingLastPathComponent() { try? FileManager.default.removeItem(at: directory) }
+        files = []
+    }
+}
+
+private struct DocumentSharePresentation: ViewModifier {
+    @Bindable var export: DocumentShare
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: $export.presenting, onDismiss: export.cleanUp) {
+                ShareSheet(urls: export.files).presentationDetents([.medium, .large])
+            }
+            .alert("导出失败", isPresented: Binding(get: { export.errorMessage != nil },
+                                             set: { if !$0 { export.errorMessage = nil } })) {
+                Button("好") {}
+            } message: { Text(export.errorMessage ?? "") }
     }
 }
