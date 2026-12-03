@@ -209,19 +209,20 @@ struct KnowledgeView: View {
             let timed = snippets.filter { $0.time != nil }
             let untimed = snippets.filter { $0.time == nil }
             ForEach((timed + untimed).prefix(3)) { hit in
+                let playbackTime = r.downloaded && !r.textOnly ? hit.time : nil
                 Button {
                     nav.open(r)
-                    if let t = hit.time { store.play(r.id, at: t) }
+                    if let t = playbackTime { store.play(r.id, at: t) }
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        if let t = hit.time { Text(clock(t)).font(.caption.monospacedDigit()).foregroundStyle(Theme.accent).frame(width: 40, alignment: .trailing) }
+                        if let t = playbackTime { Text(clock(t)).font(.caption.monospacedDigit()).foregroundStyle(Theme.accent).frame(width: 40, alignment: .trailing) }
                         else { Image(systemName: "text.quote").font(.caption).foregroundStyle(.tertiary).frame(width: 40, alignment: .trailing) }
                         Text(hit.snippet).font(.callout).multilineTextAlignment(.leading).lineLimit(2)
                         Spacer(minLength: 0)
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).help(hit.time == nil ? "打开这条录音" : "从这一句开始听")
+                .buttonStyle(.plain).help(playbackTime == nil ? "打开这条录音" : "从这一句开始听")
             }
             if snippets.count > 3 { Text("这条里还有 \(snippets.count - 3) 处").font(.caption).foregroundStyle(.tertiary).padding(.leading, 48) }
         }

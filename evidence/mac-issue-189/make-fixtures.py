@@ -21,7 +21,7 @@ def write_wave(path, duration, frequency):
         audio.writeframes(samples)
 
 
-def main(root, transcript_only):
+def main(root, transcript_only, expired_dictation):
     library = root / "data/RevivePod/Demo/Recordings"
     files = root / "fixtures"
     library.mkdir(parents=True, exist_ok=True)
@@ -51,6 +51,13 @@ def main(root, transcript_only):
         entry["downloaded"] = True
         if transcript_only:
             entry.pop("summary")
+    if expired_dictation:
+        entries.append({
+            "id": 103, "title": "测试口述：旧录音笔记", "origin": "语音输入",
+            "date": 817_929_290, "duration": 4, "downloaded": True, "textOnly": True,
+            "transcript": "这条口述的原声已到期。",
+            "segments": [{"start": 0, "text": "这条口述的原声已到期。"}],
+        })
     (library / "library.json").write_text(
         json.dumps(entries, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
@@ -63,7 +70,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fresh_test_root", type=Path)
     parser.add_argument("--transcript-only", action="store_true")
+    parser.add_argument("--expired-dictation", action="store_true")
     options = parser.parse_args()
     if options.fresh_test_root.exists():
         parser.error("Choose a new directory for the disposable test library.")
-    main(options.fresh_test_root, options.transcript_only)
+    main(options.fresh_test_root, options.transcript_only, options.expired_dictation)
