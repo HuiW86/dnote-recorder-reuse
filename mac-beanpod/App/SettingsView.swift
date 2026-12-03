@@ -180,7 +180,7 @@ private struct GeneralPane: View {
                 SettingRow(icon: "captions.bubble", title: String(localized: "边录边出字"), detail: String(localized: "录音时在舞台上实时显示文字。")) {
                     Toggle("边录边出字", isOn: $settings.liveTranscribe).labelsHidden().toggleStyle(.switch)
                 }
-                SettingRow(icon: "doc.on.clipboard", title: String(localized: "识别剪贴板里的视频链接"), detail: String(localized: "复制了抖音、B 站、YouTube 这些链接，切回豆仓时提示一键导入。只看链接，不存剪贴板内容。")) {
+                SettingRow(icon: "doc.on.clipboard", title: String(localized: "识别剪贴板里的视频链接"), detail: String(localized: "复制了抖音、B 站、YouTube 这些链接，切回闻笺时提示一键导入。只看链接，不存剪贴板内容。")) {
                     Toggle("识别剪贴板里的视频链接", isOn: $settings.watchClipboard).labelsHidden().toggleStyle(.switch)
                 }
                 SettingRow(icon: "questionmark.bubble", title: String(localized: "录完先问一句留不留"), detail: String(localized: "录完弹一张小卡片，不要的话当场删掉，哪里都不留。十秒不理它就默认留着。")) {
@@ -189,7 +189,7 @@ private struct GeneralPane: View {
                 SettingRow(icon: "arrow.down.circle", title: String(localized: "自动从录音豆下载"), detail: String(localized: "录完一条、或者重新连上录音豆时，把还没下载的拉到这台 Mac 上。")) {
                     Toggle("自动从录音豆下载", isOn: $settings.autoDownload).labelsHidden().toggleStyle(.switch)
                 }
-                SettingRow(icon: "wand.and.sparkles", title: String(localized: "自动转写并整理"), detail: String(localized: "下载后直接出文字稿、纪要和待办。")) {
+                SettingRow(icon: "wand.and.sparkles", title: String(localized: "自动转写并整理"), detail: String(localized: "下载后直接出文字稿、纪要和待办（D·NOTE 录音卡仅本地复制，需手动单条发起）。")) {
                     Toggle("自动转写并整理", isOn: $settings.autoProcess).labelsHidden().toggleStyle(.switch)
                 }
             }
@@ -284,7 +284,7 @@ private struct DictationPane: View {
         let on = settings.dictationEnabled
         PaneFrame {
             SettingsGroup(footer: String(localized: "把录音豆当随身麦克风：在任何 App 里按住你选的那个键，对着录音豆说话，松开后文字出现在光标处。")) {
-                SettingRow(icon: "mic.fill", title: String(localized: "按住按键说话，松开输入文字"), detail: on ? String(localized: "已打开。按住「\(Dictation.name(of: settings.dictationKey))」试试。") : String(localized: "关着的时候，豆仓不会监听任何按键。")) {
+                SettingRow(icon: "mic.fill", title: String(localized: "按住按键说话，松开输入文字"), detail: on ? String(localized: "已打开。按住「\(Dictation.name(of: settings.dictationKey))」试试。") : String(localized: "关着的时候，闻笺不会监听任何按键。")) {
                     Toggle("语音输入", isOn: Binding(get: { settings.dictationEnabled }, set: {
                         settings.dictationEnabled = $0
                         dictation.refresh()
@@ -333,7 +333,7 @@ private struct DictationPane: View {
             .disabled(!on)
             .opacity(on ? 1 : 0.5)
 
-            SettingsGroup(String(localized: "权限"), footer: String(localized: "豆仓要靠「辅助功能」权限来听到这个按键、把文字打进其他 App。没有权限时，文字只会放进剪贴板。")) {
+            SettingsGroup(String(localized: "权限"), footer: String(localized: "闻笺要靠「辅助功能」权限来听到这个按键、把文字打进其他 App。没有权限时，文字只会放进剪贴板。")) {
                 SettingRow(icon: "hand.raised", title: String(localized: "辅助功能")) {
                     if trusted {
                         StatusPill(ok: true, text: String(localized: "已允许"))
@@ -885,7 +885,7 @@ private struct VocabularyPane: View {
                     TextField("听成了", text: $wrong, prompt: Text("听成了，比如：豆苍")).textFieldStyle(.roundedBorder)
                         .focused($focus, equals: .wrong).onSubmit { focus = .right }
                     Image(systemName: "arrow.right").font(.callout).foregroundStyle(.tertiary).accessibilityHidden(true)
-                    TextField("应该是", text: $right, prompt: Text("应该是，比如：豆仓")).textFieldStyle(.roundedBorder)
+                    TextField("应该是", text: $right, prompt: Text("应该是，比如：闻笺")).textFieldStyle(.roundedBorder)
                         .focused($focus, equals: .right).onSubmit(add)
                     Button("记住", action: add).disabled(!canAdd)
                 }
@@ -935,7 +935,7 @@ private struct ConnectPane: View {
 
     var body: some View {
         PaneFrame {
-            SettingsGroup(String(localized: "AI 助手"), footer: String(localized: "连上之后，在它们那边就能直接查你的录音、纪要和待办，也能把文字和音频存进豆仓。")) {
+            SettingsGroup(String(localized: "AI 助手"), footer: String(localized: "连上之后，在它们那边就能直接查你的录音、纪要和待办，也能把文字和音频存进闻笺。")) {
                 SettingRow(icon: "link", title: "Claude、Codex、OpenClaw、Grok Bot",
                            detail: connector.connectedCount > 0 ? String(localized: "已经连上 \(connector.connectedCount) 个。") : String(localized: "还没有连上任何一个。")) {
                     Button("打开连接页面…") { openWindow(id: "connect") }
@@ -950,7 +950,7 @@ private struct ConnectPane: View {
             SettingsGroup(String(localized: "给其他工具用"), footer: String(localized: "这个地址只在这台电脑上能访问，只在打开下面的开关、而且 App 开着的时候才通。它不检查是谁在访问：这台 Mac 上的其他账户也能读到录音，只在需要时打开。改动在重开 App 后生效。")) {
                 SettingRow(icon: "switch.2", title: String(localized: "开启网址入口"), detail: String(localized: "给只认网址的工具用。Claude、Codex 这类用命令行接入的不需要它。")) {
                     @Bindable var settings = store.settings
-                    Toggle("", isOn: $settings.httpMCP).labelsHidden()
+                    Toggle("开启网址入口", isOn: $settings.httpMCP).labelsHidden().toggleStyle(.switch)
                 }
                 SettingRow(icon: "network", title: String(localized: "接入地址")) {
                     Text(BeanStore.mcpAddress).font(.callout.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
@@ -977,7 +977,7 @@ private struct LoginsGroup: View {
     var body: some View {
         let list = store.loggedInPlatforms
         let _ = refresh
-        SettingsGroup(String(localized: "从链接导入时登录过的平台"), footer: String(localized: "导入要登录才能看的内容时，豆仓会弹出登录窗口让你自己登录。登录状态只存在这台 Mac 上。")) {
+        SettingsGroup(String(localized: "从链接导入时登录过的平台"), footer: String(localized: "导入要登录才能看的内容时，闻笺会弹出登录窗口让你自己登录。登录状态只存在这台 Mac 上。")) {
             if list.isEmpty {
                 Text("还没有登录过任何平台。").foregroundStyle(.secondary)
             }

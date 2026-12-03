@@ -22,35 +22,62 @@ struct CardPanel: View {
         case .connecting:
             Card {
                 HStack(spacing: 12) {
-                    ProgressView().controlSize(.small)
-                    Text(card.waitingForKnownCard ? "正在等「\(card.name)」出现" : "正在连接得到录音卡…").font(.callout)
-                    Spacer()
+                    CardGlyph(size: 40)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("得到 AI 录音卡").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.warm900)
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.mini)
+                            Text(card.waitingForKnownCard ? "正在等「\(card.name)」出现" : "正在连接…").font(.callout).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer(minLength: 12)
                     Button("取消") { card.disconnect() }
                 }
             }
         case .off, .unauthorized:
             EmptyView()
         case .idle, .scanning:
-            if card.found.isEmpty {
-                Text("也支持得到 AI 录音卡：打开卡片，手机上的得到 App 连着的话先关掉手机蓝牙，它会出现在这里。")
-                    .font(.caption).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity)
-                    .multilineTextAlignment(.center)
-            } else {
-                Card {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("附近的得到录音卡").font(.headline)
-                        ForEach(card.found) { found in
-                            Button { card.connect(found) } label: {
-                                HStack {
-                                    CardGlyph(size: 28)
-                                    Text(found.name).fontWeight(.medium)
-                                    Spacer()
-                                    Text("连接").foregroundStyle(Theme.accent)
+            Card {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .center, spacing: 12) {
+                        CardGlyph(size: 40)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("得到 AI 录音卡").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.warm900)
+                            HStack(spacing: 6) {
+                                if card.link == .scanning {
+                                    ProgressView().controlSize(.mini)
+                                } else {
+                                    Circle().fill(.secondary.opacity(0.5)).frame(width: 7, height: 7).accessibilityHidden(true)
                                 }
-                                .padding(10).glassEffect(.regular.interactive(), in: .rect(cornerRadius: Theme.Radius.card)).contentShape(Rectangle())
+                                Text(card.found.isEmpty
+                                     ? (card.link == .scanning ? String(localized: "正在找附近的得到录音卡…") : String(localized: "未连接"))
+                                     : String(localized: "发现 \(card.found.count) 张卡片"))
+                                    .font(.callout).foregroundStyle(.secondary).lineLimit(1)
                             }
-                            .buttonStyle(.plain)
+                        }
+                        Spacer(minLength: 12)
+                        Button(card.link == .scanning ? "停止搜索" : "重新搜索") {
+                            if card.link == .scanning { card.stopScan() } else { card.scanBriefly(seconds: 120) }
+                        }
+                    }
+                    if card.found.isEmpty {
+                        Text("打开卡片；若手机上的得到 App 连着它，请先关掉手机蓝牙。")
+                            .font(.caption).foregroundStyle(.tertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        VStack(spacing: 8) {
+                            ForEach(card.found) { found in
+                                Button { card.connect(found) } label: {
+                                    HStack {
+                                        CardGlyph(size: 28)
+                                        Text(found.name).fontWeight(.medium)
+                                        Spacer()
+                                        Text("连接").foregroundStyle(Theme.accent)
+                                    }
+                                    .padding(10).glassEffect(.regular.interactive(), in: .rect(cornerRadius: Theme.Radius.card)).contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
                     }
                 }
@@ -119,7 +146,7 @@ struct CardPanel: View {
         .confirmationDialog("从录音卡上删掉这条录音？", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { file in
             Button("从录音卡删除", role: .destructive) { card.deleteFromCard(file); deleting = nil }
         } message: { file in
-            Text(String(localized: "「\(title(file))」会从卡上永久删除，不能恢复。") + (card.isImported(file) ? String(localized: "豆仓录音库里的那份不受影响。") : String(localized: "它还没下载到豆仓，删了就没有了。")))
+            Text(String(localized: "「\(title(file))」会从卡上永久删除，不能恢复。") + (card.isImported(file) ? String(localized: "闻笺录音库里的那份不受影响。") : String(localized: "它还没下载到闻笺，删了就没有了。")))
         }
     }
 
@@ -178,15 +205,15 @@ struct CardPanel: View {
     }
 }
 
-/// 录音卡的小图标：一张横放的扁平卡片（不用任何品牌标志）。
+/// 录音卡的小图标：和 Recording.Source.card 统一使用 rectangle.portrait（不用任何品牌标志）。
 struct CardGlyph: View {
     var size: CGFloat
     var body: some View {
-        Image(systemName: "rectangle.fill")
+        Image(systemName: Recording.Source.card.icon)
             .font(.system(size: size * 0.42, weight: .medium))
-            .foregroundStyle(Theme.warm500)
+            .foregroundStyle(Theme.warm700)
             .frame(width: size, height: size)
-            .background(Theme.warm400.opacity(0.16), in: .rect(cornerRadius: size * 0.26))
+            .background(Theme.warm100, in: .rect(cornerRadius: Theme.Radius.card))
             .accessibilityHidden(true)
     }
 }

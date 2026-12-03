@@ -5,9 +5,9 @@ name: mac-pod-ci
 on:
   push:
     branches: [main]
-    paths: ["mac-beanpod/**", "app/ReviveKit/**", "scripts/check-m1-rules.sh", ".github/workflows/mac-pod-ci.yml"]
+    paths: ["mac-beanpod/**", "app/ReviveKit/**", "scripts/check-m1-rules.sh", "scripts/check-brand.sh", ".github/workflows/mac-pod-ci.yml"]
   pull_request:
-    paths: ["mac-beanpod/**", "app/ReviveKit/**", "scripts/check-m1-rules.sh", ".github/workflows/mac-pod-ci.yml"]
+    paths: ["mac-beanpod/**", "app/ReviveKit/**", "scripts/check-m1-rules.sh", "scripts/check-brand.sh", ".github/workflows/mac-pod-ci.yml"]
 
 concurrency:
   group: mac-pod-ci-${{ github.event.pull_request.number || github.ref }}
@@ -26,6 +26,9 @@ jobs:
 
       - name: M1 static rules (incl. mac-beanpod/App/DNote)
         run: scripts/check-m1-rules.sh
+
+      - name: Brand & shell metadata guard
+        run: scripts/check-brand.sh
 
       - name: Fetch beanpod's test samples
         run: |
