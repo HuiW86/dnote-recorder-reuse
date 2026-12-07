@@ -1,0 +1,12 @@
+文字稿片段：
+{"line": 0, "text": "他说\"cloud\"\\很好\t用"}
+{"line": 1, "text": "第二行\n换行\u0001和 é é 😀"}
+{"line": 2, "text": "跟 cloud 聊聊"}
+
+要判断的位置：
+{"line": 0, "start": 3, "original": "cloud", "candidates": ["Claude"]}
+{"line": 2, "start": 2, "original": "cloud", "candidates": ["Claude", "领英"]}
+
+候选词条：
+{"canonical": "Claude", "kind": "term", "note": "AI 模型"}
+{"canonical": "领英", "kind": "term", "note": "职场社交平台"}

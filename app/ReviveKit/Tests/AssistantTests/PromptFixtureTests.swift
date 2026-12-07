@@ -1,4 +1,5 @@
 import Foundation
+import Glossary
 import Testing
 @testable import Assistant
 
@@ -34,5 +35,19 @@ struct PromptFixtureTests {
         #expect(Summarizer.retitlePrompt == (try fixture("retitle.txt")))
         #expect(Summarizer.retitleMessage(material: "周会\n下周三上线。", current: "2026-11-20 09:30")
             == (try fixture("retitle-user.txt")))
+    }
+
+    /// The term-correction prompt and a user message with every escape (TermCorrector; backend
+    /// revive_api/term_correction.py). term-correct-cases.json is checked by TermCorrectorTests.
+    @Test func termCorrectionMatches() throws {
+        #expect(TermCorrector.systemPrompt == (try fixture("term-correct-system.txt")))
+        let t0 = Date(timeIntervalSince1970: 0)
+        let terms = [GlossaryTerm(canonical: "领英", kind: .term, note: "职场社交平台", source: .manual, createdAt: t0),
+                     GlossaryTerm(canonical: "Claude", kind: .term, note: "AI 模型", source: .imported, createdAt: t0)]
+        let lines = ["他说\"cloud\"\\很好\t用", "第二行\n换行\u{1}和 \u{E9} e\u{301} 😀", "跟 cloud 聊聊"]
+        let spots = [TermSpot(line: 0, start: 3, original: "cloud", candidates: ["Claude"]),
+                     TermSpot(line: 2, start: 2, original: "cloud", candidates: ["Claude", "领英"])]
+        #expect(TermCorrector.userMessage(lines: lines, spots: spots, terms: terms)
+            == (try fixture("term-correct-user.txt")))
     }
 }

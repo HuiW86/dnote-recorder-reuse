@@ -406,3 +406,18 @@ struct GlossaryPackTests {
         }
     }
 }
+
+/// 已确认词条 (ADR-015 item 8): what the AI adjudication may write in without a person looking.
+struct ConfirmedTermTests {
+    @Test func learnedTermsNeedAConfirmation() {
+        for source in EntrySource.allCases {
+            let term = GlossaryTerm(canonical: "聚合平台", kind: .term, source: source, createdAt: t0)
+            #expect(term.isConfirmed == (source != .learned), "\(source)")
+        }
+        var glossary = Glossary()
+        #expect(throws: Never.self) { try glossary.learn(wrong: "就和平台", right: "聚合平台", now: t0) }
+        #expect(glossary.term(canonical: "聚合平台")?.isConfirmed == false)
+        #expect(throws: Never.self) { try glossary.recordConfirmation(canonical: "聚合平台", now: t0) }
+        #expect(glossary.term(canonical: "聚合平台")?.isConfirmed == true)
+    }
+}

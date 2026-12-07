@@ -46,7 +46,7 @@ xcodebuild test -project DNoteProbe.xcodeproj -scheme DNoteProbe -destination 'p
 
 # 正式 App（app/）：模块在本地 Swift Package ReviveKit，App 目标只是壳
 cd app/ReviveKit && swift test --disable-xctest   # 单元 + 模拟卡集成测试，在 macOS 上跑，不需要模拟器
-app/ReviveKit/scripts/linux-test.sh [--install]    # 没有 macOS 时（云端容器）：只用 Foundation 的那部分测试，约 390 个（含 Assistant 的纪要与提示词测试）；不能代替 macOS 的 CI
+app/ReviveKit/scripts/linux-test.sh [--install]    # 没有 macOS 时（云端容器）：只用 Foundation 的那部分测试，约 490 个（含 Assistant 的纪要与提示词测试）；不能代替 macOS 的 CI
 cd app && xcodegen generate && xcodebuild build -project Revive.xcodeproj -scheme Revive -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
 # Mac 试验版（mac-beanpod/，beanpod 的 Mac App 加 D·NOTE，ADR-014）：要 macOS 26+；测试音频先按 .github/workflows/mac-pod-ci.yml 下载
 cd mac-beanpod && swift test --disable-xctest && xcodegen generate && open RevivePod.xcodeproj   # 在 Xcode 里选 BeanPod 方案跑调试版

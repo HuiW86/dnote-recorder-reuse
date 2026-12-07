@@ -453,7 +453,7 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
 
 ### 5.15 `glossary_term` 与 `glossary_alias`（术语与人名词库，X23，ADR-015）
 
-**状态**：下面的字段和规则已在 `Glossary` 模块实现（ReviveKit，只用 Foundation，`Glossary` 值类型上的方法）；iPhone 和 ReviveMac 的表与从 `correction` 迁移已在 `Library` 实现（迁移 `v19`，`GlossaryStorage.swift`：整份读出、用 `Glossary` 的方法改、在一个事务里写回）。转写期热词已接到各转写入口（`Glossary` 的 `Hotwords`，见下面「热词」）。mac-beanpod 的 JSON 存储和 `vocabulary` 迁移已实现（`mac-beanpod/Shared/GlossaryFile.swift`，见下面「mac-beanpod 的存储」）。
+**状态**：下面的字段和规则已在 `Glossary` 模块实现（ReviveKit，只用 Foundation，`Glossary` 值类型上的方法）；iPhone 和 ReviveMac 的表与从 `correction` 迁移已在 `Library` 实现（迁移 `v19`，`GlossaryStorage.swift`：整份读出、用 `Glossary` 的方法改、在一个事务里写回）。转写期热词已接到各转写入口（`Glossary` 的 `Hotwords`，见下面「热词」）。mac-beanpod 的 JSON 存储和 `vocabulary` 迁移已实现（`mac-beanpod/Shared/GlossaryFile.swift`，见下面「mac-beanpod 的存储」）。AI 裁决的核心已实现（`Assistant/TermCorrector`，后端 `revive_api/term_correction.py`，见 `test-spec.md` T-M2-56），结果还没有写进 §5.16 `review_flag`。
 
 取代 §5.10 的 `correction`。只在本机；mac-beanpod 用同样的字段，存在它自己的 JSON 库里。「ASR 热词提示」管整个词条；「强制替换」管每一个错写，所以旧数据和新学到的错写可以挂在同一个词条下，各自保持各自的行为。
 
@@ -469,6 +469,8 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
 | `pack` | TEXT NULL | 导入时的词包名 |
 | `asr_hint` | BOOL | 「ASR 热词提示」：转写时传给识别引擎，并参加离线召回；默认 `true` |
 | `confirmed_count` | INTEGER | 被用户确认的次数：在核对单或标黄处，用户选定这个词条的写法、或对这个词条的标准写法点「原词无误」时加 1，一处加一次。自动改动、导入、改一句时自动学到的，都不加 |
+
+**已确认词条**（ADR-015 第 8 条「建议的词是已确认词条」，`GlossaryTerm.isConfirmed`）：`confirmed_count > 0`，或者词条的 `source` 不是 `learned`（手动添加、从词包导入、从旧纠错词库迁来）。改一句时自动学到的词条，在用户确认过一次之前不算：那个标准写法是 `Correction.between` 从改动里猜出来的。AI 裁决只把高置信、且建议的是已确认词条的补丁自动写进文字稿（`Assistant/TermCorrector`），其余都交给人核对。
 | `created_at`、`updated_at` | DATETIME | — |
 
 `glossary_alias`（常听错成）：
