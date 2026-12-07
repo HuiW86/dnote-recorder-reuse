@@ -466,7 +466,7 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
 | `source` | TEXT | 词条怎么来的：`learned`（改文字稿时自动学到）/ `manual`（手动添加）/ `imported`（从词包导入）/ `legacy`（从旧纠错词库迁来） |
 | `pack` | TEXT NULL | 导入时的词包名 |
 | `asr_hint` | BOOL | 「ASR 热词提示」：转写时传给识别引擎，并参加离线召回；默认 `true` |
-| `confirmed_count` | INTEGER | 在核对里被确认的次数 |
+| `confirmed_count` | INTEGER | 被用户确认的次数：在核对单或标黄处，用户选定这个词条的写法、或对这个词条的标准写法点「原词无误」时加 1，一处加一次。自动改动、导入、改一句时自动学到的，都不加 |
 | `created_at`、`updated_at` | DATETIME | — |
 
 `glossary_alias`（常听错成）：
