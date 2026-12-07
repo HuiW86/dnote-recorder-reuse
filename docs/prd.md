@@ -460,7 +460,7 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `id` | UUID PK | — |
-| `canonical` | TEXT | 标准写法，例如「Claude」「聚合平台」；新建时 1～40 字 |
+| `canonical` | TEXT | 标准写法，例如「Claude」「聚合平台」；不能为空，不限长度（同上，40 字只是界面提示） |
 | `kind` | TEXT | `person`（人名、称呼）/ `term`（术语、产品、组织） |
 | `note` | TEXT NULL | 一句话说明，例如「AI 模型」「设计组同事」，给 AI 裁决时消歧用 |
 | `source` | TEXT | 词条怎么来的：`learned`（改文字稿时自动学到）/ `manual`（手动添加）/ `imported`（从词包导入）/ `legacy`（从旧纠错词库迁来） |
@@ -474,7 +474,7 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `term_id` | UUID FK | — |
-| `text` | TEXT | 错写，按原样保存（不改大小写、不转全半角）；新建时 1～40 字，迁移来的不受这个限制 |
+| `text` | TEXT | 错写，按原样保存（不改大小写、不转全半角）；不能为空，不限长度（界面上新建时提示 40 字以内，只是提示），这样迁移来的长错写导出再导入也能还原 |
 | `source` | TEXT | 同上，按这个错写自己的来源 |
 | `force_replace` | BOOL | 「强制替换」：转写落库前把这个错写直接换成 `canonical`。`legacy` 为 `true`；`learned`、`imported` 默认 `false`；`manual` 由用户在添加时选 |
 | `position` | INTEGER | 强制替换的先后，从小到大逐个替换（见下） |
@@ -483,7 +483,9 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
 
 - **唯一性**：
   - 同一个 `canonical`（按原样比较）只有一条词条；
-  - 同一个错写（按原样比较）只属于一个词条。同一个错写再次指向另一个标准写法时，按 `Correction.between` 现在的做法以最新的为准，把它移过去。
+  - 同一个错写（按原样比较）只属于一个词条。
+  - 用户**自己**在文字稿里改一句、或在设置里编辑时，同一个错写指向了另一个标准写法：按 `Correction.between` 现在的做法以最新的为准，把它移过去，开关跟着它走。
+  - **导入词包时不移动**：本机已有的错写指向别的标准写法时，保留本机的，导入结束后列出「N 个错写本机已指向别的写法，没有改」，由用户逐条决定。
   - 新建词条时，如果和已有的标准写法只差大小写或全半角，提示「已有相近的词条」，由用户决定是否合并，不自动合并。
 - **强制替换的顺序**：
   - 一律按 `position` 从小到大；新的强制错写，`position` 按长度从长到短插入。
@@ -507,12 +509,15 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
 | `recording_id` | UUID FK | — |
 | `target` | TEXT | `transcript` / `summary` |
 | `location` | TEXT | 文字稿：第几句和句内的字符位置（`{"line": 12, "start": 5, "length": 2}`）；纪要：字段路径和字符位置（`{"field": "sections[1].items[0]", "start": 3, "length": 2}`，`people` 为 `{"field": "people[2]"}`） |
-| `text` | TEXT | 被标出的那段文字；改之前先比对这处文字还是它，不是就作废这一项 |
+| `basis` | TEXT | 这一项是对着哪一版内容标的。文字稿：`{"generation": 3, "lineHash": "…"}`，`generation` 是 `transcript` 的整体版本号（计划新增），重新转写、润色、恢复原文时加 1，`lineHash` 是那一句全文的 SHA-256；纪要：`{"summaryId": "…", "fieldHash": "…"}`，`fieldHash` 是那个字段全文的 SHA-256 |
+| `text` | TEXT | 被标出的那段文字 |
+| `audio_ms` | INTEGER NULL | 「听原声」的中心时间：文字稿项取那一句的时间；纪要项在文字稿里找到同样文字时取那一句的时间，找不到为空（不显示「听原声」） |
 | `kind` | TEXT | `suggestion`（有建议的写法但没自动改）/ `unverified_name`（纪要 `people` 或文字稿里不在词库的人名）/ `low_confidence`（引擎给出的低置信片段） |
 | `candidates` | TEXT（JSON 数组） | 候选写法，来自词库或 AI |
 | `status` | TEXT | `open` / `accepted` / `kept`（原词无误）/ `dismissed`（这次不管）/ `stale`（那处文字已经变了） |
 | `created_at` | DATETIME | — |
 
+- 改之前先核对 `basis` 和 `text`：版本号、那一句或那个字段的哈希、那个位置的文字，有一样对不上，这一项就作废（`stale`），不改任何字。所以重新分段后，同一个位置碰巧是同样的字，也不会被改。
 - 自动改动也记一条（`status = accepted`），保留原文，可以撤销；撤销时对应错写的 `rejected_count + 1`。
 - 核对时选定的写法**只改这一项指向的那一处**。同一条录音里同样文字的其他位置（文字稿和纪要都算）列在下面，每处带上下文，由用户逐个勾选：
   - 这些位置本身也是待核对项、而且文字相同的，默认勾上；
@@ -533,7 +538,8 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
   - 常听错成可以空着（只加热词）。
 - 导入是合并：
   - 同一个标准词（按原样）合并错写；
-  - 本机已有的词条和错写，开关保持不变；
+  - 本机已有的词条和错写，开关保持不变；本机已有的错写指向别的标准写法时不移动，导入后列出冲突（见 §5.15）；
+  - 只校验不能为空，不限长度；
   - 新词条和新错写的 `source = imported`，`asr_hint = true`，`force_replace = false`。
 - 导出不带计数、来源和开关。
 
