@@ -3,6 +3,7 @@
 // leaves the phone here, so the app only offers it where the user turned it on and says so.
 
 import Foundation
+import Glossary
 import Library
 import Player
 import Transcription
@@ -43,13 +44,17 @@ public struct CloudTranscriber: SpeechTranscribing {
         }
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
         let audio = try Self.readUpload(file)
-        // Ask for sentence timings; a service that does not know the option gets a plain request.
+        // The glossary's hotwords as `prompt` (ADR-015 item 9), none for MiMo; with none the
+        // request is the same as before X23. Ask for sentence timings; a service that refuses the
+        // prompt is asked again without it, one that does not know verbose_json gets a plain request.
+        let prompt = TranscriptionUpload.prompt(hotwords: library.hotwords(.transcriptionPrompt), baseURL: config.baseURL)
         do {
-            return try await send(url: url, audio: audio, language: language, detailed: true,
-                                  durationMs: recording.durationMs)
-        } catch TranscriptionError.failed(let why) where why.hasPrefix("http 400") || why.hasPrefix("http 422") {
-            return try await send(url: url, audio: audio, language: language, detailed: false,
-                                  durationMs: recording.durationMs)
+            return try await TranscriptionUpload.send(prompt: prompt) { attempt in
+                try await send(url: url, audio: audio, language: language, attempt: attempt,
+                               durationMs: recording.durationMs)
+            }
+        } catch let refused as TranscriptionUpload.Refused {
+            throw TranscriptionError.failed("http \(refused.status) \(refused.body.prefix(300))")
         }
     }
 
@@ -71,7 +76,7 @@ public struct CloudTranscriber: SpeechTranscribing {
         return audio
     }
 
-    private func send(url: URL, audio: Data, language: String, detailed: Bool,
+    private func send(url: URL, audio: Data, language: String, attempt: TranscriptionUpload.Attempt,
                       durationMs: Int) async throws -> [TranscriptSegment] {
         let boundary = "revive-\(UUID().uuidString)"
         var request = URLRequest(url: url, timeoutInterval: 600)
@@ -79,9 +84,7 @@ public struct CloudTranscriber: SpeechTranscribing {
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         let key = config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         if !key.isEmpty { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
-        var fields = [("model", config.model.trimmingCharacters(in: .whitespacesAndNewlines))]
-        if let code = language.split(separator: "-").first, !code.isEmpty { fields.append(("language", String(code))) }
-        if detailed { fields.append(("response_format", "verbose_json")) }
+        let fields = TranscriptionUpload.fields(model: config.model, language: language, attempt: attempt)
         request.httpBody = Self.multipartBody(boundary: boundary, fields: fields, fileName: "audio.m4a",
                                               mimeType: "audio/mp4", file: audio)
         let data: Data
@@ -97,7 +100,7 @@ public struct CloudTranscriber: SpeechTranscribing {
         }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard code == 200 else {
-            throw TranscriptionError.failed("http \(code) \(String(String(decoding: data, as: UTF8.self).prefix(300)))")
+            throw TranscriptionUpload.Refused(status: code, body: String(decoding: data, as: UTF8.self))
         }
         let segments = try Self.segments(from: data, durationMs: durationMs)
         guard !segments.isEmpty else { throw TranscriptionError.noSpeech }
@@ -113,22 +116,8 @@ public struct CloudTranscriber: SpeechTranscribing {
 
     public static func multipartBody(boundary: String, fields: [(String, String)], fileName: String,
                                      mimeType: String, file: Data) -> Data {
-        var body = Data()
-        func line(_ text: String) { body.append(Data((text + "\r\n").utf8)) }
-        for (name, value) in fields {
-            line("--\(boundary)")
-            line("Content-Disposition: form-data; name=\"\(name)\"")
-            line("")
-            line(value)
-        }
-        line("--\(boundary)")
-        line("Content-Disposition: form-data; name=\"file\"; filename=\"\(fileName)\"")
-        line("Content-Type: \(mimeType)")
-        line("")
-        body.append(file)
-        line("")
-        line("--\(boundary)--")
-        return body
+        TranscriptionUpload.multipartBody(boundary: boundary, fields: fields, fileName: fileName,
+                                          mimeType: mimeType, file: file)
     }
 
     /// Sentences from the reply. With `segments` (verbose_json) their start times are used; with

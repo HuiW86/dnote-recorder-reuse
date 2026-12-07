@@ -80,6 +80,11 @@ final class AppSettings {
     /// 纠错词库：模型老是听错的词 → 正确的写法。转写出来之后自动替换。
     var vocabulary: [VocabEntry] { didSet { UserDefaults.standard.set(vocabulary.map { ["wrong": $0.wrong, "right": $0.right] }, forKey: "vocabulary") } }
     struct VocabEntry: Identifiable, Equatable { var wrong: String; var right: String; var id: String { wrong } }
+    /// 转写时提示给识别引擎的热词（ADR-015 第 9 条）：纠错词库里的正确写法，最近记住的在前。
+    /// mac-beanpod 还没有迁到结构化词库，先用这份；截断交给各引擎（`Hotwords.fit`）。
+    var hotwords: [String] { vocabulary.map(\.right) }
+    /// 实验：本机 Qwen3‑ASR 转写时把热词放进 system 上下文。默认关。
+    var qwenHotwords: Bool { didSet { save("qwenHotwords", qwenHotwords) } }
     /// 实时字幕里去掉语气词。
     var liveTidy: Bool { didSet { save("liveTidy", liveTidy) } }
     var liveFontSize: Double { didSet { save("liveFontSize", liveFontSize) } }
@@ -156,6 +161,7 @@ final class AppSettings {
             guard let w = e["wrong"], let r = e["right"], !w.isEmpty else { return nil }
             return VocabEntry(wrong: w, right: r)
         }
+        qwenHotwords = d.object(forKey: "qwenHotwords") as? Bool ?? false
         dictationEnabled = d.object(forKey: "dictationEnabled") as? Bool ?? false
         dictationPolish = d.object(forKey: "dictationPolish") as? Bool ?? false
         dictationSave = d.object(forKey: "dictationSave") as? Bool ?? true

@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import Glossary
 import Library
 import Player
 @preconcurrency import Speech
@@ -37,8 +38,11 @@ public final class OnDeviceTranscriber: SpeechTranscribing {
             throw Self.failure("decode", error)
         }
 
+        // The glossary's hotwords (ADR-015 item 9); none means the request is the same as before X23.
+        let hotwords = library.hotwords(.onDevice)
         var pieces: [SpokenPiece] = []
-        try await Self.readWindows(audio, startingAtMs: 0, recognize: { try await Self.recognize($0, with: recognizer) }) { _, _, window in
+        try await Self.readWindows(audio, startingAtMs: 0,
+                                   recognize: { try await Self.recognize($0, with: recognizer, hotwords: hotwords) }) { _, _, window in
             pieces.append(contentsOf: window)
         }
         let segments = TranscriptGrouper.group(pieces.sorted { $0.startMs < $1.startMs })
@@ -46,13 +50,14 @@ public final class OnDeviceTranscriber: SpeechTranscribing {
         return segments
     }
 
-    /// Calls the consumer only after a complete window, including silent windows.
-    public static func transcribeFile(_ audio: URL, language: String, startingAtMs: Int = 0,
+    /// Calls the consumer only after a complete window, including silent windows. `hotwords`
+    /// become the requests' `contextualStrings`; cut them with `Hotwords.fit(_:.onDevice)`.
+    public static func transcribeFile(_ audio: URL, language: String, startingAtMs: Int = 0, hotwords: [String] = [],
         didFinish: (Int, Int, [SpokenPiece]) async throws -> Void
     ) async throws {
         let recognizer = try await recognizer(language: language)
         try await readWindows(audio, startingAtMs: startingAtMs,
-                              recognize: { try await recognize($0, with: recognizer) }, didFinish: didFinish)
+                              recognize: { try await recognize($0, with: recognizer, hotwords: hotwords) }, didFinish: didFinish)
     }
 
     private static func recognizer(language: String) async throws -> SFSpeechRecognizer {
@@ -126,11 +131,21 @@ public final class OnDeviceTranscriber: SpeechTranscribing {
         return hasAudio
     }
 
-    private static func recognize(_ audio: URL, with recognizer: SFSpeechRecognizer) async throws -> [SpokenPiece] {
+    /// One window's request. `contextualStrings` is set only when there are hotwords, so without
+    /// a glossary the request is exactly what it was before X23.
+    static func request(for audio: URL, hotwords: [String]) -> SFSpeechURLRecognitionRequest {
         let request = SFSpeechURLRecognitionRequest(url: audio)
         request.requiresOnDeviceRecognition = true  // never the network
         request.shouldReportPartialResults = true
         request.addsPunctuation = true
+        let hints = Hotwords.fit(hotwords, .onDevice)
+        if !hints.isEmpty { request.contextualStrings = hints }
+        return request
+    }
+
+    private static func recognize(_ audio: URL, with recognizer: SFSpeechRecognizer,
+                                  hotwords: [String]) async throws -> [SpokenPiece] {
+        let request = request(for: audio, hotwords: hotwords)
 
         let results = AsyncThrowingStream<(words: [SpokenPiece], isFinal: Bool), Error> { continuation in
             let task = recognizer.recognitionTask(with: request) { result, error in

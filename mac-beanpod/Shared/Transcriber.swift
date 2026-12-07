@@ -1,4 +1,5 @@
 import Foundation
+import Glossary
 import Transcription
 
 nonisolated enum TranscribeError: LocalizedError {
@@ -19,11 +20,13 @@ nonisolated enum Transcriber {
         ("zh-CN", "普通话"), ("zh-TW", "國語（繁體）"), ("yue-CN", "粤语"), ("en-US", "English"), ("ja-JP", "日本語"),
     ]
 
-    static func transcribe(_ url: URL, language: String, startingAtMs: Int,
+    /// `hotwords` 交给系统识别作为 contextualStrings（ADR-015 第 9 条）；空的时候和以前一样。
+    static func transcribe(_ url: URL, language: String, startingAtMs: Int, hotwords: [String] = [],
         didFinish: @MainActor @Sendable (Int, Int, [Segment]) async throws -> Void
     ) async throws {
         do {
-            try await OnDeviceTranscriber.transcribeFile(url, language: language, startingAtMs: startingAtMs) { end, total, pieces in
+            try await OnDeviceTranscriber.transcribeFile(url, language: language, startingAtMs: startingAtMs,
+                                                         hotwords: Hotwords.fit(hotwords, .onDevice)) { end, total, pieces in
                 let segments = TranscriptGrouper.group(pieces).map { Segment(start: Double($0.startMs) / 1000, text: $0.text) }
                 try await didFinish(end, total, segments)
             }

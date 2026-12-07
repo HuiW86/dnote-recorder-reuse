@@ -1,6 +1,7 @@
 import CardProtocol
 import CardTestSupport
 import Foundation
+import Glossary
 import Library
 import Testing
 import Transcription
@@ -106,5 +107,69 @@ struct CloudTranscriberTests {
         let text = String(decoding: last.body, as: UTF8.self)
         #expect(text.contains("whisper-1") && text.contains("name=\"language\"\r\n\r\nzh\r\n"))
         #expect(!text.contains("verbose_json"))
+    }
+
+    // MARK: hotwords (T-M2-55)
+
+    private func storedRecording(_ library: RecordingLibrary) throws -> Recording {
+        let frames = try SyntheticOpus.sine(seconds: 1)
+        let ogg = OggOpus.wrap(frames)
+        let id = UUID()
+        let path = try library.store.storeAudio(ogg, id: id)
+        return Recording(id: id, deviceId: nil, source: .card, cardFileName: "a.opus", cardFileSize: ogg.count,
+                         startedAt: Date(), durationMs: frames.count * 20, audioPath: path, audioSha256: "",
+                         title: "t", createdAt: Date(), updatedAt: Date())
+    }
+
+    /// The glossary's hotwords go as `prompt`; a service that refuses it is asked once more
+    /// without it, and the transcription goes through.
+    @Test func sendsHotwordsAsPromptAndDropsThemWhenRefused() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("cloud-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let library = RecordingLibrary(database: try AppDatabase.inMemory(), store: try AudioStore(root: root))
+        try library.updateGlossary { glossary in
+            try glossary.addTerm(canonical: "聚合平台", kind: .term, now: Date())
+            try glossary.addTerm(canonical: "林晓", kind: .person, now: Date())
+            try glossary.addTerm(canonical: "回款率", kind: .term, now: Date())
+            try glossary.update(canonical: "回款率", asrHint: false, now: Date())
+        }
+        let recording = try storedRecording(library)
+        let log = RequestLog()
+        let base = StubURLProtocol.register { request, body in
+            log.append(request, body)
+            let prompted = String(decoding: body, as: UTF8.self).contains("name=\"prompt\"")
+            return prompted ? (400, Data("unknown field prompt".utf8)) : (200, Data(#"{"text":"你好。"}"#.utf8))
+        }
+        let transcriber = CloudTranscriber(library: library, config: ServiceConfig(baseURL: base, model: "whisper-1", apiKey: ""),
+                                           session: StubURLProtocol.session())
+        #expect(try await transcriber.transcribe(recording, language: "zh-CN") == [TranscriptSegment(startMs: 0, text: "你好。")])
+        #expect(log.entries.count == 2)
+        let first = String(decoding: log.entries[0].body, as: UTF8.self)
+        #expect(first.contains("name=\"prompt\"\r\n\r\n林晓、聚合平台\r\n"))
+        #expect(!first.contains("回款率"))
+        let second = String(decoding: log.entries[1].body, as: UTF8.self)
+        #expect(!second.contains("prompt") && second.contains("verbose_json"))
+    }
+
+    /// No term with the hint on: no `prompt` field at all, as before X23.
+    @Test func noHotwordsNoPrompt() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("cloud-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let library = RecordingLibrary(database: try AppDatabase.inMemory(), store: try AudioStore(root: root))
+        try library.updateGlossary { glossary in
+            try glossary.addTerm(canonical: "回款率", kind: .term, now: Date())
+            try glossary.update(canonical: "回款率", asrHint: false, now: Date())
+        }
+        let recording = try storedRecording(library)
+        let log = RequestLog()
+        let base = StubURLProtocol.register { request, body in
+            log.append(request, body)
+            return (200, Data(#"{"text":"你好。"}"#.utf8))
+        }
+        let transcriber = CloudTranscriber(library: library, config: ServiceConfig(baseURL: base, model: "whisper-1", apiKey: ""),
+                                           session: StubURLProtocol.session())
+        _ = try await transcriber.transcribe(recording, language: "zh-CN")
+        #expect(log.entries.count == 1)
+        #expect(!String(decoding: log.entries[0].body, as: UTF8.self).contains("prompt"))
     }
 }

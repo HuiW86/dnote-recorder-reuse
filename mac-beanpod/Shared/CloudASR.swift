@@ -1,5 +1,6 @@
 @preconcurrency import AVFoundation
 import Foundation
+import Glossary
 
 /// 云端转写要连的服务。
 nonisolated struct ASRConfig: Sendable, Equatable {
@@ -41,7 +42,9 @@ nonisolated enum CloudASR {
 
     static let batchSeconds = 300
 
-    static func transcribe(_ url: URL, config: ASRConfig, language: String,
+    /// `hotwords` 是词库里要提示给识别的词（ADR-015 第 9 条），作为 `prompt` 字段发出去；
+    /// 小米 MiMo 不带；没有热词时请求和以前完全一样。
+    static func transcribe(_ url: URL, config: ASRConfig, language: String, hotwords: [String] = [],
                            progress: @Sendable @escaping (Double) -> Void) async throws -> [Segment] {
         let samples = try QwenASR.loadMono16k(url)
         // 先沿着安静的地方切成小段，再把相邻的小段并成不超过五分钟的一批，这样不会把一句话切在两批中间
@@ -55,15 +58,24 @@ nonisolated enum CloudASR {
         }
         var out: [Segment] = []
         var plain = false   // 这家不认压缩格式或带时间戳的返回时，退回最朴素的请求
+        var prompt = Self.prompt(hotwords, baseURL: config.baseURL)   // 这家拒收 prompt 时去掉，后面几批也不再带
         for (n, range) in batches.enumerated() {
             let piece = Array(samples[range])
             let offset = Double(range.lowerBound) / 16000
             var segments: [Segment]
             do {
-                segments = try await request(piece, config: config, language: language, rich: !plain)
-            } catch CloudASRError.http(let code, _) where !plain && (400..<500).contains(code) && ![401, 403, 429].contains(code) {
+                segments = try await request(piece, config: config, language: language, rich: !plain, prompt: prompt)
+            } catch CloudASRError.http(let code, _) where prompt != nil && rejects(code) {
+                prompt = nil
+                do {
+                    segments = try await request(piece, config: config, language: language, rich: !plain, prompt: nil)
+                } catch CloudASRError.http(let code, _) where !plain && rejects(code) {
+                    plain = true
+                    segments = try await request(piece, config: config, language: language, rich: false, prompt: nil)
+                }
+            } catch CloudASRError.http(let code, _) where !plain && rejects(code) {
                 plain = true
-                segments = try await request(piece, config: config, language: language, rich: false)
+                segments = try await request(piece, config: config, language: language, rich: false, prompt: nil)
             }
             out += segments.map { Segment(start: $0.start + offset, text: $0.text) }
             progress(Double(n + 1) / Double(batches.count))
@@ -71,11 +83,21 @@ nonisolated enum CloudASR {
         return out.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
+    /// 这家不肯收请求里的某个字段（不是密钥、权限或限流的问题），换个写法再试一次就行。
+    static func rejects(_ code: Int) -> Bool {
+        (400..<500).contains(code) && ![401, 403, 429].contains(code)
+    }
+
+    /// 热词拼成的 `prompt`：小米 MiMo 不带，没有热词时为 nil（不发这个字段）。
+    static func prompt(_ hotwords: [String], baseURL: String) -> String? {
+        isMiMo(baseURL) ? nil : Hotwords.prompt(hotwords, .transcriptionPrompt)
+    }
+
     /// 试一下这家能不能用：发两秒很轻的噪声过去，只看它肯不肯收。
     static func test(_ config: ASRConfig) async throws {
         var noise = [Float](repeating: 0, count: 32000)
         for i in noise.indices { noise[i] = Float.random(in: -0.002...0.002) }
-        do { _ = try await request(noise, config: config, language: "zh", rich: false) }
+        do { _ = try await request(noise, config: config, language: "zh", rich: false, prompt: nil) }
         catch CloudASRError.noText { /* 噪声里本来就没有话，能走到这一步说明接口是通的 */ }
     }
 
@@ -118,7 +140,8 @@ nonisolated enum CloudASR {
         return sentences(clean(text), seconds: seconds)
     }
 
-    private static func request(_ samples: [Float], config: ASRConfig, language: String, rich: Bool) async throws -> [Segment] {
+    private static func request(_ samples: [Float], config: ASRConfig, language: String, rich: Bool,
+                                prompt: String?) async throws -> [Segment] {
         if isMiMo(config.baseURL) { return try await requestMiMo(samples, config: config) }
         guard let endpoint = URL(string: config.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")) + "/audio/transcriptions") else {
             throw CloudASRError.badURL
@@ -136,6 +159,7 @@ nonisolated enum CloudASR {
         field("response_format", rich ? "verbose_json" : "json")
         let lang = String(language.prefix(2)).lowercased()
         if rich, ["zh", "en", "ja", "ko"].contains(lang) { field("language", lang) }
+        if let prompt { field("prompt", prompt) }
         body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(name)\"\r\nContent-Type: \(mime)\r\n\r\n".utf8))
         body.append(audio)
         body.append(Data("\r\n--\(boundary)--\r\n".utf8))

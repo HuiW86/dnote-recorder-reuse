@@ -453,7 +453,7 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
 
 ### 5.15 `glossary_term` 与 `glossary_alias`（术语与人名词库，X23，ADR-015）
 
-**状态**：下面的字段和规则已在 `Glossary` 模块实现（ReviveKit，只用 Foundation，`Glossary` 值类型上的方法）；iPhone 和 ReviveMac 的表与从 `correction` 迁移已在 `Library` 实现（迁移 `v19`，`GlossaryStorage.swift`：整份读出、用 `Glossary` 的方法改、在一个事务里写回）。mac-beanpod 的 JSON 存储和 `vocabulary` 迁移还没做。
+**状态**：下面的字段和规则已在 `Glossary` 模块实现（ReviveKit，只用 Foundation，`Glossary` 值类型上的方法）；iPhone 和 ReviveMac 的表与从 `correction` 迁移已在 `Library` 实现（迁移 `v19`，`GlossaryStorage.swift`：整份读出、用 `Glossary` 的方法改、在一个事务里写回）。转写期热词已接到各转写入口（`Glossary` 的 `Hotwords`，见下面「热词」）。mac-beanpod 的 JSON 存储和 `vocabulary` 迁移还没做。
 
 取代 §5.10 的 `correction`。只在本机；mac-beanpod 用同样的字段，存在它自己的 JSON 库里。「ASR 热词提示」管整个词条；「强制替换」管每一个错写，所以旧数据和新学到的错写可以挂在同一个词条下，各自保持各自的行为。
 
@@ -503,6 +503,13 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
 - **改一句时**：仍用 `Correction.between` 找出改动的那段，写进 `source = learned`、`force_replace = false` 的错写。这个错写已经指向同一个标准写法时什么都不变（来源和开关都保留）：重新学到一条已有的映射，不能把旧错写的强制替换悄悄关掉（ADR-015 第 4 条）。
 - **「按原样」**：标准写法和错写都按 Unicode 标量逐个比较，不做规范等价。组合好的「é」和「e + 组合重音」是两个不同的写法，和旧 `correction` 表的文本主键一致，Python 版也这样比。
 - **热词**：取 `asr_hint = true` 的前 N 条，人名优先，其次按最近确认的时间；条数和长度按各引擎的上限截断（ADR-015 第 9 条）。
+  - 排序（`Glossary.hotwordTerms`）：`person` 在前；再按确认过（`confirmed_count > 0`）的在前；再按 `updated_at` 从新到旧（确认一次会更新它）；最后按标准写法的 Unicode 标量排，顺序不随读出的先后变化。
+  - 截断（`Hotwords.fit`）：去掉首尾空白、空词和重复（按原样）；总长度连分隔符一起算，放不下的词整个跳过、不切半个，后面更短的还可以放进去。
+  - 各引擎的上限（`HotwordLimits`）：本机识别 `contextualStrings` 最多 100 条；OpenAI 兼容接口的 `prompt` 最多 50 条、100 字，用「、」连起来；Qwen3-ASR 的 system 上下文（mac-beanpod 的实验开关，默认关）最多 100 条、500 字。
+  - 没有热词时不设 `contextualStrings`、不发 `prompt` 字段、不加 system 消息，请求与没有词库时逐字节一样。
+  - OpenAI 兼容接口回 4xx 拒收（401、403、404、408、413、429 除外）时去掉 `prompt` 重试一次，之后仍按原来的规则在 400、422 时退回不带 `verbose_json` 的请求。小米 MiMo 不带热词。
+  - mac-beanpod 还没有结构化词库，先用纠错词库里的正确写法（最近记住的在前）作热词。
+  - 后端：`Transcriber.transcribe(..., hotwords=())`，关键字参数，默认空；替身引擎忽略它，真实引擎由 #12 选定后接到它的热词表。
 
 ### 5.16 `review_flag`（待核对的项，计划中，X23）
 

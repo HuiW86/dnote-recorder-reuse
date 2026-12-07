@@ -88,7 +88,9 @@ actor QwenASR {
         return parts.joined()
     }
 
-    func transcribe(_ url: URL, serverPath: String, progress: @Sendable @escaping (Double) -> Void) async throws -> [Segment] {
+    /// `context` 是放进 system 消息的热词（ADR-015 第 9 条，实验开关，默认不带）；nil 时请求和以前一样。
+    func transcribe(_ url: URL, serverPath: String, context: String? = nil,
+                    progress: @Sendable @escaping (Double) -> Void) async throws -> [Segment] {
         let port = try await ensureRunning(serverPath: serverPath)
         let samples = try Self.loadMono16k(url)
         // 按停顿切成一句一句的，每句都有自己的时间，方便点着听、标说话人
@@ -100,23 +102,18 @@ actor QwenASR {
             let piece = Array(samples[c])
             // 几乎没有声音的片段直接跳过，模型在静音上容易凭空编字
             guard BeanStore.hasSpeech(piece) else { continue }
-            let text = try await recognize(Self.wav(piece), port: port)
+            let text = try await recognize(Self.wav(piece), port: port, context: context)
             if !text.isEmpty, !BeanStore.isFiller(text) { out.append(Segment(start: Double(c.lowerBound) / 16000, text: text)) }
         }
         progress(1)
         return out
     }
 
-    private func recognize(_ wav: Data, port: Int) async throws -> String {
+    private func recognize(_ wav: Data, port: Int, context: String? = nil) async throws -> String {
         var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")!, timeoutInterval: 180)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let body: [String: Any] = [
-            "temperature": 0, "max_tokens": 512,
-            "messages": [["role": "user", "content": [["type": "input_audio",
-                                                        "input_audio": ["data": wav.base64EncodedString(), "format": "wav"]]]]],
-        ]
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        request.httpBody = try JSONSerialization.data(withJSONObject: Self.body(wav, context: context))
         let (data, response) = try await URLSession.shared.data(for: request)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard code == 200 else { throw ASRError.http(code, String(decoding: data, as: UTF8.self)) }
@@ -125,6 +122,15 @@ actor QwenASR {
               let message = choices.first?["message"] as? [String: Any],
               let content = message["content"] as? String else { return "" }
         return Self.clean(content)
+    }
+
+    /// 请求体。有 `context` 时在前面加一条 system 消息放热词（Qwen3-ASR 的上下文），没有时和以前一样。
+    nonisolated static func body(_ wav: Data, context: String?) -> [String: Any] {
+        var messages: [[String: Any]] = []
+        if let context, !context.isEmpty { messages.append(["role": "system", "content": context]) }
+        messages.append(["role": "user", "content": [["type": "input_audio",
+                                                      "input_audio": ["data": wav.base64EncodedString(), "format": "wav"]]]])
+        return ["temperature": 0, "max_tokens": 512, "messages": messages]
     }
 
     /// 模型的原始输出形如「language Chinese<asr_text>正文</asr_text>」，只留正文。

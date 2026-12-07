@@ -6,6 +6,7 @@ import UIKit
 #endif
 import BeanKit
 import Foundation
+import Glossary
 import MeetingDocuments
 
 /// Which engine a (re)transcription asks for. `.automatic` follows the engine chosen in Settings;
@@ -186,7 +187,8 @@ extension BeanStore {
         if draft.language != language || draft.modified != modified {
             draft = SystemSpeechDraft(language: language, modified: modified)
         }
-        try await Transcriber.transcribe(audio, language: language, startingAtMs: draft.endMs) { end, total, segments in
+        try await Transcriber.transcribe(audio, language: language, startingAtMs: draft.endMs,
+                                         hotwords: settings.hotwords) { end, total, segments in
             guard let i = self.index(rec.id) else { throw CancellationError() }
             draft.endMs = end
             draft.segments.append(contentsOf: segments)
@@ -222,14 +224,18 @@ extension BeanStore {
                                                       cloudConfigured: settings.asrConfig != nil, qwenReady: asrAvailable)
                 if choice == .cloud, let asr = settings.asrConfig {
                     // 云端转写：录音会发给用户自己填的那家服务商
-                    segments = try await CloudASR.transcribe(wavURL(id), config: asr, language: settings.language) { fraction in
+                    segments = try await CloudASR.transcribe(wavURL(id), config: asr, language: settings.language,
+                                                             hotwords: settings.hotwords) { fraction in
                         Task { @MainActor [weak self] in
                             if case .transcribing = self?.stages[id] { self?.stages[id] = .transcribing(fraction) }
                         }
                     }
                     engine = "云端 · \(asr.model)"
                 } else if choice == .qwen {
-                    segments = try await QwenASR.shared.transcribe(wavURL(id), serverPath: settings.llamaServerPath) { fraction in
+                    // 热词放进 Qwen3‑ASR 的上下文是实验，默认关（ADR-015 第 9 条）
+                    let context = settings.qwenHotwords ? Hotwords.prompt(settings.hotwords, .qwenContext) : nil
+                    segments = try await QwenASR.shared.transcribe(wavURL(id), serverPath: settings.llamaServerPath,
+                                                                   context: context) { fraction in
                         Task { @MainActor [weak self] in
                             if case .transcribing = self?.stages[id] { self?.stages[id] = .transcribing(fraction) }
                         }
