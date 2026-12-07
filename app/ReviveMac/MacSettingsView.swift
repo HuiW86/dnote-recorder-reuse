@@ -27,9 +27,12 @@ struct MacSettingsView: View {
 private struct AssistantSettingsForm: View {
     @State private var model: AssistantSettingsModel
     @State private var confirmingClear = false
+    /// 纪要详略 and 生成纪要时自动更新名称 apply at once, without 保存.
+    @Bindable private var preferences: Preferences
 
     init(preferences: Preferences) {
         _model = State(initialValue: AssistantSettingsModel(preferences: preferences, keyStore: KeychainKeyStore()))
+        self.preferences = preferences
     }
 
     var body: some View {
@@ -65,6 +68,15 @@ private struct AssistantSettingsForm: View {
                 TextField("你的职业（可选）", text: $model.profession, prompt: Text("比如：产品经理、律师、老师"))
             } footer: {
                 Text("填了以后，生成纪要时会侧重这个职业关心的结论、数字和后续动作；职业会随文字稿一起发给 AI 服务。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
+                Picker("纪要详略", selection: $preferences.summaryDetailLevel) {
+                    ForEach(SummaryDetailLevel.allCases) { Text($0.name).tag($0) }
+                }
+                Toggle("生成纪要时自动更新名称", isOn: $preferences.autoTitleOnSummary)
+            } footer: {
+                Text("按时长自动：15 分钟以内写精简版，45 分钟以上写详尽版，中间写标准版。详尽会保留各方观点、数字和结论，适合长会议，生成要多花些时间。打开「自动更新名称」后，生成纪要时会用纪要标题替换默认名称和导入的文件名；你自己改过的名称不会被替换。")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section {

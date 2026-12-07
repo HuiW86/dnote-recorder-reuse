@@ -1,6 +1,6 @@
 """Transcript -> summary, the same way the app does it with the user's own service (ADR-009: one
-source of prompts). A line-for-line port of app/ReviveKit/Sources/Assistant/Scene.swift and
-Summarizer.swift, which are the source; tests/test_summaries.py checks the prompts against the
+source of prompts). A line-for-line port of app/ReviveKit/Sources/Assistant/Scene.swift,
+SummaryDetail.swift and Summarizer.swift, which are the source; tests/test_summaries.py checks the prompts against the
 fixtures the app's PromptFixtureTests checks too (app/ReviveKit/Tests/AssistantTests/Fixtures/
 prompts), so the two cannot drift apart unnoticed.
 
@@ -45,10 +45,53 @@ SCENES: tuple[Scene, ...] = (
 )
 BY_CODE = {s.code: s for s in SCENES}
 
-LONG_TRANSCRIPT_THRESHOLD = 9000
-CHUNK_SIZE = 6000
+# High enough that a meeting of about two hours (some 25,000 characters) goes in one request.
+LONG_TRANSCRIPT_THRESHOLD = 28_000
+CHUNK_SIZE = 15_000
+# The most material a new-title request sends.
+RETITLE_MATERIAL_LIMIT = 9000
 PROFESSION_LIMIT = 40
 SENTENCE_ENDS = "。！？!?\n"
+
+
+# MARK: Detail (SummaryDetail.swift)
+
+# The setting 纪要详略: pick by length (the default), or always concise, or always detailed.
+DETAIL_LEVELS = ("auto", "concise", "detailed")
+# Roughly how many characters of Chinese transcript one minute of speech gives.
+CHARACTERS_PER_MINUTE = 200
+
+DEPTH_NAMES = {"concise": "精简", "standard": "标准", "detailed": "详尽"}
+DEPTH_RULES = {
+    "concise": (
+        "- summary 两到四句话。\n"
+        "- sections 每条一句完整的话，只留最要紧的结论、事实和决定。\n"
+        "- outline 3 到 7 个话题，每个话题 1 到 3 条要点。"
+    ),
+    "standard": (
+        "- summary 写一段完整的话（四到六句）：先说结论，再交代主要依据和结果。\n"
+        "- sections 每条一到两句，写清是什么、为什么、结果如何；重要的数字和理由不要省。\n"
+        "- outline 覆盖录音里谈到的每个话题，每个话题 2 到 5 条要点。"
+    ),
+    "detailed": (
+        "- 纪要要让没听录音的人也能了解全貌，不要过度压缩。\n"
+        "- summary 写一到两段完整的概括：先说结论，再交代背景、讨论的主要过程和最后的结果。\n"
+        "- sections 充分展开：写清背景、各方观点和理由、论据与数据、方案对比、分歧与结论；"
+        "每条可以写二到四句，宁可多写一条，也不要漏掉讨论过的要点。\n"
+        "- outline 完整覆盖录音里谈到的每一个议题，不要省略议题，每个议题 3 到 12 条要点。"
+    ),
+}
+
+
+def depth(level: str, duration_ms: int, characters: int) -> str:
+    """What the prompt asks for (SummaryDetailLevel.depth). `auto` goes by length: under 15 minutes
+    concise, under 45 standard, longer detailed; no length (a text file) is measured by its text."""
+    if level in ("concise", "detailed"):
+        return level
+    minutes = duration_ms // 60_000 if duration_ms > 0 else characters // CHARACTERS_PER_MINUTE
+    if minutes < 15:
+        return "concise"
+    return "standard" if minutes < 45 else "detailed"
 
 
 # MARK: Prompts
@@ -56,8 +99,9 @@ SENTENCE_ENDS = "。！？!?\n"
 
 def chunk_prompt(index: int) -> str:
     return (
-        f"你在帮人整理一段长录音的文字稿。这是其中第 {index} 段。"
-        "用简体中文列出这一段里的事实、观点、数字、人名、约定和待办，每条一行，不要评论，不要编造。"
+        f"你在帮人整理一段长录音的文字稿。这是其中第 {index} 段，整理结果会和其他段一起汇总成纪要。"
+        "用简体中文按讨论的先后写成详细笔记：每个议题的背景、各方的观点和理由、提到的数字、人名、方案对比、分歧、结论、约定和待办都要写进去。"
+        "保留细节和上下文，不要过度压缩，不要评论，不要编造。"
     )
 
 
@@ -70,7 +114,7 @@ RETITLE_PROMPT = (
 
 def retitle_message(material: str, current: str) -> str:
     """The user message of the new-title request (Summarizer.retitleMessage)."""
-    return f"现在的标题：{current}\n\n内容：\n{material[:LONG_TRANSCRIPT_THRESHOLD]}"
+    return f"现在的标题：{current}\n\n内容：\n{material[:RETITLE_MATERIAL_LIMIT]}"
 
 
 def profession_rule(job: str) -> str:
@@ -83,8 +127,9 @@ def profession_rule(job: str) -> str:
     )
 
 
-def system_prompt(fixed_scene: str | None, profession: str = "") -> str:
-    """The summary prompt; `fixed_scene` is a scene code the user picked, None lets the model choose."""
+def system_prompt(fixed_scene: str | None, profession: str = "", depth: str = "standard") -> str:
+    """The summary prompt; `fixed_scene` is a scene code the user picked, None lets the model choose.
+    `depth` is concise, standard or detailed (see `depth()`)."""
     guide = "\n".join(f"- {s.code}（{s.name}）：{s.definition}。栏目：{'、'.join(s.headings)}" for s in SCENES)
     scene_rule = f"场景已经确定是 {fixed_scene}，不要改。" if fixed_scene else "先判断场景，从下面的英文代号里选一个。"
     base = f"""你是录音整理助手。整理时抓住结论、事实和后续要做的事。
@@ -96,19 +141,22 @@ def system_prompt(fixed_scene: str | None, profession: str = "") -> str:
 {{
   "scene": "场景的英文代号",
   "title": "一句话标题，不超过 18 个字，说清这段录音是什么事",
-  "summary": "两到四句话的摘要，先说结论",
-  "sections": [{{"heading": "所选场景的栏目名", "items": ["这一栏下的要点，每条一句完整的话"]}}],
+  "summary": "摘要，先说结论，长短见下面的详略要求",
+  "sections": [{{"heading": "所选场景的栏目名", "items": ["这一栏下的要点，写成完整的话"]}}],
   "todos": ["后续要做的事，写清谁、做什么、什么时候；没有就给空数组"],
   "tags": ["2 到 5 个主题标签，名词，不带 #"],
   "people": ["出现的人名或称呼；没有就给空数组"],
-  "outline": [{{"title": "按录音里谈到的先后，一个话题一条", "points": ["这个话题下的要点，每条一句"]}}],
+  "outline": [{{"title": "按录音里谈到的先后，一个话题一条", "points": ["这个话题下的要点"]}}],
   "quotes": ["录音里值得记住的原话，一字不改地摘出来；没有就给空数组"]
 }}
+
+详略要求（{DEPTH_NAMES[depth]}）：
+{DEPTH_RULES[depth]}
 
 要求：
 - sections 必须使用所选场景的栏目名，某一栏没有内容就不要输出这一栏。
 - outline 同时用作思维导图：按议题归并重复讨论，按首次提及的顺序排列，只列原文要点。
-- quotes 最多 5 句，必须是文字稿里的原话。
+- quotes 最多 8 句，必须是文字稿里的原话。
 - 只写录音里真有的内容。数字、金额、日期、人名照原样写，听不清的不要猜。
 - 全部用简体中文。"""
     job = profession.strip()[:PROFESSION_LIMIT]
@@ -266,7 +314,7 @@ def parse(reply: str, fixed_scene: str | None) -> Draft:
     outline = []
     for entry in obj.get("outline") if isinstance(obj.get("outline"), list) else []:
         if isinstance(entry, dict) and _trimmed(entry.get("title")):
-            outline.append({"title": _trimmed(entry.get("title"))[:40], "points": _strings(entry.get("points"))[:6]})
+            outline.append({"title": _trimmed(entry.get("title"))[:60], "points": _strings(entry.get("points"))[:12]})
     quotes = [q for q in (q.strip('“”"「」『』') for q in _strings(obj.get("quotes"))) if q]
     return Draft(
         scene=scene,
@@ -274,8 +322,8 @@ def parse(reply: str, fixed_scene: str | None) -> Draft:
         summary=summary,
         sections=sections,
         todos=_strings(obj.get("todos")),
-        tags=tags[:6],
-        people=_strings(obj.get("people"))[:12],
-        outline=outline[:8],
-        quotes=quotes[:5],
+        tags=tags[:8],
+        people=_strings(obj.get("people"))[:24],
+        outline=outline[:20],
+        quotes=quotes[:8],
     )

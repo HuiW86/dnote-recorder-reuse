@@ -122,7 +122,7 @@ extension AccountSession {
     /// own copy (with speakers, end times and speaker names) is kept and summarized as it is,
     /// never replaced by the app's shorter copy. Edits made on the phone are then not sent.
     public func summarizeText(local: UUID, _ details: RecordingDetails, lines: [TranscriptLine], engine: String,
-                              language: String, templateId: String?, profession: String,
+                              language: String, templateId: String?, profession: String, detailLevel: String = "auto",
                               ids: any ServerRecordingIds, fromServer: Bool = false,
                               sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) })
         async throws -> RemoteSummary {
@@ -155,7 +155,7 @@ extension AccountSession {
             _ = try await putTranscript(recordingId: server, engine: engine, language: language, lines: lines)
         }
         let started = try await summarize(recordingId: server, templateId: templateId, profession: profession,
-                                          idempotencyKey: UUID().uuidString)
+                                          detailLevel: detailLevel, idempotencyKey: UUID().uuidString)
         _ = try await waitForTask(started.id, sleep: sleep)
         guard let newest = try await summaries(recordingId: server).first else { throw AccountError.badResponse(200) }
         return newest

@@ -182,6 +182,25 @@ struct AutoProcessorTests {
         processor.stop()
     }
 
+    /// G1 生成纪要时自动更新名称: on (the default), an imported file's name gives way to the
+    /// summary's title; off, the summary is made and the title is left alone.
+    @Test func summaryTitleFollowsTheSwitch() async throws {
+        for on in [true, false] {
+            let f = try AutoFixture()
+            f.preferences.autoProcessEnabled = true
+            if !on { f.preferences.autoTitleOnSummary = false }
+            let processor = f.processor(nil)
+            processor.start()
+            let r = try #require(try f.library.addTextRecording(text: "周三发布。", title: "笔记", startedAt: Date()))
+            await waitUntil("summarized") { (try? f.library.summary(recordingId: r.id)) != nil }
+            await waitUntil("idle") { processor.current == nil }
+            let stored = try #require(try f.library.recording(id: r.id))
+            #expect(stored.title == (on ? "定发布日" : "笔记"))
+            #expect(stored.titleSource == (on ? .ai : .imported))
+            processor.stop()
+        }
+    }
+
     /// A failure is tried once in this run: no loop of requests against a broken service.
     @Test func failedTranscriptionIsNotRetriedInTheSameRun() async throws {
         let f = try AutoFixture()

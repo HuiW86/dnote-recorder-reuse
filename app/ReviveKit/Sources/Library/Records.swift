@@ -77,11 +77,15 @@ public struct Recording: Codable, Equatable, Sendable, FetchableRecord, Persista
     /// Who set `title`; nil for the default date title (features.md G1, X6).
     public var titleSource: TitleSource?
 
+    /// Stored as text in `title_source`; a new case needs no migration.
     public enum TitleSource: String, Codable, Sendable {
         /// Renamed by the user: never replaced by an AI title on its own.
         case user
         /// From the user's AI service; replaced by the next summary's title.
         case ai
+        /// The imported file's name (features.md E2): shown as it is, and replaced by the next
+        /// summary's title like the default one.
+        case imported
     }
 
     public init(id: UUID = UUID(), deviceId: UUID?, source: Source, cardFileName: String?, cardFileSize: Int?,
@@ -126,7 +130,7 @@ extension Recording {
     public var hasCustomTitle: Bool {
         switch titleSource {
         case .user: true
-        case .ai: false
+        case .ai, .imported: false
         case nil:
             !title.isEmpty
                 && title.range(of: #"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$"#, options: .regularExpression) == nil
@@ -135,6 +139,10 @@ extension Recording {
 
     /// The title came from the user's AI service (features.md G1).
     public var hasAITitle: Bool { titleSource == .ai }
+
+    /// The title is shown as it is, not as the recording's date: the user's, the AI's, or the
+    /// imported file's name.
+    public var hasGivenTitle: Bool { hasCustomTitle || hasAITitle || titleSource == .imported }
 }
 
 /// A point the user marked while recording (features.md X7): `offsetMs` into the audio of the

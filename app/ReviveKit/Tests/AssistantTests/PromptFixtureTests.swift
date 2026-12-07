@@ -20,6 +20,10 @@ struct PromptFixtureTests {
         #expect(Summarizer.systemPrompt(fixedScene: .meeting) == (try fixture("system-meeting.txt")))
         #expect(Summarizer.systemPrompt(fixedScene: nil, profession: " 律师 ")
             == (try fixture("system-auto-profession.txt")))
+        #expect(Summarizer.systemPrompt(fixedScene: nil, depth: .concise) == (try fixture("system-concise.txt")))
+        #expect(Summarizer.systemPrompt(fixedScene: nil, depth: .detailed) == (try fixture("system-detailed.txt")))
+        #expect(Summarizer.systemPrompt(fixedScene: .meeting, profession: "产品经理", depth: .detailed)
+            == (try fixture("system-meeting-detailed-profession.txt")))
     }
 
     @Test func requestPartsMatch() throws {

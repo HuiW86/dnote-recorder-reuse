@@ -61,6 +61,10 @@ final class AppSettings {
     var analysisMode: AnalysisMode { didSet { save("analysisMode", analysisMode.rawValue) } }
     var appearance: Appearance { didSet { save("appearance", appearance.rawValue) } }
     var profession: Profession { didSet { save("profession", profession.rawValue) } }
+    /// 纪要写多细：按时长自动（默认）、精简、详尽
+    var summaryDetail: SummaryDetail { didSet { save("summaryDetail", summaryDetail.rawValue) } }
+    /// 生成纪要时用纪要标题替换录音名（自己改过的名字不动）
+    var autoTitleOnSummary: Bool { didSet { save("autoTitleOnSummary", autoTitleOnSummary) } }
     var engine: Engine { didSet { save("engine", engine.rawValue) } }
     var language: String { didSet { save("language", language) } }
     var autoProcess: Bool { didSet { save("autoProcess", autoProcess) } }
@@ -133,6 +137,8 @@ final class AppSettings {
         appearance = Appearance(rawValue: d.string(forKey: "appearance") ?? "") ?? .system
         #endif
         profession = Profession(rawValue: d.string(forKey: "profession") ?? "") ?? .general
+        summaryDetail = SummaryDetail(rawValue: d.string(forKey: "summaryDetail") ?? "") ?? .auto
+        autoTitleOnSummary = d.object(forKey: "autoTitleOnSummary") as? Bool ?? true
         #if os(macOS)
         engine = Engine(rawValue: d.string(forKey: "engine") ?? "") ?? .qwen
         #else

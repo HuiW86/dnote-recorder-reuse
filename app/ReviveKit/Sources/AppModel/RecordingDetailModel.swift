@@ -57,6 +57,8 @@ public final class RecordingDetailModel {
     /// The three AI paths (product-spec.md §7.3b); nil keeps the single transcriber and the
     /// user's service, as before (tests, the Mac app).
     @ObservationIgnored private let paths: AIPaths?
+    /// The app's settings when there are no `paths` (the Mac app); read for 生成纪要时自动更新名称.
+    @ObservationIgnored private let preferences: Preferences?
     /// The way picked for this recording in 「选择转写方式」; for this page only (§7.3b).
     private var transcriptionOverride: AIPath?
     /// The path the running transcription takes, for its progress line.
@@ -73,10 +75,11 @@ public final class RecordingDetailModel {
     public init(recordingId: UUID, library: RecordingLibrary, player: RecordingPlayer,
                 transcriber: (any SpeechTranscribing)? = nil,
                 transcriberSource: (@MainActor () -> (any SpeechTranscribing)?)? = nil,
-                assistant: AssistantConfigSource? = nil, paths: AIPaths? = nil,
+                assistant: AssistantConfigSource? = nil, paths: AIPaths? = nil, preferences: Preferences? = nil,
                 summarizer: Summarizer = Summarizer(), polisher: Polisher? = nil,
                 jobs: TranscriptionJobs = .shared, diagnostics: DiagnosticLog? = nil) {
         self.paths = paths
+        self.preferences = preferences ?? paths?.preferences
         self.recordingId = recordingId
         self.library = library
         self.player = player
@@ -535,7 +538,8 @@ public final class RecordingDetailModel {
     /// Sends the transcript to the user's service and stores the summary. The text leaves the
     /// phone here, to the service the user chose (ADR-009); nothing else does.
     /// `scene` is the template the user picked ("按场景重新生成", features.md G2a); nil lets the
-    /// model choose. The summary's title becomes the recording's unless the user renamed it (G1).
+    /// model choose. The summary's title becomes the recording's unless the user renamed it or
+    /// turned 生成纪要时自动更新名称 off (G1).
     public func summarize(scene: RecordingScene? = nil) {
         guard paths != nil else {
             summarize(scene: scene, path: .ownService)
@@ -568,7 +572,7 @@ public final class RecordingDetailModel {
                     return
                 }
                 summary = stored
-                if let titled = try library.applyAITitle(id: recording.id, stored.title) { self.recording = titled }
+                applySummaryTitle(stored)
             } catch let error as AssistantError {
                 toast = Toast(AssistantSettingsModel.text(for: error))
             } catch is CancellationError {
@@ -593,13 +597,21 @@ public final class RecordingDetailModel {
                     return
                 }
                 summary = stored
-                if let titled = try library.applyAITitle(id: recording.id, stored.title) { self.recording = titled }
+                applySummaryTitle(stored)
             } catch is CancellationError {
                 // Left the page.
             } catch {
                 toast = Toast((error as? AccountError)?.userText ?? "生成纪要失败，请重试")
             }
         }
+    }
+
+    /// The summary's title becomes the recording's (G1): unless the user renamed it, or turned
+    /// 生成纪要时自动更新名称 off (read now, so a change in settings applies to an open page). The
+    /// summary is stored either way; a failed title write only leaves the old title.
+    private func applySummaryTitle(_ stored: Summary) {
+        guard preferences?.autoTitleOnSummary ?? true else { return }
+        if let titled = try? library.applyAITitle(id: stored.recordingId, stored.title) { recording = titled }
     }
 
     /// The new summary was not stored: a todo was ticked, or another summary stored, while it was
@@ -1222,9 +1234,9 @@ public final class RecordingDetailModel {
         }
     }
 
-    /// The title to start a rename from: the user's own, or empty for the default one.
+    /// The title to start a rename from: the one shown, or empty for the default one.
     public var editableTitle: String {
-        guard let recording, recording.hasCustomTitle || recording.hasAITitle else { return "" }
+        guard let recording, recording.hasGivenTitle else { return "" }
         return recording.title
     }
 

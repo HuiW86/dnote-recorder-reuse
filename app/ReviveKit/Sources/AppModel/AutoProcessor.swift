@@ -162,8 +162,9 @@ public final class AutoProcessor {
                                                        durationMs: recording.durationMs, config: config,
                                                        fixedScene: nil)
             let stored = try library.saveSummary(draft.record(recordingId: recording.id))
-            // The summary's title becomes the recording's unless the user renamed it (G1, X6).
-            _ = try library.applyAITitle(id: recording.id, stored.title)
+            // The summary's title becomes the recording's unless the user renamed it (G1, X6) or
+            // turned 生成纪要时自动更新名称 off.
+            if preferences.autoTitleOnSummary { _ = try library.applyAITitle(id: recording.id, stored.title) }
             diagnostics?.add("auto", "summarized")
         } catch {
             diagnostics?.add("auto", "summary failed: \(Self.describe(error))")

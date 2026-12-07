@@ -27,6 +27,8 @@ async def summarize(run: Runtime, claimed: Claimed) -> None:
         text, duration_ms = summaries.material(transcript.segments), recording.duration_ms
 
     scene = claimed.params.get("scene")
+    # Tasks queued before 纪要详略 have no level: auto.
+    depth = summaries.depth(claimed.params.get("detail_level") or "auto", duration_ms, len(text))
     tokens = 0
 
     async def ask(system: str, user: str, json_reply: bool) -> ChatReply:
@@ -47,7 +49,7 @@ async def summarize(run: Runtime, claimed: Claimed) -> None:
                 notes.append((await ask(summaries.chunk_prompt(index), chunk, False)).text)
             material = summaries.chunk_notes(notes)
         reply = await ask(
-            summaries.system_prompt(scene, claimed.params.get("profession", "")),
+            summaries.system_prompt(scene, claimed.params.get("profession", ""), depth),
             summaries.user_message(material, duration_ms),
             True,
         )

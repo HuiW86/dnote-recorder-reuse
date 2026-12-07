@@ -35,15 +35,20 @@ struct SummaryParsingTests {
     /// G1 大纲、金句: topics with their points in order, quotes without their quote marks, both
     /// capped; a reply without them still parses (an older prompt or a terse model).
     @Test func readsOutlineAndQuotes() throws {
-        let points = (1...9).map { "\"点\($0)\"" }.joined(separator: ",")
-        let topics = (1...10).map { #"{"title":"话题\#($0)","points":[\#(points)]}"# }.joined(separator: ",")
-        let quotes = (1...7).map { "\"「原话\($0)」\"" }.joined(separator: ",")
+        let points = (1...15).map { "\"点\($0)\"" }.joined(separator: ",")
+        let topics = (1...25).map { #"{"title":"话题\#($0)","points":[\#(points)]}"# }.joined(separator: ",")
+        let quotes = (1...10).map { "\"「原话\($0)」\"" }.joined(separator: ",")
         let reply = #"{"scene":"meeting","title":"t","summary":"s","outline":[{"title":"","points":["x"]},"#
             + topics + #"],"quotes":[" ",\#(quotes)]}"#
         let draft = try Summarizer.parse(reply, fixedScene: nil, model: "m")
-        #expect(draft.outline.count == 8 && draft.outline.first?.title == "话题1")
-        #expect(draft.outline.first?.points == (1...6).map { "点\($0)" })
-        #expect(draft.quotes == (1...5).map { "原话\($0)" })
+        // Room for a detailed summary of a two-hour meeting (纪要详略).
+        #expect(draft.outline.count == 20 && draft.outline.first?.title == "话题1")
+        #expect(draft.outline.first?.points == (1...12).map { "点\($0)" })
+        #expect(draft.quotes == (1...8).map { "原话\($0)" })
+        let longTopic = String(repeating: "题", count: 70)
+        let long = try Summarizer.parse(#"{"summary":"s","outline":[{"title":"\#(longTopic)","points":[]}]}"#,
+                                        fixedScene: nil, model: "m")
+        #expect(long.outline.first?.title.count == 60)
         let row = draft.record(recordingId: UUID())
         #expect(row.outline == draft.outline && row.quotes == draft.quotes)
 
@@ -86,14 +91,14 @@ struct SummaryParsingTests {
 
     @Test func capsTitleTagsAndPeople() throws {
         let title = String(repeating: "长", count: 40)
-        let tags = (1...8).map { "\"#标签\($0)\"" }.joined(separator: ",")
-        let people = (1...15).map { "\"人\($0)\"" }.joined(separator: ",")
+        let tags = (1...10).map { "\"#标签\($0)\"" }.joined(separator: ",")
+        let people = (1...30).map { "\"人\($0)\"" }.joined(separator: ",")
         // Two #s: the text holds "# and "#" ends a one-# raw string.
         let reply = ##"{"summary": "s", "title": "\##(title)", "tags": [\##(tags), "#"], "people": [\##(people)]}"##
         let draft = try Summarizer.parse(reply, fixedScene: nil, model: "m")
         #expect(draft.title.count == 30)
-        #expect(draft.tags == (1...6).map { "标签\($0)" })
-        #expect(draft.people == (1...12).map { "人\($0)" })
+        #expect(draft.tags == (1...8).map { "标签\($0)" })
+        #expect(draft.people == (1...24).map { "人\($0)" })
     }
 
     @Test func draftBecomesALibraryRow() throws {
@@ -174,6 +179,39 @@ struct SummaryTextTests {
         #expect(Summarizer.systemPrompt(fixedScene: .sales).contains("场景已经确定是 sales"))
     }
 
+    /// 纪要详略: the setting, or the length for 按时长自动 (an imported text file by its characters).
+    @Test func detailFollowsTheSettingOrTheLength() {
+        let minute = 60_000
+        #expect(SummaryDetailLevel.auto.depth(durationMs: 14 * minute, characters: 99_999) == .concise)
+        #expect(SummaryDetailLevel.auto.depth(durationMs: 15 * minute, characters: 0) == .standard)
+        #expect(SummaryDetailLevel.auto.depth(durationMs: 44 * minute, characters: 0) == .standard)
+        #expect(SummaryDetailLevel.auto.depth(durationMs: 45 * minute, characters: 0) == .detailed)
+        #expect(SummaryDetailLevel.auto.depth(durationMs: 110 * minute, characters: 0) == .detailed)
+        #expect(SummaryDetailLevel.auto.depth(durationMs: 0, characters: 2_999) == .concise)
+        #expect(SummaryDetailLevel.auto.depth(durationMs: 0, characters: 3_000) == .standard)
+        #expect(SummaryDetailLevel.auto.depth(durationMs: 0, characters: 9_000) == .detailed)
+        #expect(SummaryDetailLevel.concise.depth(durationMs: 110 * minute, characters: 25_000) == .concise)
+        #expect(SummaryDetailLevel.detailed.depth(durationMs: minute, characters: 10) == .detailed)
+        #expect(ServiceConfig(baseURL: "u", model: "m", apiKey: "").summaryDetail == .auto)
+    }
+
+    /// No fixed "two to four sentences" outside 精简; 详尽 asks for the whole discussion.
+    @Test func promptAsksForTheDepth() {
+        let concise = Summarizer.systemPrompt(fixedScene: nil, depth: .concise)
+        let standard = Summarizer.systemPrompt(fixedScene: nil)
+        let detailed = Summarizer.systemPrompt(fixedScene: nil, depth: .detailed)
+        #expect(concise.contains("详略要求（精简）") && concise.contains("summary 两到四句话"))
+        #expect(standard.contains("详略要求（标准）") && !standard.contains("两到四句话"))
+        #expect(detailed.contains("详略要求（详尽）") && !detailed.contains("两到四句话"))
+        #expect(detailed.contains("不要过度压缩") && detailed.contains("各方观点和理由"))
+        #expect(detailed.contains("每条可以写二到四句") && detailed.contains("不要省略议题"))
+        for prompt in [concise, standard, detailed] {
+            #expect(!prompt.contains("每条一句完整的话\"") && prompt.contains("quotes 最多 8 句"))
+        }
+        #expect(Summarizer.chunkPrompt(index: 1).contains("不要过度压缩"))
+        #expect(!Summarizer.chunkPrompt(index: 1).contains("每条一行"))
+    }
+
     /// G1 职业设定: a line about the user's job, capped; none when it is blank.
     @Test func promptMentionsTheProfession() {
         let base = Summarizer.systemPrompt(fixedScene: nil)
@@ -216,12 +254,13 @@ struct SummarizerRequestTests {
         let user = try #require(messages.last?["content"] as? String)
         #expect(system.contains("场景已经确定是 meeting"))
         #expect(system.contains("用户的职业是「项目经理」"))
+        #expect(system.contains("详略要求（精简）"))  // 按时长自动, 2 minutes
         #expect(user.hasPrefix("录音时长：2 分钟"))
         #expect(user.contains("各位，下周三上线。"))
     }
 
     @Test func longTranscriptIsCompressedChunkByChunkFirst() async throws {
-        let transcript = String(repeating: "这是一句用来测试长录音分段的话，没有别的意思。", count: 500)
+        let transcript = String(repeating: "这是一句用来测试长录音分段的话，没有别的意思。", count: 1_400)
         #expect(transcript.count > Summarizer.longTranscriptThreshold)
         let chunks = Summarizer.split(transcript, size: Summarizer.chunkSize).count
         #expect(chunks >= 2)
@@ -235,7 +274,7 @@ struct SummarizerRequestTests {
         }
         let summarizer = Summarizer(client: ChatClient(session: StubURLProtocol.session()))
         let config = ServiceConfig(baseURL: base, model: "m1", apiKey: "")
-        let draft = try await summarizer.summarize(transcript: transcript, durationMs: 3_600_000, config: config)
+        let draft = try await summarizer.summarize(transcript: transcript, durationMs: 6_600_000, config: config)
         #expect(draft.summary == "下周三上线。")
 
         let entries = log.entries
@@ -255,6 +294,29 @@ struct SummarizerRequestTests {
         }
         // The final request carries the notes, not the raw transcript.
         #expect(!user.contains(transcript))
+        // 按时长自动: 1 hour 50 minutes asks for the detailed summary.
+        #expect((messages.first?["content"] as? String)?.contains("详略要求（详尽）") == true)
+    }
+
+    /// A 1 h 50 min meeting of about 25,000 characters goes in one request: no compression round.
+    @Test func twoHourMeetingIsOneRequest() async throws {
+        let transcript = String(repeating: "这是两小时会议里的一句话，讨论了方案和数字。", count: 1_100)
+        #expect(transcript.count > 20_000 && transcript.count <= Summarizer.longTranscriptThreshold)
+        let log = RequestLog()
+        let answer = reply
+        let base = StubURLProtocol.register { request, body in
+            log.append(request, body)
+            return (200, chatReply(answer))
+        }
+        let summarizer = Summarizer(client: ChatClient(session: StubURLProtocol.session()))
+        let config = ServiceConfig(baseURL: base, model: "m1", apiKey: "", summaryDetail: .concise)
+        _ = try await summarizer.summarize(transcript: transcript, durationMs: 6_600_000, config: config)
+        let entries = log.entries
+        #expect(entries.count == 1)
+        let messages = try #require(entries.first?.json["messages"] as? [[String: Any]])
+        // The user's 精简 wins over the length.
+        #expect((messages.first?["content"] as? String)?.contains("详略要求（精简）") == true)
+        #expect((messages.last?["content"] as? String)?.contains(transcript) == true)
     }
 
     @Test func incompleteConfigSendsNothing() async throws {

@@ -172,6 +172,18 @@ private struct GeneralPane: View {
                 }
             }
 
+            SettingsGroup(String(localized: "纪要")) {
+                SettingRow(icon: "text.alignleft", title: String(localized: "纪要详略"), detail: String(localized: "按时长自动：15 分钟以内写精简版，45 分钟以上写详尽版，中间写标准版。详尽会保留各方观点、数字和结论，适合长会议。")) {
+                    Picker("纪要详略", selection: $settings.summaryDetail) {
+                        ForEach(SummaryDetail.allCases) { Text($0.name).tag($0) }
+                    }
+                    .labelsHidden().fixedSize()
+                }
+                SettingRow(icon: "character.cursor.ibeam", title: String(localized: "生成纪要时自动更新名称"), detail: String(localized: "用纪要标题替换录音原来的名字。你自己改过的名字不会被替换。")) {
+                    Toggle("生成纪要时自动更新名称", isOn: $settings.autoTitleOnSummary).labelsHidden().toggleStyle(.switch)
+                }
+            }
+
             SettingsGroup(String(localized: "视频素材")) {
                 VideoKeepSettings().padding(.vertical, 6)
             }

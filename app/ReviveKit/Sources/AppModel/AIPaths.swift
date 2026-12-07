@@ -138,6 +138,7 @@ public extension AIPaths {
             accountSummary = { recording, transcript, scene in
                 try await AccountAI.summarize(recording, transcript: transcript, scene: scene?.rawValue,
                                               profession: preferences.assistantProfession,
+                                              detailLevel: preferences.summaryDetailLevel.rawValue,
                                               session: account, library: library)
             }
         }

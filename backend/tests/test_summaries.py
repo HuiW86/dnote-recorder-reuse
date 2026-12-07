@@ -64,6 +64,36 @@ def test_prompts_keep_the_rules():
     assert "「" + "长" * 40 + "」" in long_job and "长" * 41 not in long_job
 
 
+def test_detail_follows_the_setting_or_the_length():
+    """纪要详略 (SummaryDetailLevel.depth): auto by minutes, a text file by its characters."""
+    minute = 60_000
+    assert [summaries.depth("auto", m * minute, 99_999) for m in (14, 15, 44, 45, 110)] == [
+        "concise",
+        "standard",
+        "standard",
+        "detailed",
+        "detailed",
+    ]
+    assert [summaries.depth("auto", 0, c) for c in (2_999, 3_000, 9_000)] == ["concise", "standard", "detailed"]
+    assert summaries.depth("concise", 110 * minute, 25_000) == "concise"
+    assert summaries.depth("detailed", minute, 10) == "detailed"
+
+
+def test_the_prompt_asks_for_the_depth():
+    concise = summaries.system_prompt(None, depth="concise")
+    standard = summaries.system_prompt(None)
+    detailed = summaries.system_prompt(None, depth="detailed")
+    assert "详略要求（精简）" in concise and "summary 两到四句话" in concise
+    assert "详略要求（标准）" in standard and "两到四句话" not in standard
+    assert "详略要求（详尽）" in detailed and "两到四句话" not in detailed
+    for rule in ("不要过度压缩", "各方观点和理由", "每条可以写二到四句", "不要省略议题"):
+        assert rule in detailed
+    assert all("quotes 最多 8 句" in p for p in (concise, standard, detailed))
+    assert "不要过度压缩" in summaries.chunk_prompt(1) and "每条一行" not in summaries.chunk_prompt(1)
+    # A new title still reads at most 9000 characters, though summaries now take more in one go.
+    assert summaries.retitle_message("字" * 30_000, "t").count("字") == summaries.RETITLE_MATERIAL_LIMIT
+
+
 # MARK: Reading replies (the app's SummaryParsingTests)
 
 
@@ -97,19 +127,21 @@ def test_reads_json_wrapped_in_prose_and_thinking():
 
 
 def test_reads_outline_and_quotes_capped():
-    points = [f"点{i}" for i in range(1, 10)]
+    points = [f"点{i}" for i in range(1, 16)]
     reply = json.dumps(
         {
             "summary": "s",
-            "outline": [{"title": f"话题{i}", "points": points} for i in range(1, 11)] + [{"title": " "}],
-            "quotes": [f"「原话{i}」" for i in range(1, 8)],
+            "outline": [{"title": f"话题{i}", "points": points} for i in range(1, 26)] + [{"title": " "}],
+            "quotes": [f"「原话{i}」" for i in range(1, 11)],
         },
         ensure_ascii=False,
     )
     draft = summaries.parse(reply, None)
-    assert [o["title"] for o in draft.outline] == [f"话题{i}" for i in range(1, 9)]
-    assert all(o["points"] == points[:6] for o in draft.outline)
-    assert draft.quotes == [f"原话{i}" for i in range(1, 6)]
+    assert [o["title"] for o in draft.outline] == [f"话题{i}" for i in range(1, 21)]
+    assert all(o["points"] == points[:12] for o in draft.outline)
+    assert draft.quotes == [f"原话{i}" for i in range(1, 9)]
+    long_topic = json.dumps({"summary": "s", "outline": [{"title": "题" * 70}]}, ensure_ascii=False)
+    assert summaries.parse(long_topic, None).outline[0]["title"] == "题" * 60
     assert summaries.parse('{"summary": "s"}', None).outline == []
 
 
@@ -132,15 +164,15 @@ def test_caps_title_tags_and_people():
         {
             "summary": "s",
             "title": "长" * 40,
-            "tags": [f"#标签{i}" for i in range(1, 9)] + ["#"],
-            "people": [f"人{i}" for i in range(1, 16)],
+            "tags": [f"#标签{i}" for i in range(1, 11)] + ["#"],
+            "people": [f"人{i}" for i in range(1, 31)],
         },
         ensure_ascii=False,
     )
     draft = summaries.parse(reply, None)
     assert len(draft.title) == 30
-    assert draft.tags == [f"标签{i}" for i in range(1, 7)]
-    assert draft.people == [f"人{i}" for i in range(1, 13)]
+    assert draft.tags == [f"标签{i}" for i in range(1, 9)]
+    assert draft.people == [f"人{i}" for i in range(1, 25)]
 
 
 def test_split_matches_the_app():
@@ -208,8 +240,9 @@ async def test_summarize_end_to_end(h, model):
     assert (await task_of(h, tokens, queued.json()["id"]))["status"] == "succeeded"
 
     # One request, with the app's prompt for the picked scene and job, and the app's user message.
+    # 纪要详略 defaults to auto: a one-minute recording gets the concise prompt.
     assert len(model.calls) == 1 and model.calls[0]["json"] is True
-    assert model.calls[0]["system"] == summaries.system_prompt("meeting", "产品经理")
+    assert model.calls[0]["system"] == summaries.system_prompt("meeting", "产品经理", "concise")
     assert model.calls[0]["user"] == "录音时长：1 分钟\n\n文字稿：\n大家好，开始开会。\n先说回款。\n好的。"
 
     listed = (await h.http.get(path, headers=bearer(tokens))).json()
@@ -238,14 +271,31 @@ async def test_summarize_end_to_end(h, model):
         ("周会排期", "下周三上线。", ["下周三上线"]),
     ]
     # No template: the model chooses.
-    assert model.calls[1]["system"] == summaries.system_prompt(None)
+    assert model.calls[1]["system"] == summaries.system_prompt(None, depth="concise")
+
+    # 纪要详略 picked in the app wins over the length.
+    h.clock.advance(seconds=1)
+    await h.http.post(path, headers=bearer(tokens), json={"detail_level": "detailed"})
+    await tasks.run_one(h.run, HANDLERS)
+    assert model.calls[2]["system"] == summaries.system_prompt(None, depth="detailed")
+
+
+async def test_a_two_hour_transcript_is_one_request(h, model):
+    """About 25 000 characters (1 h 50 min of talk) go in one request: no compression round."""
+    tokens = await h.sms_login()
+    lines = ["这一句有十个字左右。" * 50] * 50
+    recording = await transcribed(h, tokens, lines)
+    await h.http.post(f"/v1/recordings/{recording['id']}/summaries", headers=bearer(tokens))
+    await tasks.run_one(h.run, HANDLERS)
+    assert len(model.calls) == 1 and model.calls[0]["user"].endswith(summaries.material([{"text": t} for t in lines]))
 
 
 async def test_a_long_transcript_is_compressed_chunk_by_chunk_first(h, model):
     tokens = await h.sms_login()
-    lines = ["这一句有十个字左右。" * 50] * 20  # about 10 000 characters
+    lines = ["这一句有十个字左右。" * 50] * 58  # about 29 000 characters
     recording = await transcribed(h, tokens, lines)
     material = summaries.material([{"text": t} for t in lines])
+    assert len(material) > summaries.LONG_TRANSCRIPT_THRESHOLD
     chunks = summaries.split(material, summaries.CHUNK_SIZE)
     assert len(chunks) == 2
     model.replies = ["第一段笔记", "第二段笔记", GOOD]
@@ -271,6 +321,8 @@ async def test_summarize_needs_a_transcript_and_is_not_queued_twice(h, model):
     path = f"/v1/recordings/{recording['id']}/summaries"
     unknown = await h.http.post(path, headers=bearer(tokens), json={"template_id": "podcast"})
     assert unknown.status_code == 422 and unknown.json()["error"]["code"] == "unknown_template"
+    level = await h.http.post(path, headers=bearer(tokens), json={"detail_level": "verbose"})
+    assert level.status_code == 422 and level.json()["error"]["code"] == "unknown_detail_level"
     first = await h.http.post(path, headers=bearer(tokens))
     again = await h.http.post(path, headers=bearer(tokens), json={"template_id": "call"})
     assert again.status_code == 200 and again.json()["id"] == first.json()["id"]
