@@ -154,7 +154,10 @@ final class BeanStore {
 
     let settings = AppSettings()
 
-    enum Stage: Equatable { case queued, transcribing(Double), analyzing }
+    /// 一条录音在流水线的哪一步。`polishing` 时纪要已经存好，可以看、改、导出，只是文字稿还在逐批润色。
+    enum Stage: Equatable { case queued, transcribing(Double), analyzing, polishing(done: Int, total: Int) }
+    /// 正在整理纪要的录音：现在哪一步、写了多少字、能读出来的内容（纪要实时预览）
+    var analysisLive: [UInt32: AnalysisProgress] = [:]
 
     // 播放
     var playingID: UInt32?

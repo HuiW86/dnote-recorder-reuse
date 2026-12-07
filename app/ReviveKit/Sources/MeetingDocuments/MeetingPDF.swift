@@ -43,7 +43,8 @@ public enum MeetingPDF {
     // MARK: Styles
 
     package enum Style: Equatable {
-        case title, heading, body, muted
+        /// `subheading`: a summary's sub-topic (子主题, 细分要点) under a `heading`.
+        case title, heading, subheading, body, muted
     }
 
     /// A whole paragraph in one style.
@@ -61,6 +62,7 @@ public enum MeetingPDF {
         let (size, emphasized, gray): (CGFloat, Bool, CGFloat) = switch style {
         case .title: (20, true, 0.1)
         case .heading: (14, true, 0.1)
+        case .subheading: (12, true, 0.1)
         case .body: (11, false, 0.1)
         case .muted: (10, false, 0.45)
         }
@@ -73,7 +75,11 @@ public enum MeetingPDF {
     }
 
     package static func paragraphAttributes(_ style: Style) -> [NSAttributedString.Key: Any] {
-        var before: CGFloat = style == .heading ? 12 : 0
+        var before: CGFloat = switch style {
+        case .heading: 12
+        case .subheading: 8
+        default: 0
+        }
         var after: CGFloat = 4
         var lineSpacing: CGFloat = 2
         let size = MemoryLayout<CGFloat>.size

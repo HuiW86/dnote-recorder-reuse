@@ -51,8 +51,8 @@ public struct Rewriter: Sendable {
         var parts: [String] = []
         if let summary {
             var text = "【纪要】\n" + summary.summary
-            for section in summary.sections where !section.items.isEmpty {
-                text += "\n\(section.heading)：\n" + section.items.map { "- \($0)" }.joined(separator: "\n")
+            for section in summary.sections where !section.isEmpty {
+                text += "\n\(section.heading)：\n" + section.allLines.map { "- \($0)" }.joined(separator: "\n")
             }
             parts.append(text)
         }

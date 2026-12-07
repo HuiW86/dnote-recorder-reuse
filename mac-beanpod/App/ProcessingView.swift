@@ -86,6 +86,7 @@ struct ProcessingList: View {
             let len = r.map { BeanStore.spokenSpan($0.duration, rough: true, approx: false) } ?? ""
             return len.isEmpty ? String(localized: "把录音变成文字") : String(localized: "把录音变成文字 · \(len)的音频")
         case .analyzing: return String(localized: "整理纪要中 · 已用 \(BeanStore.spokenSpan(item.elapsed))")
+        case .polishing(let done, let total): return String(localized: "纪要已生成 · 润色文字稿 \(done)/\(total)")
         case .queued: return String(localized: "排队中")
         }
     }
@@ -94,6 +95,7 @@ struct ProcessingList: View {
         switch item.stage {
         case .transcribing: return String(localized: "还要\(BeanStore.spokenSpan(item.remaining, rough: true))（含整理纪要）")
         case .analyzing: return item.elapsed < store.analysisSeconds ? String(localized: "通常 \(BeanStore.spokenSpan(store.analysisSeconds, rough: true)) 左右") : String(localized: "快好了，比平时久一点")
+        case .polishing: return String(localized: "还要\(BeanStore.spokenSpan(item.remaining, rough: true))，不影响看纪要")
         case .queued:
             return String(localized: "排在第 \(position + 1) 个 · 预计\(BeanStore.spokenSpan(item.startsIn ?? 0, rough: true))后开始")
         }
@@ -107,6 +109,8 @@ struct ProcessingList: View {
                 switch item.stage {
                 case .transcribing(let f):
                     Capsule().fill(Theme.accent).frame(width: max(5, g.size.width * f))
+                case .polishing:
+                    Capsule().fill(Theme.accent.opacity(0.6)).frame(width: max(5, g.size.width * (item.fraction ?? 0)))
                 case .analyzing:
                     let w = g.size.width * 0.28
                     let t = item.elapsed.truncatingRemainder(dividingBy: 2) / 2          // 每 2 秒走一个来回

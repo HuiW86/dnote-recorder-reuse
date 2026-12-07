@@ -148,10 +148,9 @@ struct RecordingPane: View {
                         Button(model.summary == nil ? "生成纪要" : "重新生成纪要") { model.summarize() }
                             .disabled(model.isSummarizing)
                     }
-                    if model.isSummarizing {
-                        ProgressView().controlSize(.small)
-                        Text("正在整理纪要").foregroundStyle(.secondary)
-                    }
+                }
+                if model.isSummarizing {
+                    SummaryLiveView(progress: model.summaryProgress, startedAt: model.summaryStartedAt)
                 }
                 if showsTranscribe, model.transcriptionUsesNetwork {
                     Text("转文字时，录音音频会上传给你在设置里填的服务。").font(.caption).foregroundStyle(.secondary)
@@ -220,6 +219,9 @@ struct RecordingPane: View {
                 ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
                     Text("• \(item)").textSelection(.enabled)
                 }
+                ForEach(Array(section.subsections.enumerated()), id: \.offset) { _, child in
+                    SummarySubsectionView(section: child, level: 2)
+                }
             }
             if !summary.todos.isEmpty {
                 Text("待办").font(.subheadline.weight(.semibold)).padding(.top, 4)
@@ -249,5 +251,62 @@ struct RecordingPane: View {
             Text("这条录音还没有文字稿。在「设置」（⌘,）里打开本机转写，或填上带转写模型的 AI 服务，就能转成文字。")
                 .foregroundStyle(.secondary)
         }
+    }
+}
+
+/// A 子主题 (level 2) or 细分要点 (level 3) of a summary block: indented, folds with its
+/// disclosure arrow, open at first.
+private struct SummarySubsectionView: View {
+    let section: SummarySection
+    let level: Int
+    @State private var open = true
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $open) {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
+                    Text("• \(item)").textSelection(.enabled)
+                }
+                ForEach(Array(section.subsections.enumerated()), id: \.offset) { _, child in
+                    SummarySubsectionView(section: child, level: level + 1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 6)
+        } label: {
+            Text(section.heading).font(level == 2 ? .subheadline.weight(.semibold) : .subheadline)
+        }
+        .padding(.leading, CGFloat(level - 2) * 14)
+    }
+}
+
+/// 纪要实时预览: the step, time and characters so far, and what can be read of the reply.
+private struct SummaryLiveView: View {
+    let progress: SummaryProgress?
+    let startedAt: Date?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    Text(SummaryProgress.statusLine(progress, elapsed: startedAt.map { context.date.timeIntervalSince($0) }))
+                        .monospacedDigit()
+                }
+            }
+            if let preview = progress?.preview, !preview.isEmpty {
+                if !preview.title.isEmpty { Text(preview.title).font(.headline) }
+                if !preview.summary.isEmpty { Text(preview.summary).lineLimit(4) }
+                ForEach(Array(preview.headings.suffix(6).enumerated()), id: \.offset) { _, heading in
+                    Text("· " + heading).foregroundStyle(.secondary).lineLimit(1)
+                }
+                if !preview.text.isEmpty { Text(preview.text).foregroundStyle(.secondary).lineLimit(5) }
+            } else if progress?.thinking ?? true {
+                Text("模型思考中…").foregroundStyle(.secondary)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 8))
     }
 }

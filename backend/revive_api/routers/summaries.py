@@ -54,6 +54,9 @@ class RetitleIn(BaseModel):
 class SectionOut(BaseModel):
     heading: str
     items: list[str]
+    # Sub-topics, at most three levels in all (summaries.MAX_SECTION_DEPTH); empty for a flat section
+    # and for summaries stored before them.
+    subsections: list["SectionOut"] = Field(default_factory=list)
 
 
 class OutlineOut(BaseModel):

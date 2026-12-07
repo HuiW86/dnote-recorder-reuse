@@ -49,7 +49,8 @@ public enum MeetingDOCX {
     // MARK: Paragraphs
 
     package enum Style {
-        case title, heading, body, muted
+        /// `subheading`: a summary's sub-topic (子主题, 细分要点) under a `heading`.
+        case title, heading, subheading, body, muted
     }
 
     package static func paragraph(_ text: String, _ style: Style) -> String {
@@ -57,7 +58,11 @@ public enum MeetingDOCX {
     }
 
     package static func spacing(_ style: Style) -> String {
-        let before = style == .heading ? 240 : 0
+        let before = switch style {
+        case .heading: 240
+        case .subheading: 120
+        default: 0
+        }
         return #"<w:pPr><w:spacing w:before="\#(before)" w:after="80"/></w:pPr>"#
     }
 
@@ -66,6 +71,7 @@ public enum MeetingDOCX {
         let (halfPoints, bold, color): (Int, Bool, String) = switch style {
         case .title: (40, true, "1A1A1A")
         case .heading: (28, true, "1A1A1A")
+        case .subheading: (24, true, "1A1A1A")
         case .body: (22, false, "1A1A1A")
         case .muted: (20, false, "737373")
         }

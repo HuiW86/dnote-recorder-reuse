@@ -342,6 +342,7 @@ struct Hero: View {
             switch stage {
             case .transcribing: return String(localized: "正在把录音变成文字…")
             case .analyzing: return String(localized: "正在想这是什么场合、该记哪些重点…")
+            case .polishing: return String(localized: "纪要写好了，正在顺一顺文字稿。")
             case .queued: return String(localized: "马上就来。")
             }
         }

@@ -26,6 +26,42 @@ struct SummaryParsingTests {
         #expect(draft.model == "m1" && !draft.isFallback)
     }
 
+    /// 多级目录: 栏目 → 子主题 → 细分要点; a block with only sub-topics is kept, empty ones are
+    /// dropped, and a fourth level is folded into the third.
+    @Test func readsSubsectionsUpToThreeLevels() throws {
+        let reply = """
+            {"scene": "meeting", "summary": "S", "sections": [
+              {"heading": "讨论要点", "items": [], "subsections": [
+                {"heading": " 排期 ", "items": ["周三上线"], "subsections": [
+                  {"heading": "灰度", "items": ["先放三天"], "subsections": [{"heading": "范围", "items": ["内测"]}]}
+                ]},
+                {"heading": "空的", "items": [" "]},
+                "not a section"
+              ]},
+              {"heading": "空栏", "items": [], "subsections": [{"heading": "也空", "items": []}]}
+            ]}
+            """
+        let draft = try Summarizer.parse(reply, fixedScene: nil, model: "m")
+        #expect(draft.sections == [
+            SummarySection(heading: "讨论要点", items: [], subsections: [
+                SummarySection(heading: "排期", items: ["周三上线"], subsections: [
+                    SummarySection(heading: "灰度", items: ["先放三天", "范围：内测"]),
+                ]),
+            ]),
+        ])
+    }
+
+    @Test func runawayNestingStops() throws {
+        var section = #"{"heading": "底", "items": ["x"]}"#
+        for n in 0..<40 { section = #"{"heading": "层\#(n)", "items": [], "subsections": [\#(section)]}"# }
+        let draft = try Summarizer.parse(#"{"summary": "S", "sections": [\#(section)]}"#, fixedScene: nil, model: "m")
+        // Deeper than `maxSectionNesting` is not read at all, so nothing is left with a point.
+        #expect(draft.sections.isEmpty)
+        let shallow = try Summarizer.parse(#"{"summary": "S", "sections": [{"heading": "一", "items": [], "subsections": [{"heading": "二", "items": [], "subsections": [{"heading": "三", "items": [], "subsections": [{"heading": "四", "items": ["d"]}]}]}]}]}"#,
+                                           fixedScene: nil, model: "m")
+        #expect(shallow.sections.first?.subsections.first?.subsections.first?.items == ["四：d"])
+    }
+
     @Test func readsJSONWrappedInProseAndThinking() throws {
         let reply = "<think>这是会议吗？{\"scene\":\"call\"}</think>好的，整理如下：\n```json\n\(good)\n```\n希望有帮助。"
         let draft = try Summarizer.parse(reply, fixedScene: nil, model: "m")

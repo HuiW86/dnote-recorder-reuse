@@ -65,11 +65,16 @@ extension BeanStore {
                 while !self.workQueue.isEmpty {
                     let next = self.workQueue.removeFirst()
                     let completed = await self.run(next)
+                    self.analysisLive[next] = nil
+                    if completed {
+                        // 纪要已经存好：先告诉用户，再单独润色文字稿（不再挂在「整理中」底下）
+                        self.announceDone(next)
+                        await self.polishTranscript(next)
+                    }
                     self.retranscribing.remove(next)
                     self.viaCloud.remove(next)
                     self.stages[next] = nil
                     guard completed else { continue }
-                    self.announceDone(next)
                     // 外语素材：整理完顺手译成目标语言
                     if self.settings.autoTranslate, let r = self.recordings.first(where: { $0.id == next }),
                        r.isMaterial, self.needsTranslation(r) {
@@ -247,6 +252,7 @@ extension BeanStore {
             return true
         }
         stages[id] = .analyzing
+        analysisLive[id] = nil
         let fixed = recordings[i].sceneLocked ? recordings[i].scene : nil
         var result: Analysis
         refreshASRAvailability()
@@ -255,9 +261,16 @@ extension BeanStore {
             await QwenASR.shared.stop()
             let profession = settings.profession, detail = settings.summaryDetail, duration = rec.duration
             do {
+                // 纪要实时预览：每一步、写了多少字、能读出来的标题和栏目，交给详情页和列表
+                let report: @Sendable (AnalysisProgress) -> Void = { [weak self] progress in
+                    Task { @MainActor in
+                        guard let self, self.stages[id] == .analyzing else { return }
+                        self.analysisLive[id] = progress
+                    }
+                }
                 result = try await withLLM { config in
                     try await Analyzer.analyze(transcript: transcript, duration: duration, profession: profession, fixedScene: fixed,
-                                               detail: detail, config: config)
+                                               detail: detail, config: config, progress: report)
                 }
             } catch {
                 problem = Problem(title: String(localized: "「\(rec.displayTitle)」没出完整纪要"), detail: String(localized: "分析模型这次没接通，先按关键词粗略分了类。\n原因：\(error.localizedDescription)\n检查一下设置里的分析模型，然后在这条录音上点「重新整理纪要」。"), action: .settings)
@@ -288,22 +301,39 @@ extension BeanStore {
         recordings[j].people = result.people
         recordings[j].analyzedBy = result.source
         saveLibrary()
+        // 纪要存好了，「整理纪要」这一步到此为止；润色文字稿是下一步（polishTranscript）
+        return true
+    }
 
-        // 3. 润色：每句出一个去掉语气词、理顺了的版本，原文照旧留着
+    /// 3. 润色：每句出一个去掉语气词、理顺了的版本，原文照旧留着。纪要这时已经存好、能看能改能导出，
+    /// 所以单独算一步（`.polishing(done:total:)`，列表和详情页显示「润色 4/20」），不再显示成「整理中」。
+    func polishTranscript(_ id: UInt32) async {
+        guard let j = index(id), let by = recordings[j].analyzedBy, by != "—" else { return }
         let raw = recordings[j].segments
-        guard !raw.isEmpty, raw.contains(where: { $0.clean == nil }) else { return true }
-        guard result.source != "关键词规则" else {
+        guard !raw.isEmpty, raw.contains(where: { $0.clean == nil }) else { return }
+        guard by != "关键词规则" else {
             // 没有分析模型时，至少用规则把语气词去掉
             for n in recordings[j].segments.indices { recordings[j].segments[n].clean = stripFillers(recordings[j].segments[n].text) }
             saveLibrary()
-            return true
+            return
         }
-        if let cleaned = try? await withLLM({ config in try await Analyzer.polish(raw.map(\.text), config: config) }),
-           let k = index(id), recordings[k].segments.count == cleaned.count {
-            for n in cleaned.indices where !cleaned[n].isEmpty { recordings[k].segments[n].clean = applyVocabulary(cleaned[n]) }
-            saveLibrary()
+        let texts = raw.map(\.text)
+        stages[id] = .polishing(done: 0, total: Analyzer.polishBatches(texts.count))
+        let report: @Sendable (Int, Int) -> Void = { [weak self] done, total in
+            Task { @MainActor in
+                guard let self, case .polishing? = self.stages[id] else { return }
+                self.stages[id] = .polishing(done: done, total: total)
+            }
         }
-        return true
+        guard let cleaned = try? await withLLM({ config in try await Analyzer.polish(texts, config: config, progress: report) }),
+              let k = index(id), recordings[k].segments.count == cleaned.count else { return }
+        for n in cleaned.indices {
+            // 润色期间用户自己改过的句子不盖掉
+            guard let line = cleaned[n], !line.isEmpty,
+                  recordings[k].segments[n].text == raw[n].text, recordings[k].segments[n].clean == raw[n].clean else { continue }
+            recordings[k].segments[n].clean = applyVocabulary(line)
+        }
+        saveLibrary()
     }
 
     // MARK: 文字稿的修改
@@ -429,12 +459,20 @@ extension BeanStore {
     /// 所有整理过的录音里抽出来的要点，就是知识库的全部内容，不用手动添加。
     var knowledge: [KnowledgeItem] {
         recordings.filter(\.isAnalyzed).flatMap { r in
-            r.sections.flatMap { s in
-                s.items.enumerated().map { n, item in
-                    KnowledgeItem(id: "\(r.id)-\(s.heading)-\(n)", text: item, heading: s.heading, recordingID: r.id,
-                                  title: r.displayTitle, scene: r.scene ?? .other, date: r.date, tags: r.tags)
+            var out: [KnowledgeItem] = []
+            for s in r.sections {
+                // 子主题、细分要点里的要点也算，标题写成「栏目 › 子主题」；扁平的一栏编号和以前一样
+                var n = 0
+                s.walk { part, level in
+                    let heading = level == 1 ? s.heading : "\(s.heading) › \(part.heading)"
+                    for item in part.items {
+                        out.append(KnowledgeItem(id: "\(r.id)-\(s.heading)-\(n)", text: item, heading: heading, recordingID: r.id,
+                                                 title: r.displayTitle, scene: r.scene ?? .other, date: r.date, tags: r.tags))
+                        n += 1
+                    }
                 }
             }
+            return out
         }
     }
 
@@ -490,7 +528,7 @@ extension BeanStore {
                 continue
             }
             // 多个词要求都在这条录音里出现，再把每处命中列出来
-            let whole = [r.displayTitle, r.summary ?? "", r.sections.flatMap(\.items).joined(separator: " "), r.transcript ?? "",
+            let whole = [r.displayTitle, r.summary ?? "", r.sections.flatMap(\.allLines).joined(separator: " "), r.transcript ?? "",
                          r.people.joined(separator: " "), r.tags.joined(separator: " ")].joined(separator: " ")
             guard words.allSatisfy({ whole.range(of: $0, options: .caseInsensitive) != nil }) else { continue }
             func add(_ text: String, _ key: String, time: TimeInterval? = nil) {
@@ -503,7 +541,12 @@ extension BeanStore {
             let before = hits.count
             add(r.displayTitle, "title")
             if let s = r.summary { add(s, "summary") }
-            for sec in r.sections { for (n, item) in sec.items.enumerated() { add(item, "\(sec.heading)\(n)") } }
+            for sec in r.sections {
+                var n = 0
+                sec.walk { part, _ in
+                    for item in part.items { add(item, "\(sec.heading)\(n)"); n += 1 }
+                }
+            }
             for seg in r.segments { add(seg.text, "seg\(seg.start)", time: seg.start) }
             if hits.count == before, r.segments.isEmpty, let t = r.transcript { add(t, "text") }
         }
@@ -517,7 +560,7 @@ extension BeanStore {
         guard !q.isEmpty else { return }
         let grams = Self.bigrams(q)
         let ranked = knowledgeRecordings.filter { $0.isAnalyzed || $0.isDictation }.map { r -> (Recording, Int) in
-            let body = [r.displayTitle, r.summary ?? "", r.sections.flatMap(\.items).joined(separator: " "),
+            let body = [r.displayTitle, r.summary ?? "", r.sections.flatMap(\.allLines).joined(separator: " "),
                         r.tags.joined(separator: " "), r.transcript ?? ""].joined(separator: " ")
             return (r, grams.reduce(0) { $0 + (body.contains($1) ? 1 : 0) })
         }.filter { $0.1 > 0 }.sorted { $0.1 > $1.1 }.prefix(6)
@@ -532,7 +575,7 @@ extension BeanStore {
         asking = true; answer = nil
         let context = picked.map { r in
             (title: r.displayTitle + (r.date.map { "（" + $0.formatted(date: .abbreviated, time: .omitted) + "）" } ?? ""),
-             text: [r.summary ?? "", r.sections.map { "\($0.heading)：" + $0.items.joined(separator: "；") }.joined(separator: "\n"),
+             text: [r.summary ?? "", r.sections.map { "\($0.heading)：" + $0.allLines.joined(separator: "；") }.joined(separator: "\n"),
                     r.todos.isEmpty ? "" : "待办：" + r.todos.map { ($0.done ? "（已完成）" : "（未完成）") + $0.text }.joined(separator: "；"),
                     String((r.transcript ?? "").prefix(1500))].joined(separator: "\n"))
         }
@@ -562,7 +605,13 @@ extension BeanStore {
         if !r.people.isEmpty { md += "people: [\(r.people.joined(separator: ", "))]\n" }
         md += "---\n\n# \(r.displayTitle)\n\n"
         if let s = r.summary { md += "\(s)\n\n" }
-        for sec in r.sections { md += "## \(sec.heading)\n\n" + sec.items.map { "- \($0)" }.joined(separator: "\n") + "\n\n" }
+        // 栏目 ##，子主题 ###，细分要点 ####
+        for sec in r.sections {
+            sec.walk { part, level in
+                md += String(repeating: "#", count: level + 1) + " \(part.heading)\n\n"
+                if !part.items.isEmpty { md += part.items.map { "- \($0)" }.joined(separator: "\n") + "\n\n" }
+            }
+        }
         if !r.todos.isEmpty { md += "## " + String(localized: "待办") + "\n\n" + r.todos.map { "- [\($0.done ? "x" : " ")] \($0.text)" }.joined(separator: "\n") + "\n\n" }
         if !r.segments.isEmpty {
             md += "## " + String(localized: "文字稿") + "\n\n" + r.segments.map { "**\(clock($0.start))** \($0.text)" }.joined(separator: "\n\n") + "\n"

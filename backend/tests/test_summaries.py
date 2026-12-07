@@ -120,6 +120,87 @@ def test_legacy_summary_response_keeps_existing_content():
     assert result.summary == "下周三上线。" and result.sections[0].items == ["下周三上线"]
 
 
+NESTED = json.dumps(
+    {
+        "scene": "meeting",
+        "summary": "S",
+        "sections": [
+            {
+                "heading": "讨论要点",
+                "items": [],
+                "subsections": [
+                    {
+                        "heading": " 排期 ",
+                        "items": ["周三上线"],
+                        "subsections": [
+                            {
+                                "heading": "灰度",
+                                "items": ["先放三天"],
+                                "subsections": [{"heading": "范围", "items": ["内测"]}],
+                            }
+                        ],
+                    },
+                    {"heading": "空的", "items": [" "]},
+                    "not a section",
+                ],
+            },
+            {"heading": "空栏", "items": [], "subsections": [{"heading": "也空", "items": []}]},
+        ],
+    },
+    ensure_ascii=False,
+)
+
+
+def test_reads_subsections_up_to_three_levels():
+    # The same reply as the app's SummaryParsingTests.readsSubsectionsUpToThreeLevels.
+    draft = summaries.parse(NESTED, None)
+    assert draft.sections == [
+        {
+            "heading": "讨论要点",
+            "items": [],
+            "subsections": [
+                {
+                    "heading": "排期",
+                    "items": ["周三上线"],
+                    "subsections": [{"heading": "灰度", "items": ["先放三天", "范围：内测"]}],
+                }
+            ],
+        }
+    ]
+
+
+def test_runaway_nesting_stops():
+    section = {"heading": "底", "items": ["x"]}
+    for n in range(40):
+        section = {"heading": f"层{n}", "items": [], "subsections": [section]}
+    assert summaries.parse(json.dumps({"summary": "S", "sections": [section]}), None).sections == []
+    four = {"heading": "四", "items": ["d"]}
+    shallow = {"heading": "一", "items": [], "subsections": [{"heading": "二", "items": [], "subsections": [
+        {"heading": "三", "items": [], "subsections": [four]}]}]}  # fmt: skip
+    got = summaries.parse(json.dumps({"summary": "S", "sections": [shallow]}, ensure_ascii=False), None).sections
+    assert got[0]["subsections"][0]["subsections"][0]["items"] == ["四：d"]
+
+
+def test_nested_sections_go_out_and_old_rows_read_flat():
+    content = summaries.parse(NESTED, None).content()
+    row = Summary(
+        id=uuid.uuid4(),
+        recording_id=uuid.uuid4(),
+        scene="meeting",
+        content=content,
+        model="m",
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    out = SummaryOut.of(row).model_dump()
+    assert out["sections"][0]["subsections"][0]["subsections"][0] == {
+        "heading": "灰度",
+        "items": ["先放三天", "范围：内测"],
+        "subsections": [],
+    }
+    content["sections"] = [{"heading": "结论与决定", "items": ["下周三上线"]}]  # stored before sub-topics
+    assert SummaryOut.of(row).sections[0].subsections == []
+
+
 def test_reads_json_wrapped_in_prose_and_thinking():
     reply = f'<think>这是会议吗？{{"scene":"call"}}</think>好的，整理如下：\n```json\n{GOOD}\n```\n希望有帮助。'
     draft = summaries.parse(reply, None)
@@ -255,7 +336,8 @@ async def test_summarize_end_to_end(h, model):
         "下周三上线。",
         "scripted-model-1",
     )
-    assert got["sections"] == [{"heading": "结论与决定", "items": ["下周三上线"]}] and got["tags"] == ["排期", "上线"]
+    assert got["sections"] == [{"heading": "结论与决定", "items": ["下周三上线"], "subsections": []}]
+    assert got["tags"] == ["排期", "上线"]
     async with h.run.engine.connect() as connection:
         usage = (await connection.execute(text("SELECT kind, amount FROM usage_records ORDER BY kind"))).all()
     assert [tuple(u) for u in usage] == [("asr_seconds", 62), ("llm_tokens", 120)]

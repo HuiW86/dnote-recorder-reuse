@@ -34,9 +34,11 @@ struct Rec {
     var transcript: String { raw["transcript"] as? String ?? "" }
     var tags: [String] { raw["tags"] as? [String] ?? [] }
     var people: [String] { raw["people"] as? [String] ?? [] }
+    /// 每一栏和它所有子主题里的要点（子主题的标题也算一行）
     var sections: [(heading: String, items: [String])] {
-        (raw["sections"] as? [[String: Any]] ?? []).map { ($0["heading"] as? String ?? "", $0["items"] as? [String] ?? []) }
+        rawSections.map { ($0["heading"] as? String ?? "", sectionLines($0)) }
     }
+    var rawSections: [[String: Any]] { raw["sections"] as? [[String: Any]] ?? [] }
     var todos: [(text: String, done: Bool)] {
         (raw["todos"] as? [[String: Any]] ?? []).map { ($0["text"] as? String ?? "", ($0["done"] as? Bool) ?? false) }
     }
@@ -133,13 +135,29 @@ func snippet(_ text: String, _ words: [String]) -> String {
     return (a > text.startIndex ? "…" : "") + text[a..<b] + (b < text.endIndex ? "…" : "")
 }
 
+/// 纪要一栏下的所有要点：先这一栏的，再每个子主题（标题一行、要点跟着）。最多读三级。
+func sectionLines(_ s: [String: Any], level: Int = 1) -> [String] {
+    let items = s["items"] as? [String] ?? []
+    guard level < 3 else { return items }
+    return items + (s["subsections"] as? [[String: Any]] ?? []).flatMap { [($0["heading"] as? String ?? "")] + sectionLines($0, level: level + 1) }
+}
+
+/// 一栏写成 Markdown：栏目 ##，子主题 ###，细分要点 ####
+func sectionMarkdown(_ s: [String: Any], level: Int = 1) -> String {
+    let items = s["items"] as? [String] ?? []
+    var md = "\n" + String(repeating: "#", count: level + 1) + " \(s["heading"] as? String ?? "")\n"
+    if !items.isEmpty { md += "\n" + items.map { "- \($0)" }.joined(separator: "\n") + "\n" }
+    if level < 3 { for child in s["subsections"] as? [[String: Any]] ?? [] { md += sectionMarkdown(child, level: level + 1) } }
+    return md
+}
+
 func show(_ id: Int, transcript: Bool) -> String {
     guard let r = load().first(where: { $0.id == id }) else { return "没有 id 为 \(id) 的录音。" }
     var md = "# \(r.title)\n\n- 时间：\(r.date.map(stamp) ?? "未知")\n- 场景：\(r.sceneName)\n- 时长：\(clock(r.duration))\n"
     if !r.people.isEmpty { md += "- 人物：\(r.people.joined(separator: "、"))\n" }
     if !r.tags.isEmpty { md += "- 话题：\(r.tags.joined(separator: "、"))\n" }
     if !r.summary.isEmpty { md += "\n## 摘要\n\n\(r.summary)\n" }
-    for s in r.sections { md += "\n## \(s.heading)\n\n" + s.items.map { "- \($0)" }.joined(separator: "\n") + "\n" }
+    for s in r.rawSections { md += sectionMarkdown(s) }
     if !r.todos.isEmpty { md += "\n## 待办\n\n" + r.todos.map { "- [\($0.done ? "x" : " ")] \($0.text)" }.joined(separator: "\n") + "\n" }
     if transcript {
         md += "\n## 文字稿\n\n"

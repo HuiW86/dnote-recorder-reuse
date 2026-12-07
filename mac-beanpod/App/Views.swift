@@ -803,22 +803,29 @@ struct WindowGlass: NSViewRepresentable {
     func updateNSView(_ v: NSVisualEffectView, context: Context) {}
 }
 
+/// 列表里一条录音在流水线的哪一步：「转写 40%」「整理纪要 · 12 秒」「润色 4/20」
 struct StageBadge: View {
+    @Environment(BeanStore.self) private var store
     let stage: BeanStore.Stage
+    let id: UInt32
     var body: some View {
-        HStack(spacing: 6) {
-            switch stage {
-            case .queued:
-                Image(systemName: "clock"); Text("排队中")
-            case .transcribing(let f):
-                if f > 0 {
-                    ProgressView(value: f).progressViewStyle(.circular).controlSize(.small); Text("转写 \(Int(f * 100))%")
-                } else { ProgressView().controlSize(.small); Text("正在转写") }
-            case .analyzing:
-                ProgressView().controlSize(.small); Text("整理中")
+        // 整理纪要时每秒走一次用时
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            HStack(spacing: 6) {
+                switch stage {
+                case .queued:
+                    Image(systemName: "clock")
+                case .transcribing(let f):
+                    if f > 0 { ProgressView(value: f).progressViewStyle(.circular).controlSize(.small) } else { ProgressView().controlSize(.small) }
+                case .analyzing:
+                    ProgressView().controlSize(.small)
+                case .polishing(let done, let total):
+                    ProgressView(value: Double(done), total: Double(max(total, 1))).progressViewStyle(.circular).controlSize(.small)
+                }
+                Text(store.stageBadgeText(id, stage: stage, now: context.date)).monospacedDigit()
             }
+            .font(.caption).foregroundStyle(.secondary)
         }
-        .font(.caption).foregroundStyle(.secondary)
     }
 }
 
@@ -1459,7 +1466,7 @@ struct RecordingRow: View {
         } else if store.isQueued(recording.id) {
             Image(systemName: "clock").foregroundStyle(.secondary).help("排队下载")
         } else if let stage = store.stages[recording.id] {
-            StageBadge(stage: stage)
+            StageBadge(stage: stage, id: recording.id)
         } else if !recording.downloaded {
             Image(systemName: "icloud.and.arrow.down").foregroundStyle(.secondary).help("还在录音豆里，没下载")
         }
@@ -1694,20 +1701,27 @@ struct RecordingDetail: View {
         return parts.joined(separator: "  ·  ")
     }
 
-    private func processing(_ stage: BeanStore.Stage) -> some View {
-        HStack(spacing: 10) {
-            switch stage {
-            case .queued:
-                Image(systemName: "clock"); Text("排队中，等前面的处理完")
-            case .transcribing(let f):
-                if f > 0 {
+    @ViewBuilder private func processing(_ stage: BeanStore.Stage) -> some View {
+        switch stage {
+        case .analyzing:
+            // 纪要实时预览：哪一步、写了多少字、用了多久、已经能读出来的内容
+            AnalysisLiveCard(id: recording.id)
+        case .polishing(let done, let total):
+            // 纪要已经存好，下面照常显示；只是文字稿还在润色
+            PolishingLine(done: done, total: total)
+        case .queued, .transcribing:
+            HStack(spacing: 10) {
+                switch stage {
+                case .transcribing(let f) where f > 0:
                     ProgressView(value: f).frame(width: 140); Text("正在转写 \(Int(f * 100))%")
-                } else { ProgressView().controlSize(.small); Text("正在转写") }
-            case .analyzing:
-                ProgressView().controlSize(.small); Text("正在判断场景、整理纪要…")
+                case .transcribing:
+                    ProgressView().controlSize(.small); Text("正在转写")
+                default:
+                    Image(systemName: "clock"); Text("排队中，等前面的处理完")
+                }
             }
+            .font(.callout).foregroundStyle(.secondary)
         }
-        .font(.callout).foregroundStyle(.secondary)
     }
 
     private var notProcessed: some View {
@@ -2139,15 +2153,9 @@ struct NotesView: View {
                     Text(MarkdownView.inline(summary)).font(.system(size: 14)).foregroundStyle(Theme.warm700).textSelection(.enabled).lineSpacing(5)
                 }
             }
-            ForEach(recording.sections) { section in
-                Card(title: section.heading, icon: "checklist") {
-                    ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Circle().fill(Theme.accent).frame(width: 6, height: 6).offset(y: -2)
-                            Text(MarkdownView.inline(item)).font(.system(size: 14)).foregroundStyle(Theme.warm700).textSelection(.enabled).lineSpacing(4)
-                        }
-                    }
-                }
+            // 多级纪要：栏目 → 子主题 → 细分要点，子主题可以收起（AnalysisLive.swift）
+            ForEach(Array(recording.sections.enumerated()), id: \.offset) { _, section in
+                NoteSectionCard(section: section)
             }
             if !recording.todos.isEmpty {
                 Card(title: String(localized: "待办"), icon: "checkmark.square.fill") {

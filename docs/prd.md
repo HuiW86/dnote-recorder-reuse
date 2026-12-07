@@ -354,7 +354,7 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
 | `recording_id` | UUID PK FK | — |
 | `scene` | TEXT | 场景代号，如 `meeting`（`Assistant.RecordingScene`） |
 | `title` / `summary` | TEXT | 标题、两到四句摘要 |
-| `sections` | TEXT（JSON） | `[{heading, items}]`，栏目随场景 |
+| `sections` | TEXT（JSON） | `[{heading, items, subsections?}]`，栏目随场景；`subsections` 同形，最多三级（栏目 → 子主题 → 细分要点），扁平的一栏不写这个键，旧数据没有它照常读 |
 | `todos` | TEXT（JSON） | `[{text, done}]`，可在详情页勾选 |
 | `tags` / `people` | TEXT（JSON） | 最多 6 个标签、12 个人名 |
 | `outline` | TEXT（JSON） | 大纲：`[{title, points}]`，按录音里谈到的先后，最多 8 个话题、每个最多 6 条；思维导图用它画（迁移 `v10`，旧纪要为 `[]`） |

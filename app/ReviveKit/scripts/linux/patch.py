@@ -47,3 +47,14 @@ cut("Sources/CardService/BondStore.swift", "public final class KeychainBondStore
 # The system Opus encoder (AVFoundation) is Apple-only.
 cut("Tests/CardProtocolTests/OpusTOCTests.swift", "    /// Packets from the system encoder",
     "    }\n", keep_end=False)
+
+# The Keychain store of the user's AI key is Apple-only: keep the protocol and the in-memory store.
+edit("Sources/Assistant/KeyStore.swift", "import Security\n", "")
+cut("Sources/Assistant/KeyStore.swift", "public struct KeychainKeyStore", "public final class InMemoryKeyStore")
+
+# URLSession and friends live in FoundationNetworking on Linux.
+for d in ("Sources/Assistant", "Tests/AssistantTests"):
+    for p in (w / d).rglob("*.swift"):
+        s = p.read_text()
+        if "URL" in s and "import Foundation\n" in s:
+            p.write_text(s.replace("import Foundation\n", "import Foundation\n#if canImport(FoundationNetworking)\nimport FoundationNetworking\n#endif\n", 1))

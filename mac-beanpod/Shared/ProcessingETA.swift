@@ -17,7 +17,7 @@ extension BeanStore {
         var remaining: TimeInterval
         /// 排队的：多久后轮到它
         var startsIn: TimeInterval?
-        /// 转写进度（0…1），整理和排队时为空
+        /// 转写、润色的进度（0…1），整理和排队时为空
         var fraction: Double?
     }
 
@@ -52,7 +52,7 @@ extension BeanStore {
         case .analyzing:
             guard r.isAnalyzed else { return }
             d.set(d.double(forKey: "etaAnalysisSeconds") > 0 ? analysisSeconds * 0.6 + took * 0.4 : took, forKey: "etaAnalysisSeconds")
-        case .queued:
+        case .queued, .polishing:
             break
         }
     }
@@ -80,6 +80,11 @@ extension BeanStore {
                 remaining += analysisSeconds
             case .analyzing:
                 remaining = max(3, analysisSeconds - elapsed)
+            case .polishing(let done, let total):
+                // 纪要已经好了，只剩润色：按已做完的批数往后推；一批都没回来时按每批 10 秒估
+                fraction = total > 0 ? Double(done) / Double(total) : nil
+                let left = Double(max(0, total - done))
+                remaining = done > 0 ? elapsed * left / Double(done) : max(3, left * 10 - elapsed)
             case .queued:
                 remaining = 0
             }
@@ -112,6 +117,6 @@ extension BeanStore {
 extension BeanStore.Stage {
     /// 只看是哪一步，不管转写进度的数字
     var kind: Int {
-        switch self { case .queued: 0; case .transcribing: 1; case .analyzing: 2 }
+        switch self { case .queued: 0; case .transcribing: 1; case .analyzing: 2; case .polishing: 3 }
     }
 }

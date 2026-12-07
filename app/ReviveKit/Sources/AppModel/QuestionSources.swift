@@ -51,7 +51,7 @@ enum QuestionSources {
     static func haystack(_ item: SummarizedRecording) -> String {
         let s = item.summary
         var parts = [item.recording.title, s.title, s.summary]
-        parts += s.sections.flatMap { [$0.heading] + $0.items }
+        parts += s.sections.flatMap { [$0.heading] + $0.allLines }
         parts += s.todos.map(\.text)
         parts += s.tags + s.people + s.quotes
         parts += s.outline.flatMap { [$0.title] + $0.points }

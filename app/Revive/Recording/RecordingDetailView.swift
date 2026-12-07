@@ -254,8 +254,14 @@ private struct RecordingDetailContent: View {
         var blocks = [summary.summary]
         if !summary.people.isEmpty { blocks.append("人物：" + summary.people.joined(separator: "、")) }
         if !summary.tags.isEmpty { blocks.append("标签：" + summary.tags.joined(separator: "、")) }
-        for section in summary.sections {
-            blocks.append(([section.heading] + section.items.map { "• " + $0 }).joined(separator: "\n"))
+        for section in summary.sections where !section.isEmpty {
+            var lines: [String] = []
+            section.walk { part, level in
+                let indent = String(repeating: "  ", count: level - 1)
+                lines.append(indent + part.heading)
+                lines += part.items.map { indent + "• " + $0 }
+            }
+            blocks.append(lines.joined(separator: "\n"))
         }
         if !summary.todos.isEmpty {
             blocks.append((["待办"] + summary.todos.map { ($0.done ? "☑ " : "☐ ") + $0.text }).joined(separator: "\n"))
@@ -658,14 +664,9 @@ extension RecordingDetailContent {
                 .card()
                 .calloutRow()
                 ForEach(Array(summary.sections.enumerated()), id: \.offset) { _, section in
-                    VStack(alignment: .leading, spacing: 10) {
-                        CardHeading(title: section.heading, symbol: "list.bullet")
-                        ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
-                            Bullet(text: item)
-                        }
-                    }
-                    .card()
-                    .calloutRow()
+                    SummarySectionCard(section: section)
+                        .card()
+                        .calloutRow()
                 }
                 if !summary.todos.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
@@ -734,10 +735,9 @@ extension RecordingDetailContent {
                 }
             }
             if model.isSummarizing {
-                HStack(spacing: 8) {
-                    ProgressView()
-                    Text("正在生成纪要").font(.subheadline).foregroundStyle(Theme.inkMuted)
-                }
+                SummaryLiveCard(progress: model.summaryProgress, startedAt: model.summaryStartedAt)
+                    .card()
+                    .calloutRow()
             } else if model.canSummarize {
                 if model.summary == nil {
                     // The next step on a page with text but no summary: as loud as 转成文字.
@@ -1262,6 +1262,123 @@ private struct AssistantOutputSheet: View {
             }
         }
         .modifier(DocumentSharePresentation(export: documentExport))
+    }
+}
+
+/// One 纪要 block with its sub-topics (栏目 → 子主题 → 细分要点): each sub-topic is indented under
+/// its parent and folds away with a tap; all are open at first.
+private struct SummarySectionCard: View {
+    let section: SummarySection
+    /// Folded sub-topics by position, "0" or "0.1"; per card, for as long as the page is open.
+    @State private var folded: Set<String> = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            CardHeading(title: section.heading, symbol: "list.bullet")
+            ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
+                Bullet(text: item)
+            }
+            ForEach(Array(section.subsections.enumerated()), id: \.offset) { index, child in
+                SummarySubsection(section: child, level: 2, path: "\(index)", folded: $folded)
+            }
+        }
+    }
+}
+
+/// A 子主题 (level 2) or 细分要点 (level 3): a heading that folds, its points, its own sub-topics.
+private struct SummarySubsection: View {
+    let section: SummarySection
+    let level: Int
+    let path: String
+    @Binding var folded: Set<String>
+
+    var body: some View {
+        let open = !folded.contains(path)
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withMotion(Motion.tap) {
+                    if open { folded.insert(path) } else { folded.remove(path) }
+                }
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.inkMuted)
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                        .accessibilityHidden(true)
+                    Text(section.heading)
+                        .font(level == 2 ? .subheadline.weight(.semibold) : .subheadline)
+                        .foregroundStyle(Theme.ink)
+                        .multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    if !open {
+                        Text("\(Self.points(section)) 条").font(.caption).foregroundStyle(Theme.inkMuted)
+                    }
+                }
+                .frame(minHeight: 32, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityValue(open ? "已展开" : "已收起")
+            .accessibilityHint(open ? "轻点收起" : "轻点展开")
+            if open {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
+                        Bullet(text: item)
+                    }
+                    ForEach(Array(section.subsections.enumerated()), id: \.offset) { index, child in
+                        SummarySubsection(section: child, level: level + 1, path: "\(path).\(index)", folded: $folded)
+                    }
+                }
+                .padding(.leading, 14)
+                .overlay(alignment: .leading) {
+                    Rectangle().fill(Theme.line).frame(width: 1).padding(.leading, 3)
+                }
+            }
+        }
+    }
+
+    static func points(_ section: SummarySection) -> Int {
+        section.items.count + section.subsections.reduce(0) { $0 + points($1) }
+    }
+}
+
+/// 纪要实时预览: while a summary is written, the step, time and characters so far, and what can
+/// already be read of it, instead of a bare spinner.
+private struct SummaryLiveCard: View {
+    let progress: SummaryProgress?
+    let startedAt: Date?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    Text(SummaryProgress.statusLine(progress, elapsed: startedAt.map { context.date.timeIntervalSince($0) }))
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.ink)
+                        .monospacedDigit()
+                }
+            }
+            if let preview = progress?.preview, !preview.isEmpty {
+                if !preview.title.isEmpty {
+                    Text(preview.title).font(.headline).foregroundStyle(Theme.ink)
+                }
+                if !preview.summary.isEmpty {
+                    Text(preview.summary).foregroundStyle(Theme.ink).lineLimit(5)
+                }
+                ForEach(Array(preview.headings.suffix(6).enumerated()), id: \.offset) { _, heading in
+                    Text("· " + heading).font(.subheadline).foregroundStyle(Theme.inkMuted).lineLimit(1)
+                }
+                if !preview.text.isEmpty {
+                    Text(preview.text).font(.subheadline).foregroundStyle(Theme.inkMuted).lineLimit(6)
+                }
+            } else if progress?.thinking ?? true {
+                Text("模型思考中…").font(.subheadline).foregroundStyle(Theme.inkMuted)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 

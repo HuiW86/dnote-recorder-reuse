@@ -347,10 +347,65 @@ nonisolated struct LinkJob: Identifiable, Equatable {
     var keepVideo: Bool?
 }
 
+/// 纪要的一栏。长会议的一栏可以再分子主题、子主题下再分细分要点，最多三级（栏目 → 子主题 → 细分要点）。
+/// 和闻笺 iPhone 版的 SummarySection（app/ReviveKit/Sources/Library/Records.swift）同一套规则。
 nonisolated struct NoteSection: Codable, Equatable, Identifiable {
+    /// 最多几级（算上栏目本身）。模型回答里更深的层级并进第三级（`limited`），存下来的数据里更深的不读。
+    static let maxDepth = 3
+
     var heading: String
     var items: [String]
+    /// 子主题；扁平的一栏和以前的纪要都是空的
+    var subsections: [NoteSection] = []
     var id: String { heading }
+
+    init(heading: String, items: [String], subsections: [NoteSection] = []) {
+        self.heading = heading
+        self.items = items
+        self.subsections = subsections
+    }
+
+    private enum CodingKeys: String, CodingKey { case heading, items, subsections }
+
+    /// 以前的纪要没有 subsections 这个键。层级从解码路径上数，畸形数据嵌套再深也只读到第三级。
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        heading = try c.decode(String.self, forKey: .heading)
+        items = try c.decodeIfPresent([String].self, forKey: .items) ?? []
+        let level = decoder.codingPath.filter { $0.stringValue == CodingKeys.subsections.stringValue }.count + 1
+        subsections = level < Self.maxDepth ? try c.decodeIfPresent([NoteSection].self, forKey: .subsections) ?? [] : []
+    }
+
+    /// 扁平的一栏照旧只写 heading 和 items
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(heading, forKey: .heading)
+        try c.encode(items, forKey: .items)
+        if !subsections.isEmpty { try c.encode(subsections, forKey: .subsections) }
+    }
+
+    /// 这一栏和所有子主题里都没有要点
+    var isEmpty: Bool { items.isEmpty && subsections.allSatisfy(\.isEmpty) }
+
+    /// 所有要点：先这一栏自己的，再按顺序是每个子主题（标题在前、要点在后）。搜索、问答、纯文本用。
+    var allLines: [String] { items + subsections.flatMap { [$0.heading] + $0.allLines } }
+
+    /// 先这一栏、再每个子主题，深度优先，带上层级（栏目是 1）。导出都按这个顺序写。
+    func walk(level: Int = 1, _ visit: (NoteSection, Int) -> Void) {
+        visit(self, level)
+        for child in subsections { child.walk(level: level + 1, visit) }
+    }
+
+    /// 截到 maxDepth 级：最后一级下面的子主题并成它的要点（「子主题：要点」），一条都不丢。
+    func limited(level: Int = 1) -> NoteSection {
+        guard level < Self.maxDepth else {
+            let folded = subsections.flatMap { child in
+                child.allLines.isEmpty ? [child.heading] : child.allLines.map { "\(child.heading)：\($0)" }
+            }
+            return NoteSection(heading: heading, items: items + folded)
+        }
+        return NoteSection(heading: heading, items: items, subsections: subsections.map { $0.limited(level: level + 1) })
+    }
 }
 
 nonisolated struct Todo: Codable, Equatable, Identifiable {
@@ -404,7 +459,7 @@ nonisolated struct Recording: Identifiable, Equatable, Codable {
 
     var meetingOutline: [OutlineItem] {
         if !outline.isEmpty { return outline }
-        if !sections.isEmpty { return sections.map { OutlineItem(title: $0.heading, points: $0.items) } }
+        if !sections.isEmpty { return sections.map { OutlineItem(title: $0.heading, points: $0.allLines) } }
         guard let summary, !summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
         // The short-recording path stores a localized status sentence as the summary.
         // Older notes may have a genuine summary but no longer have a transcript.

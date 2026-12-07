@@ -254,14 +254,76 @@ public struct Transcript: Codable, Equatable, Sendable, FetchableRecord, Persist
     public static let databaseColumnEncodingStrategy = DatabaseColumnEncodingStrategy.convertToSnakeCase
 }
 
-/// One headed block of a summary, such as 「结论与决定」 for a meeting.
+/// One headed block of a summary, such as 「结论与决定」 for a meeting. A long meeting's block can
+/// be split into sub-topics, and those once more: at most `maxDepth` levels (栏目 → 子主题 → 细分要点).
 public struct SummarySection: Codable, Equatable, Sendable {
+    /// The most levels a summary keeps, counting the top one. Deeper levels in a reply are folded
+    /// into their third-level parent (`limited`); deeper levels in stored JSON are not read.
+    public static let maxDepth = 3
+
     public var heading: String
     public var items: [String]
+    /// Sub-topics under this heading; empty for a flat block and for summaries from before them.
+    public var subsections: [SummarySection]
 
-    public init(heading: String, items: [String]) {
+    public init(heading: String, items: [String], subsections: [SummarySection] = []) {
         self.heading = heading
         self.items = items
+        self.subsections = subsections
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case heading, items, subsections
+    }
+
+    /// Reads rows written before sub-topics (no `subsections` key). The level comes from the
+    /// coding path, so a malformed row nested without end stops at `maxDepth` instead of
+    /// recursing on.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        heading = try container.decode(String.self, forKey: .heading)
+        items = try container.decodeIfPresent([String].self, forKey: .items) ?? []
+        let level = decoder.codingPath.filter { $0.stringValue == CodingKeys.subsections.stringValue }.count + 1
+        subsections = level < Self.maxDepth
+            ? try container.decodeIfPresent([SummarySection].self, forKey: .subsections) ?? []
+            : []
+    }
+
+    /// A flat block is written as before, without `subsections`.
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(heading, forKey: .heading)
+        try container.encode(items, forKey: .items)
+        if !subsections.isEmpty { try container.encode(subsections, forKey: .subsections) }
+    }
+
+    /// True when neither this block nor any sub-topic has a point.
+    public var isEmpty: Bool { items.isEmpty && subsections.allSatisfy(\.isEmpty) }
+
+    /// Every point, this block's first, then each sub-topic's in order, with the sub-topic's
+    /// heading before its points: for search, questions and plain-text use.
+    public var allLines: [String] {
+        items + subsections.flatMap { [$0.heading] + $0.allLines }
+    }
+
+    /// Calls `visit` with this block and then each sub-topic, depth first, with its level (1 for
+    /// a top block): the order every export writes them in.
+    public func walk(level: Int = 1, _ visit: (SummarySection, Int) -> Void) {
+        visit(self, level)
+        for child in subsections { child.walk(level: level + 1, visit) }
+    }
+
+    /// The block cut to `maxDepth` levels, counting this one as `level`: the sub-topics of the
+    /// last level become points of their parent, as 「子主题：要点」, so nothing said is lost.
+    public func limited(level: Int = 1) -> SummarySection {
+        guard level < Self.maxDepth else {
+            let folded = subsections.flatMap { child in
+                child.allLines.isEmpty ? [child.heading] : child.allLines.map { "\(child.heading)：\($0)" }
+            }
+            return SummarySection(heading: heading, items: items + folded)
+        }
+        return SummarySection(heading: heading, items: items,
+                              subsections: subsections.map { $0.limited(level: level + 1) })
     }
 }
 
@@ -391,7 +453,7 @@ public struct Summary: Codable, Equatable, Sendable, FetchableRecord, Persistabl
         let topics = sections.compactMap { section -> OutlineItem? in
             let title = section.heading.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !title.isEmpty else { return nil }
-            return OutlineItem(title: title, points: section.items)
+            return OutlineItem(title: title, points: section.allLines)
         }
         if !topics.isEmpty { return topics }
         let text = summary.trimmingCharacters(in: .whitespacesAndNewlines)
