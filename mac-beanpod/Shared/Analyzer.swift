@@ -180,11 +180,22 @@ nonisolated enum Analyzer {
             material = notes.joined(separator: "\n\n")
         }
 
-        let sceneGuide = Scene.allCases.map { "- \($0.rawValue)（\($0.promptName)）：\($0.definition)。栏目：\($0.headings.joined(separator: "、"))" }
+        let system = systemPrompt(profession: profession, fixedScene: fixedScene, depth: depth)
+        let user = "录音时长：\(promptDuration(duration))\n\n文字稿：\n\(material)"
+        progress?(AnalysisProgress(step: .writing))
+        let reply = try await chat(config, system: system, user: user, json: true,
+                                   onText: reporter(progress, .writing, json: true))
+        return try parse(reply, fixedScene: fixedScene, source: config.model)
+    }
+
+    /// 整理纪要的提示词。分章、写法、待办和 outline 的要求和闻笺 iPhone 版共用（Summarizer 里的同名片段），
+    /// 两边写出来的纪要一个样；这里只多了职业侧重、纪要语言，没有金句。
+    static func systemPrompt(profession: Profession, fixedScene: Scene?, depth: SummaryDetail.Depth) -> String {
+        let sceneGuide = Scene.allCases.map { "- \($0.rawValue)（\($0.promptName)）：\($0.definition)。默认栏目：\($0.headings.joined(separator: "、"))" }
             .joined(separator: "\n")
         let sceneRule = fixedScene.map { "场景已经确定是 \($0.rawValue)，不要改。" }
             ?? "先判断场景，从下面的英文代号里选一个。"
-        let system = """
+        return """
         你是录音整理助手。使用者的职业是「\(profession.promptName)」，\(profession.promptFocus)
 
         \(sceneRule)
@@ -195,28 +206,23 @@ nonisolated enum Analyzer {
           "scene": "场景的英文代号",
           "title": "\(NotesLanguage.isEnglish ? "一句话英文标题，不超过 10 个单词" : "一句话标题，不超过 18 个字")，说清这段录音是什么事",
           "summary": "摘要，先说结论，长短见下面的详略要求",
-          "sections": [{"heading": "所选场景的栏目名", "items": ["这一栏下的要点，写成完整的话"], "subsections": [{"heading": "这一栏下的子主题", "items": ["子主题下的要点"], "subsections": []}]}],
-          "outline": [{"title": "录音中的具体话题", "points": ["该话题的要点"]}],
-          "todos": ["后续要做的事，写清谁、做什么、什么时候；没有就给空数组"],
+        \(Summarizer.sectionsSchema)
+        \(Summarizer.outlineSchema)
+        \(Summarizer.todosSchema)
           "tags": ["2 到 5 个主题标签，名词，不带 #"],
           "people": ["出现的人名或称呼；没有就给空数组"]
         }
 
-        详略要求（\(depth.promptName)）：
-        \(depth.rules)
+        详略要求（\(depth.shared.name)）：
+        \(depth.shared.rules)
 
         要求：
-        - outline 用作思维导图：把分散讨论的同一议题归并到一个分支，按首次提及排序；最多 20 个话题，每个最多 12 条要点。只写原文事实，区分提议、已作出的决定和待确认的问题，保留条件与分歧。
-        - sections 必须使用所选场景的栏目名，某一栏没有内容就不要输出这一栏。
-        - subsections 可以省略；要分时最多三级（栏目 → 子主题 → 细分要点），子主题的 heading 写成简短的名词短语，同一条要点只写在一处。
-        - 只写录音里真有的内容。数字、金额、日期、人名照原样写，听不清的不要猜。
+        \(Summarizer.structureRules(depth: depth.shared))
+        - outline 最多 20 个话题，每个最多 12 条要点。
         - \(NotesLanguage.rule)
+
+        \(Summarizer.styleRules)\(NotesLanguage.isEnglish ? "\n" + NotesLanguage.styleNote : "")
         """
-        let user = "录音时长：\(promptDuration(duration))\n\n文字稿：\n\(material)"
-        progress?(AnalysisProgress(step: .writing))
-        let reply = try await chat(config, system: system, user: user, json: true,
-                                   onText: reporter(progress, .writing, json: true))
-        return try parse(reply, fixedScene: fixedScene, source: config.model)
     }
 
     /// 把流式回答的原文换成进度报给 `progress`
@@ -415,36 +421,12 @@ nonisolated enum SummaryDetail: String, CaseIterable, Identifiable, Sendable {
     enum Depth: Sendable {
         case concise, standard, detailed
 
-        /// 写进提示词的档位名
-        var promptName: String {
+        /// 闻笺 iPhone 版的同一档：档位名和详略要求都用它的，两边写的纪要一样详略
+        var shared: SummaryDepth {
             switch self {
-            case .concise: "精简"
-            case .standard: "标准"
-            case .detailed: "详尽"
-            }
-        }
-
-        var rules: String {
-            switch self {
-            case .concise:
-                """
-                - summary 两到四句话。
-                - sections 每条一句完整的话，只留最要紧的结论、事实和决定。
-                - outline 3 到 7 个话题，每个话题 1 到 3 条要点。
-                """
-            case .standard:
-                """
-                - summary 写一段完整的话（四到六句）：先说结论，再交代主要依据和结果。
-                - sections 每条一到两句，写清是什么、为什么、结果如何；重要的数字和理由不要省。
-                - outline 覆盖录音里谈到的每个话题，每个话题 2 到 5 条要点。
-                """
-            case .detailed:
-                """
-                - 纪要要让没听录音的人也能了解全貌，不要过度压缩。
-                - summary 写一到两段完整的概括：先说结论，再交代背景、讨论的主要过程和最后的结果。
-                - sections 充分展开：写清背景、各方观点和理由、论据与数据、方案对比、分歧与结论；每条可以写二到四句，宁可多写一条，也不要漏掉讨论过的要点。
-                - outline 完整覆盖录音里谈到的每一个议题，不要省略议题，每个议题 3 到 12 条要点。
-                """
+            case .concise: .concise
+            case .standard: .standard
+            case .detailed: .detailed
             }
         }
     }
@@ -476,10 +458,13 @@ nonisolated enum NotesLanguage {
 
     static var promptName: String { isEnglish ? "英文（English）" : "简体中文" }
 
+    /// 英文纪要时接在写法要求（中文示范）后面：示范只说明格式，纪要照样用英文写
+    static let styleNote = "- 上面的示范只说明写法。这次的纪要用英文（English）写，要点同样写成「**Key concept**: full sentence」。"
+
     /// 写进整理提示词的那一条要求
     static var rule: String {
         isEnglish
-            ? "全部用英文（English）写：title、summary、sections 的 heading 和 items、outline 的 title 和 points、todos、tags 都用英文；heading 把所选场景的栏目名译成英文。人名、专有名词照原样。"
+            ? "全部用英文（English）写：title、summary、sections 的 heading 和 items、outline 的 title 和 points、todos、tags 都用英文；用场景栏目名时把栏目名译成英文。人名、专有名词照原样。"
             : "全部用简体中文。"
     }
 }

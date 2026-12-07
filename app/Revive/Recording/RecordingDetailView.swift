@@ -258,13 +258,13 @@ private struct RecordingDetailContent: View {
             var lines: [String] = []
             section.walk { part, level in
                 let indent = String(repeating: "  ", count: level - 1)
-                lines.append(indent + part.heading)
-                lines += part.items.map { indent + "• " + $0 }
+                lines.append(indent + RichText.plain(part.heading))
+                lines += part.items.map { indent + "• " + RichText.plain($0) }
             }
             blocks.append(lines.joined(separator: "\n"))
         }
         if !summary.todos.isEmpty {
-            blocks.append((["待办"] + summary.todos.map { ($0.done ? "☑ " : "☐ ") + $0.text }).joined(separator: "\n"))
+            blocks.append((["待办"] + summary.todos.map { ($0.done ? "☑ " : "☐ ") + RichText.plain($0.text) }).joined(separator: "\n"))
         }
         if !summary.outline.isEmpty {
             var lines = ["大纲"]
@@ -678,7 +678,7 @@ extension RecordingDetailContent {
                                     Image(systemName: todo.done ? "checkmark.square.fill" : "square")
                                         .foregroundStyle(todo.done ? Theme.accent : Theme.inkMuted)
                                         .motionSymbolReplace()
-                                    Text(todo.text)
+                                    Text(RichText.todo(todo.text))
                                         .foregroundStyle(todo.done ? Theme.inkMuted : Theme.ink)
                                         .strikethrough(todo.done, color: Theme.inkMuted)
                                         .multilineTextAlignment(.leading)
@@ -1274,7 +1274,7 @@ private struct SummarySectionCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            CardHeading(title: section.heading, symbol: "list.bullet")
+            CardHeading(title: RichText.plain(section.heading), symbol: "list.bullet")
             ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
                 Bullet(text: item)
             }
@@ -1306,7 +1306,7 @@ private struct SummarySubsection: View {
                         .foregroundStyle(Theme.inkMuted)
                         .rotationEffect(.degrees(open ? 90 : 0))
                         .accessibilityHidden(true)
-                    Text(section.heading)
+                    Text(RichText.plain(section.heading))
                         .font(level == 2 ? .subheadline.weight(.semibold) : .subheadline)
                         .foregroundStyle(Theme.ink)
                         .multilineTextAlignment(.leading)
@@ -1391,7 +1391,7 @@ private struct Bullet: View {
             Circle().fill(Theme.accent).frame(width: 6, height: 6)
                 .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
                 .accessibilityHidden(true)
-            Text(text).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
+            Text(RichText.attributed(text)).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

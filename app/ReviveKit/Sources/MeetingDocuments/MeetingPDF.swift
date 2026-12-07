@@ -53,12 +53,23 @@ public enum MeetingPDF {
                            attributes: fontAttributes(style).merging(paragraphAttributes(style)) { a, _ in a })
     }
 
+    /// A whole paragraph with its `**bold**` runs drawn bold (`SummaryMarkup.runs`).
+    package static func paragraph(markup string: String, _ style: Style) -> NSAttributedString {
+        let line = NSMutableAttributedString()
+        for part in SummaryMarkup.runs(string) {
+            line.append(NSAttributedString(string: part.text, attributes: fontAttributes(style, bold: part.bold)))
+        }
+        line.append(NSAttributedString(string: "\n", attributes: fontAttributes(style)))
+        line.addAttributes(paragraphAttributes(style), range: NSRange(location: 0, length: line.length))
+        return line
+    }
+
     /// Part of a paragraph; the caller sets the paragraph style over the whole line.
     package static func run(_ string: String, _ style: Style) -> NSAttributedString {
         NSAttributedString(string: string, attributes: fontAttributes(style))
     }
 
-    private static func fontAttributes(_ style: Style) -> [NSAttributedString.Key: Any] {
+    private static func fontAttributes(_ style: Style, bold: Bool = false) -> [NSAttributedString.Key: Any] {
         let (size, emphasized, gray): (CGFloat, Bool, CGFloat) = switch style {
         case .title: (20, true, 0.1)
         case .heading: (14, true, 0.1)
@@ -66,7 +77,7 @@ public enum MeetingPDF {
         case .body: (11, false, 0.1)
         case .muted: (10, false, 0.45)
         }
-        let font = CTFontCreateUIFontForLanguage(emphasized ? .emphasizedSystem : .system, size, "zh-Hans" as CFString)
+        let font = CTFontCreateUIFontForLanguage(emphasized || bold ? .emphasizedSystem : .system, size, "zh-Hans" as CFString)
             ?? CTFontCreateWithName("Helvetica" as CFString, size, nil)
         return [
             NSAttributedString.Key(kCTFontAttributeName as String): font,

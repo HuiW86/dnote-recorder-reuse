@@ -94,6 +94,47 @@ def test_the_prompt_asks_for_the_depth():
     assert summaries.retitle_message("字" * 30_000, "t").count("字") == summaries.RETITLE_MATERIAL_LIMIT
 
 
+def test_long_summaries_are_split_by_topic():
+    """The app's longSummariesAreSplitByTopic."""
+    concise = summaries.system_prompt("meeting", depth="concise")
+    assert "- sections 使用所选场景的栏目名" in concise
+    assert "分章：" not in concise and "outline 给空数组" not in concise
+    for depth in ("standard", "detailed"):
+        prompt = summaries.system_prompt("meeting", depth=depth)
+        assert "分章：场景是 meeting、talk、interview、conference、lesson、sales 时，sections 不用场景栏目名" in prompt
+        assert "不要按「结论 / 讨论 / 风险」拆散" in prompt
+        assert "场景是其他代号时，sections 使用所选场景的栏目名" in prompt
+        assert "outline 给空数组 []" in prompt and "sections 必须使用所选场景的栏目名" not in prompt
+    assert set(summaries.TOPIC_CHAPTER_SCENES) <= set(summaries.BY_CODE)
+
+
+def test_the_prompt_asks_for_written_prose_and_structured_todos():
+    for depth in ("concise", "standard", "detailed"):
+        prompt = summaries.system_prompt(None, depth=depth)
+        assert "「**核心概念**：完整阐述」" in prompt
+        assert "去掉口语填充词" in prompt and "「对方提到……」" in prompt
+        assert '"todos": ["事项 — 责任方或涉及方：目标与说明' in prompt
+        assert prompt.endswith("书面：**价格与账期**：对方接受现有报价，但希望账期延长至 90 天。")
+    lawyer = summaries.system_prompt(None, "律师")
+    assert "找到出处（可以改写成书面语，意思不能变）" in lawyer and "对应的原话" not in lawyer
+
+
+def test_bold_leads_and_structured_todos_are_kept_as_written():
+    reply = json.dumps(
+        {
+            "scene": "meeting",
+            "summary": "S",
+            "sections": [{"heading": "市场定位与商业合作模式", "items": ["**渠道节奏**：先在华东跑通。"]}],
+            "todos": ["整理试点名单 — 市场部：周一前提交"],
+            "outline": [],
+        },
+        ensure_ascii=False,
+    )
+    draft = summaries.parse(reply, None)
+    assert draft.sections == [{"heading": "市场定位与商业合作模式", "items": ["**渠道节奏**：先在华东跑通。"]}]
+    assert draft.todos == ["整理试点名单 — 市场部：周一前提交"] and draft.outline == []
+
+
 # MARK: Reading replies (the app's SummaryParsingTests)
 
 

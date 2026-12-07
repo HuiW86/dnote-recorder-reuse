@@ -1,4 +1,5 @@
 import Assistant
+import MeetingDocuments
 import SwiftUI
 
 // 整理纪要时看得见进度（纪要实时预览）：现在哪一步、写了多少字、用了多久，以及已经能读出来的标题、摘要和栏目。
@@ -111,7 +112,7 @@ struct NoteSectionCard: View {
     @State private var folded: Set<String> = []
 
     var body: some View {
-        Card(title: section.heading, icon: "checklist") {
+        Card(title: SummaryMarkup.plain(section.heading), icon: "checklist") {
             NoteItems(items: section.items)
             ForEach(Array(section.subsections.enumerated()), id: \.offset) { index, child in
                 NoteSubsection(section: child, level: 2, path: "\(index)", folded: $folded)
@@ -139,7 +140,7 @@ private struct NoteSubsection: View {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.warm500)
                         .rotationEffect(.degrees(open ? 90 : 0))
-                    Text(section.heading)
+                    Text(SummaryMarkup.plain(section.heading))
                         .font(.system(size: level == 2 ? 14 : 13, weight: level == 2 ? .semibold : .medium))
                         .foregroundStyle(Theme.warm900)
                     if !open {
