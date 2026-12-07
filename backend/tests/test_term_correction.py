@@ -26,10 +26,23 @@ CONFIRMED = {t.canonical for t in TERMS if t.confirmed}
 
 
 def test_confirmed_terms():
-    for source in ("manual", "imported", "legacy"):
+    for source in ("manual", "imported"):
         assert tc.Term("x", "term", source=source).confirmed
-    assert not tc.Term("x", "term", source="learned").confirmed
-    assert tc.Term("x", "term", source="learned", confirmed_count=1).confirmed
+    # learned and legacy (the old 纠错词库, learned the same way) wait for one confirmation.
+    for source in ("learned", "legacy"):
+        assert not tc.Term("x", "term", source=source).confirmed
+        assert tc.Term("x", "term", source=source, confirmed_count=1).confirmed
+
+
+def test_legacy_terms_are_suggested_until_confirmed():
+    lines = ["跟张经确认。"]
+    spots = [tc.Spot(0, 1, "张经", ("章经",))]
+    patches = tc.valid(tc.parse(_reply(_patch(0, 1, "张经", "章经"))), lines, spots)
+    for count, applied in ((0, False), (1, True)):
+        term = tc.Term("章经", "person", source="legacy", confirmed_count=count)
+        outcome = tc.settle(lines, patches, {term.canonical} if term.confirmed else set())
+        assert outcome.lines == (["跟章经确认。"] if applied else lines)
+        assert (len(outcome.applied), len(outcome.suggestions)) == ((1, 0) if applied else (0, 1))
 
 
 def test_sends_only_hit_lines_with_context_and_hit_terms():
@@ -107,6 +120,43 @@ def test_unreadable_replies():
         assert tc.parse(bad) is None, bad
     assert tc.parse('<think>{"patches": [1]}</think>{"patches": []}') == []
     assert tc.parse('{"patches": [7, {"line": true, "start": 1.5, "original": 3}]}') == [tc.RawPatch(), tc.RawPatch()]
+
+
+def test_integers_and_duplicate_keys_read_as_the_app_does():
+    def start(value: str):
+        return tc.parse(f'{{"patches": [{{"line": 0, "start": {value}, "original": "a"}}]}}')[0].start
+
+    assert start("0") == 0 and start("-0") == 0 and start(str(2**63 - 1)) == 2**63 - 1
+    for not_an_integer in ("0.0", "1e0", "1E2", str(2**63), "9" * 5000):
+        assert start(not_an_integer) is None, not_an_integer
+    for duplicate in (
+        '{"patches": [{"line": 0, "line": 1, "start": 0, "original": "a"}]}',
+        '{"patches": [], "patches": [{"line": 0}]}',
+    ):
+        assert tc.parse(duplicate) is None
+    # Keys compare as written, as in the app.
+    assert tc.parse('{"patches": [], "K": 1, "\u212a": 2}') == []
+    for bad in ('{"patches": [{"original": "\\ud83d"}]}', '{"patches": [], "x": ' + "[" * 64 + "]" * 64 + "}"):
+        assert tc.parse(bad) is None, bad
+
+
+def test_equivalent_spellings_at_one_place_are_both_dropped():
+    kelvin = "\u212ailo"  # canonically equal to Kilo in Swift
+    lines = ["kilo 来了"]
+    spots = [tc.Spot(0, 0, "kilo", ("Kilo", kelvin))]
+    raw = tc.parse(_reply(_patch(0, 0, "kilo", "Kilo"), _patch(0, 0, "kilo", kelvin)))
+    assert tc.valid(raw, lines, spots) == []
+
+
+def test_settle_skips_patches_it_cannot_place():
+    patches = [
+        tc.Patch(0, 0, "kilo", "Kilo", "high"),
+        tc.Patch(0, 2, "lo 来", "x", "high"),
+        tc.Patch(0, 6, "了了", "y", "high"),
+    ]
+    outcome = tc.settle(["kilo 来了"], patches, {"Kilo", "x", "y"})
+    assert outcome.lines == ["Kilo 来了"]
+    assert outcome.applied == [patches[0]] and outcome.suggestions == []
 
 
 def test_overlaps_are_dropped_and_copies_merge():

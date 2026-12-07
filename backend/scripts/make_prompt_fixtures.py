@@ -6,7 +6,8 @@ and tests/test_term_correction.py then check their own prompts against these fil
 
 term-correct-cases.json also holds whole adjudications: places, terms and model replies in, the
 messages sent and the outcome (lines, applied changes, suggestions) out, as the backend computes
-them. The app's TermCorrectorTests must come out the same.
+them; and replies with what `parse` reads from each (`parse`, null when unreadable). The app's
+TermCorrectorTests must come out the same.
 
     cd backend && .venv/bin/python scripts/make_prompt_fixtures.py
 """
@@ -40,6 +41,8 @@ TERMS = [
     tc.Term("沉没成本", "term", "", source="learned", confirmed_count=1),
     tc.Term("章经", "person", "设计组同事", source="legacy"),
     tc.Term("张静", "person", None, source="learned"),
+    tc.Term("Kilo", "term", None, source="manual"),
+    tc.Term("\u212ailo", "term", None, source="manual"),  # Kelvin sign: canonically equal to Kilo
 ]
 
 # Escapes the user message must write as Python's json.dumps(ensure_ascii=False) does.
@@ -120,6 +123,79 @@ CORRECTION_CASES = [
         "spots": [_spot(i, len(f"第{i}句 "), "cloud", "Claude") for i in range(tc.SPOT_LINES_PER_REQUEST + 2)],
         "replies": [_reply(_patch(0, 4, "cloud", "Claude"), _patch(31, 5, "cloud", "Claude")), "{"],
     },
+    {
+        # Migrated from the old 纠错词库, never confirmed: high, but only a suggestion.
+        "name": "a legacy term waits for a person",
+        "lines": ["跟张经确认。"],
+        "spots": [_spot(0, 1, "张经", "章经")],
+        "replies": [_reply(_patch(0, 1, "张经", "章经"))],
+    },
+    {
+        # Two candidates equal as Swift strings, different as written: they overlap, both dropped.
+        "name": "two spellings equal as Swift strings",
+        "lines": ["kilo 来了"],
+        "spots": [_spot(0, 0, "kilo", "Kilo", "\u212ailo")],
+        "replies": [_reply(_patch(0, 0, "kilo", "Kilo"), _patch(0, 0, "kilo", "\u212ailo"))],
+    },
+]
+
+_OK = '"original": "a", "suggested": "b"'
+
+# Replies whose reading the app's StrictJSON and json.loads once disagreed on, or easily could.
+PARSE_SAMPLES = [
+    '{"patches": []}',
+    f'{{"patches": [{{"line": 0, "start": 0, {_OK}}}]}}',
+    # Integers only as written without a fraction or exponent.
+    f'{{"patches": [{{"line": 0, "start": 0.0, {_OK}}}]}}',
+    f'{{"patches": [{{"line": 1.0, "start": 1e0, {_OK}}}]}}',
+    f'{{"patches": [{{"line": 0, "start": 1E2, {_OK}}}]}}',
+    f'{{"patches": [{{"line": -0, "start": 2.5e-1, {_OK}}}]}}',
+    f'{{"patches": [{{"line": 00, "start": 0, {_OK}}}]}}',
+    f'{{"patches": [{{"line": +1, "start": 0, {_OK}}}]}}',
+    f'{{"patches": [{{"line": 1., "start": 0, {_OK}}}]}}',
+    f'{{"patches": [{{"line": .5, "start": 0, {_OK}}}]}}',
+    f'{{"patches": [{{"line": 0, "start": 9223372036854775807, {_OK}}}]}}',
+    f'{{"patches": [{{"line": 0, "start": 9223372036854775808, {_OK}}}]}}',
+    f'{{"patches": [{{"line": -9223372036854775808, "start": -9223372036854775809, {_OK}}}]}}',
+    f'{{"patches": [{{"line": 0, "start": {"9" * 5000}, {_OK}}}]}}',
+    f'{{"patches": [{{"line": true, "start": null, {_OK}}}]}}',
+    '{"patches": [{"line": 0, "start": "0", "original": 1, "suggested": ["b"], "confidence": {}}]}',
+    # Duplicate keys, in a patch or at the top, make the reply unreadable.
+    f'{{"patches": [{{"line": 0, "line": 1, "start": 0, {_OK}}}]}}',
+    f'{{"patches": [{{"line": 0, "start": 0, {_OK}, "confidence": "high", "confidence": "low"}}]}}',
+    '{"patches": [], "patches": []}',
+    '{"patches": [], "x": {"a": 1, "a": 1}}',
+    # Keys compare as written: these are different keys.
+    r'{"patches": [], "K": 1, "\u212a": 2, "é": 3, "e\u0301": 4}',
+    '{"patches": [], "K": 1, "K": 2, "é": 3, "é": 4}',
+    '{"patches": [{"line": 0, "start": 0, "original": "Kilo", "suggested": "Kilo"}]}',
+    # Not JSON.
+    '{"patches": [], "x": NaN}',
+    '{"patches": [], "x": Infinity}',
+    '{"patches": [], "x": -Infinity}',
+    '{"patches": [],}',
+    '{"patches": [1,]}',
+    '{"patches": []} {"x": 1}',
+    "{'patches': []}",
+    '{"patches": []}',
+    '{"patches": [{"original": "ab"}]}',
+    r'{"patches": [{"original": "a\u0001b\/\u00E9\t"}]}',
+    r'{"patches": [{"original": "\x41"}]}',
+    r'{"patches": [{"original": "\u12"}]}',
+    # Surrogates: a pair is one character, a lone one makes the reply unreadable.
+    r'{"patches": [{"original": "\ud83d\ude00"}]}',
+    r'{"patches": [{"original": "\ud83d"}]}',
+    r'{"patches": [{"original": "\ude00"}]}',
+    r'{"patches": [{"original": "\ud83d\u0041"}]}',
+    r'{"patches": [], "\udc00": 1}',
+    # Nesting: the top object is depth 1.
+    '{"patches": [], "x": ' + "[" * (tc.MAX_DEPTH - 1) + "]" * (tc.MAX_DEPTH - 1) + "}",
+    '{"patches": [], "x": ' + "[" * tc.MAX_DEPTH + "]" * tc.MAX_DEPTH + "}",
+    '{"patches": [], "x": ' + "[" * 5000 + "]" * 5000 + "}",
+    # Around the object.
+    '好的 <think>{"patches": [1]}</think> {"patches": [7]} 完',
+    '{"patches": {"line": 0}}',
+    '{"Patches": []}',
 ]
 
 
@@ -168,7 +244,11 @@ def correction_cases() -> str:
         }
         for t in TERMS
     ]
-    return json.dumps({"terms": terms, "cases": cases}, ensure_ascii=False, indent=2) + "\n"
+    samples = []
+    for reply in PARSE_SAMPLES:
+        raw = tc.parse(reply)
+        samples.append({"reply": reply, "patches": None if raw is None else [asdict(p) for p in raw]})
+    return json.dumps({"terms": terms, "cases": cases, "parse": samples}, ensure_ascii=False, indent=2) + "\n"
 
 
 # name -> text. Keep the same names in PromptFixtureTests.swift and TermCorrectorTests.swift.

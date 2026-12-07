@@ -470,7 +470,7 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
 | `asr_hint` | BOOL | 「ASR 热词提示」：转写时传给识别引擎，并参加离线召回；默认 `true` |
 | `confirmed_count` | INTEGER | 被用户确认的次数：在核对单或标黄处，用户选定这个词条的写法、或对这个词条的标准写法点「原词无误」时加 1，一处加一次。自动改动、导入、改一句时自动学到的，都不加 |
 
-**已确认词条**（ADR-015 第 8 条「建议的词是已确认词条」，`GlossaryTerm.isConfirmed`）：`confirmed_count > 0`，或者词条的 `source` 不是 `learned`（手动添加、从词包导入、从旧纠错词库迁来）。改一句时自动学到的词条，在用户确认过一次之前不算：那个标准写法是 `Correction.between` 从改动里猜出来的。AI 裁决只把高置信、且建议的是已确认词条的补丁自动写进文字稿（`Assistant/TermCorrector`），其余都交给人核对。
+**已确认词条**（ADR-015 第 8 条「建议的词是已确认词条」，`GlossaryTerm.isConfirmed`）：`confirmed_count > 0`，或者词条的 `source` 是 `manual`（手动添加）或 `imported`（从词包导入）。`learned`（改一句时自动学到）和 `legacy`（从旧纠错词库迁来）的词条，在用户确认过一次之前不算：标准写法是 `Correction.between` 从改动里猜出来的，旧纠错词库的行大多也是这样学来的。`legacy` 错写原有的强制替换照旧（`force_replace`），只是 AI 裁决对这些词条只出待核对建议，不自动改。AI 裁决只把高置信、且建议的是已确认词条的补丁自动写进文字稿（`Assistant/TermCorrector`），其余都交给人核对。
 | `created_at`、`updated_at` | DATETIME | — |
 
 `glossary_alias`（常听错成）：

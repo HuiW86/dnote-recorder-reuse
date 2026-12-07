@@ -12,6 +12,7 @@ is a later step (ADR-015 item 9); this module holds the prompt and the patch rul
 Offsets count Unicode scalars (Python's string indices), as the app's do."""
 
 import json
+import re
 from dataclasses import dataclass, replace
 
 #: Lines of context on each side of a line with a place (TermCorrector.contextLines).
@@ -60,9 +61,10 @@ class Term:
 
     @property
     def confirmed(self) -> bool:
-        """已确认词条 (GlossaryTerm.isConfirmed): confirmed at least once by the user, or not
-        from an automatic step (added by hand, imported, migrated from the old 纠错词库)."""
-        return self.confirmed_count > 0 or self.source != "learned"
+        """已确认词条 (GlossaryTerm.isConfirmed): confirmed at least once by the user, or put in by
+        the user (added by hand, imported). learned and legacy terms came from an automatic step
+        and wait for a confirmation."""
+        return self.confirmed_count > 0 or self.source in ("manual", "imported")
 
 
 @dataclass(frozen=True)
@@ -159,8 +161,47 @@ def strip_thinking(text: str) -> str:
         text = text[:open_at] + text[close_at + len("</think>") :]
 
 
+#: Nesting deeper than this makes a reply unreadable (StrictJSON.maxDepth).
+MAX_DEPTH = 64
+
+_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
+class _Unreadable(ValueError):
+    pass
+
+
 def _reject_constant(name: str):
-    raise ValueError(name)  # NaN and Infinity are not JSON, and Swift's decoder refuses them
+    raise _Unreadable(name)  # NaN and Infinity are not JSON
+
+
+def _reject_duplicates(pairs: list[tuple[str, object]]) -> dict:
+    out: dict = {}
+    for key, value in pairs:
+        if key in out:
+            raise _Unreadable(f"duplicate key {key!r}")
+        out[key] = value
+    return out
+
+
+class _OutOfRange:
+    """An integer literal outside Int64 (StrictJSON.integer(nil)): not a line or start."""
+
+
+def _parse_int(literal: str):
+    value = int(literal) if len(literal) <= 20 else None
+    return value if value is not None and -(2**63) <= value < 2**63 else _OutOfRange()
+
+
+def _readable(value, depth: int = 1) -> bool:
+    """No container nested deeper than MAX_DEPTH and no lone surrogate in a string or key."""
+    if isinstance(value, str):
+        return _SURROGATE.search(value) is None
+    if isinstance(value, dict):
+        return depth <= MAX_DEPTH and all(_readable(k) and _readable(v, depth + 1) for k, v in value.items())
+    if isinstance(value, list):
+        return depth <= MAX_DEPTH and all(_readable(v, depth + 1) for v in value)
+    return True
 
 
 def _int(value) -> int | None:
@@ -173,14 +214,27 @@ def _str(value) -> str | None:
 
 def parse(reply: str) -> list[RawPatch] | None:
     """The `patches` of a reply (TermCorrector.parse): the JSON object from the first `{` to the
-    last `}` after any <think> block. None when there is none or it has no `patches` array."""
+    last `}` after any <think> block. None when there is none, it cannot be read, or it has no
+    `patches` array.
+
+    Read by the app's StrictJSON rules: a duplicate key, NaN or Infinity, a lone escaped
+    surrogate or nesting deeper than MAX_DEPTH makes the reply unreadable; `line` and `start` are
+    integers only as written without a fraction or exponent (`0.0` is not), within Int64.
+    term-correct-cases.json holds samples both sides check."""
     text = strip_thinking(reply)
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end <= start:
         return None
     try:
-        obj = json.loads(text[start : end + 1], parse_constant=_reject_constant)
-    except ValueError:
+        obj = json.loads(
+            text[start : end + 1],
+            parse_constant=_reject_constant,
+            parse_int=_parse_int,
+            object_pairs_hook=_reject_duplicates,
+        )
+    except (ValueError, RecursionError):
+        return None
+    if not _readable(obj):
         return None
     if not isinstance(obj, dict) or not isinstance(obj.get("patches"), list):
         return None
@@ -233,7 +287,8 @@ def valid(raw: list[RawPatch], lines: list[str], spots: list[Spot]) -> list[Patc
     def overlaps(a: Patch, b: Patch) -> bool:
         return a.line == b.line and b.start < a.start + len(a.original) and a.start < b.start + len(b.original)
 
-    clear = [p for p in kept if not any(o != p and overlaps(o, p) for o in kept)]
+    # By position in `kept`, as TermCorrector.valid does.
+    clear = [p for i, p in enumerate(kept) if not any(j != i and overlaps(o, p) for j, o in enumerate(kept))]
     return sorted(clear, key=lambda p: (p.line, p.start))
 
 
@@ -250,6 +305,9 @@ def settle(lines: list[str], patches: list[Patch], confirmed: set[str]) -> Outco
         result = ""
         cursor = 0
         for p in here:
+            end = p.start + len(p.original)
+            if p.start < cursor or end > len(text):
+                continue  # valid() leaves no overlaps; skip one that gets through, as the app does
             result += text[cursor : p.start]
             moved = replace(p, start=len(result))
             if p.confidence == "high" and p.suggested in confirmed:
@@ -258,6 +316,6 @@ def settle(lines: list[str], patches: list[Patch], confirmed: set[str]) -> Outco
             else:
                 result += p.original
                 suggestions.append(moved)
-            cursor = p.start + len(p.original)
+            cursor = end
         out[index] = result + text[cursor:]
     return Outcome(out, applied, suggestions)

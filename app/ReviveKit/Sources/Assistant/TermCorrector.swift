@@ -35,7 +35,9 @@ public struct TermSpot: Equatable, Sendable {
     }
 }
 
-/// `original` at `start` (Unicode scalars) in line `line` should read `suggested`.
+/// `original` at `start` (Unicode scalars) in line `line` should read `suggested`. Equal only when
+/// the texts are the same as written (Unicode scalars), not when Swift finds them canonically
+/// equivalent: 「Kilo」 with K and with the Kelvin sign are different patches.
 public struct TermPatch: Equatable, Sendable {
     public var line: Int
     public var start: Int
@@ -49,6 +51,11 @@ public struct TermPatch: Equatable, Sendable {
         self.original = original
         self.suggested = suggested
         self.confidence = confidence
+    }
+
+    public static func == (a: TermPatch, b: TermPatch) -> Bool {
+        a.line == b.line && a.start == b.start && a.confidence == b.confidence
+            && TermCorrector.same(a.original, b.original) && TermCorrector.same(a.suggested, b.suggested)
     }
 }
 
@@ -230,15 +237,17 @@ public struct TermCorrector: Sendable {
 
     // MARK: what comes back
 
-    /// One entry of `patches` as the model wrote it; a field of the wrong type is nil.
-    struct RawPatch: Decodable, Equatable {
+    /// One entry of `patches` as the model wrote it; a field of the wrong type is nil. `line` and
+    /// `start` are integers only as written without a fraction or exponent (`StrictJSON`).
+    struct RawPatch: Equatable {
         var line: Int?
         var start: Int?
         var original: String?
         var suggested: String?
         var confidence: String?
 
-        init(line: Int?, start: Int?, original: String?, suggested: String?, confidence: String?) {
+        init(line: Int? = nil, start: Int? = nil, original: String? = nil, suggested: String? = nil,
+             confidence: String? = nil) {
             self.line = line
             self.start = start
             self.original = original
@@ -246,26 +255,28 @@ public struct TermCorrector: Sendable {
             self.confidence = confidence
         }
 
-        init(from decoder: Decoder) throws {
-            guard let c = try? decoder.container(keyedBy: Key.self) else { return }
-            line = try? c.decode(Int.self, forKey: .line)
-            start = try? c.decode(Int.self, forKey: .start)
-            original = try? c.decode(String.self, forKey: .original)
-            suggested = try? c.decode(String.self, forKey: .suggested)
-            confidence = try? c.decode(String.self, forKey: .confidence)
+        init(_ entry: StrictJSON) {
+            func integer(_ key: String) -> Int? {
+                if case .integer(let value)? = entry[key] { return value }
+                return nil
+            }
+            func string(_ key: String) -> String? {
+                if case .string(let value)? = entry[key] { return value }
+                return nil
+            }
+            self.init(line: integer("line"), start: integer("start"), original: string("original"),
+                      suggested: string("suggested"), confidence: string("confidence"))
         }
 
-        private enum Key: String, CodingKey {
-            case line, start, original, suggested, confidence
+        static func == (a: RawPatch, b: RawPatch) -> Bool {
+            a.line == b.line && a.start == b.start && same(a.original, b.original)
+                && same(a.suggested, b.suggested) && same(a.confidence, b.confidence)
         }
-    }
-
-    private struct Reply: Decodable {
-        var patches: [RawPatch]
     }
 
     /// The `patches` of a reply: the JSON object from the first `{` to the last `}` after any
-    /// `<think>` block. Nil when there is no such object or it has no `patches` array; then
+    /// `<think>` block, read by `StrictJSON` (the backend's `parse` reads it by the same rules).
+    /// Nil when there is no such object, it cannot be read, or it has no `patches` array; then
     /// nothing is changed.
     static func parse(_ reply: String) -> [RawPatch]? {
         let scalars = Array(ChatClient.stripThinking(reply).unicodeScalars)
@@ -274,7 +285,8 @@ public struct TermCorrector: Sendable {
         }
         var json = String.UnicodeScalarView()
         json.append(contentsOf: scalars[start...end])
-        return (try? JSONDecoder().decode(Reply.self, from: Data(String(json).utf8)))?.patches
+        guard case .array(let entries)? = StrictJSON.read(String(json))?["patches"] else { return nil }
+        return entries.map(RawPatch.init)
     }
 
     /// The patches that hold, in (line, start) order. A patch is kept only when it names a place
@@ -308,13 +320,15 @@ public struct TermCorrector: Sendable {
                 kept.append(new)
             }
         }
-        let clear = kept.filter { patch in
-            !kept.contains { other in
-                other != patch && other.line == patch.line
-                    && other.start < patch.start + patch.original.unicodeScalars.count
-                    && patch.start < other.start + other.original.unicodeScalars.count
+        // By position in `kept`, never by value: two patches can be equal as Swift strings
+        // (canonically equivalent) and still both be kept, being different as written.
+        let clear = kept.indices.filter { i in
+            !kept.indices.contains { j in
+                i != j && kept[j].line == kept[i].line
+                    && kept[j].start < kept[i].start + kept[i].original.unicodeScalars.count
+                    && kept[i].start < kept[j].start + kept[j].original.unicodeScalars.count
             }
-        }
+        }.map { kept[$0] }
         return clear.sorted { ($0.line, $0.start) < ($1.line, $1.start) }
     }
 
@@ -332,6 +346,10 @@ public struct TermCorrector: Sendable {
             var result = String.UnicodeScalarView()
             var cursor = 0
             for patch in here {
+                // `valid` leaves no overlaps; should one get through, skip it rather than cut
+                // `text` backwards.
+                let end = patch.start + patch.original.unicodeScalars.count
+                guard patch.start >= cursor, end <= text.count else { continue }
                 result.append(contentsOf: text[cursor..<patch.start])
                 var moved = patch
                 moved.start = result.count
@@ -342,7 +360,7 @@ public struct TermCorrector: Sendable {
                     result.append(contentsOf: patch.original.unicodeScalars)
                     suggestions.append(moved)
                 }
-                cursor = patch.start + patch.original.unicodeScalars.count
+                cursor = end
             }
             result.append(contentsOf: text[cursor...])
             out[index] = String(result)
@@ -350,8 +368,16 @@ public struct TermCorrector: Sendable {
         return TermCorrection(lines: out, applied: applied, suggestions: suggestions)
     }
 
-    private static func same(_ a: String, _ b: String) -> Bool {
+    static func same(_ a: String, _ b: String) -> Bool {
         a.unicodeScalars.elementsEqual(b.unicodeScalars)
+    }
+
+    static func same(_ a: String?, _ b: String?) -> Bool {
+        switch (a, b) {
+        case (nil, nil): true
+        case let (a?, b?): same(a, b)
+        default: false
+        }
     }
 
     private static func lower(_ a: TermConfidence, _ b: TermConfidence) -> TermConfidence {

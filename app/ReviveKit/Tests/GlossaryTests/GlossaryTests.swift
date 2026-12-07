@@ -410,10 +410,17 @@ struct GlossaryPackTests {
 /// 已确认词条 (ADR-015 item 8): what the AI adjudication may write in without a person looking.
 struct ConfirmedTermTests {
     @Test func learnedTermsNeedAConfirmation() {
+        // learned and legacy (the old 纠错词库 learned its rows the same way) wait for one confirmation.
         for source in EntrySource.allCases {
             let term = GlossaryTerm(canonical: "聚合平台", kind: .term, source: source, createdAt: t0)
-            #expect(term.isConfirmed == (source != .learned), "\(source)")
+            #expect(term.isConfirmed == (source == .manual || source == .imported), "\(source)")
+            let once = GlossaryTerm(canonical: "聚合平台", kind: .term, source: source, confirmedCount: 1, createdAt: t0)
+            #expect(once.isConfirmed, "\(source)")
         }
+        // A migrated term stays unconfirmed; its old aliases still force-replace as before.
+        let migrated = try? Glossary.migrating(corrections: [("张经", "章经", t0)], now: t0)
+        #expect(migrated?.term(canonical: "章经")?.isConfirmed == false)
+        #expect(migrated?.applyForced(to: "跟张经确认") == "跟章经确认")
         var glossary = Glossary()
         #expect(throws: Never.self) { try glossary.learn(wrong: "就和平台", right: "聚合平台", now: t0) }
         #expect(glossary.term(canonical: "聚合平台")?.isConfirmed == false)

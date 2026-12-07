@@ -12,42 +12,43 @@ struct PromptFixtureTests {
         .deletingLastPathComponent()
         .appendingPathComponent("Fixtures/prompts")
 
-    private func fixture(_ name: String) throws -> String {
-        try String(contentsOf: Self.folder.appendingPathComponent(name), encoding: .utf8)
+    /// The fixture's bytes. Compared as UTF-8 bytes, not as Swift strings: `==` on String holds
+    /// for canonically equivalent text (é and e + U+0301), and the backend sends bytes.
+    private func fixture(_ name: String) throws -> Data {
+        try Data(contentsOf: Self.folder.appendingPathComponent(name))
+    }
+
+    private func matches(_ text: String, _ name: String) throws -> Bool {
+        Data(text.utf8) == (try fixture(name))
     }
 
     @Test func systemPromptsMatch() throws {
-        #expect(Summarizer.systemPrompt(fixedScene: nil) == (try fixture("system-auto.txt")))
-        #expect(Summarizer.systemPrompt(fixedScene: .meeting) == (try fixture("system-meeting.txt")))
-        #expect(Summarizer.systemPrompt(fixedScene: nil, profession: " 律师 ")
-            == (try fixture("system-auto-profession.txt")))
-        #expect(Summarizer.systemPrompt(fixedScene: nil, depth: .concise) == (try fixture("system-concise.txt")))
-        #expect(Summarizer.systemPrompt(fixedScene: nil, depth: .detailed) == (try fixture("system-detailed.txt")))
-        #expect(Summarizer.systemPrompt(fixedScene: .meeting, profession: "产品经理", depth: .detailed)
-            == (try fixture("system-meeting-detailed-profession.txt")))
+        #expect(try matches(Summarizer.systemPrompt(fixedScene: nil), "system-auto.txt"))
+        #expect(try matches(Summarizer.systemPrompt(fixedScene: .meeting), "system-meeting.txt"))
+        #expect(try matches(Summarizer.systemPrompt(fixedScene: nil, profession: " 律师 "), "system-auto-profession.txt"))
+        #expect(try matches(Summarizer.systemPrompt(fixedScene: nil, depth: .concise), "system-concise.txt"))
+        #expect(try matches(Summarizer.systemPrompt(fixedScene: nil, depth: .detailed), "system-detailed.txt"))
+        #expect(try matches(Summarizer.systemPrompt(fixedScene: .meeting, profession: "产品经理", depth: .detailed), "system-meeting-detailed-profession.txt"))
     }
 
     @Test func requestPartsMatch() throws {
-        #expect(Summarizer.chunkPrompt(index: 2) == (try fixture("chunk-2.txt")))
-        #expect(Summarizer.chunkNotes(["第一段的要点", "第二段的要点"]) == (try fixture("chunk-notes.txt")))
-        #expect(Summarizer.userMessage(material: "第一句。\n第二句。", durationMs: 3_900_000)
-            == (try fixture("user-65min.txt")))
-        #expect(Summarizer.retitlePrompt == (try fixture("retitle.txt")))
-        #expect(Summarizer.retitleMessage(material: "周会\n下周三上线。", current: "2026-11-20 09:30")
-            == (try fixture("retitle-user.txt")))
+        #expect(try matches(Summarizer.chunkPrompt(index: 2), "chunk-2.txt"))
+        #expect(try matches(Summarizer.chunkNotes(["第一段的要点", "第二段的要点"]), "chunk-notes.txt"))
+        #expect(try matches(Summarizer.userMessage(material: "第一句。\n第二句。", durationMs: 3_900_000), "user-65min.txt"))
+        #expect(try matches(Summarizer.retitlePrompt, "retitle.txt"))
+        #expect(try matches(Summarizer.retitleMessage(material: "周会\n下周三上线。", current: "2026-11-20 09:30"), "retitle-user.txt"))
     }
 
     /// The term-correction prompt and a user message with every escape (TermCorrector; backend
     /// revive_api/term_correction.py). term-correct-cases.json is checked by TermCorrectorTests.
     @Test func termCorrectionMatches() throws {
-        #expect(TermCorrector.systemPrompt == (try fixture("term-correct-system.txt")))
+        #expect(try matches(TermCorrector.systemPrompt, "term-correct-system.txt"))
         let t0 = Date(timeIntervalSince1970: 0)
         let terms = [GlossaryTerm(canonical: "领英", kind: .term, note: "职场社交平台", source: .manual, createdAt: t0),
                      GlossaryTerm(canonical: "Claude", kind: .term, note: "AI 模型", source: .imported, createdAt: t0)]
         let lines = ["他说\"cloud\"\\很好\t用", "第二行\n换行\u{1}和 \u{E9} e\u{301} 😀", "跟 cloud 聊聊"]
         let spots = [TermSpot(line: 0, start: 3, original: "cloud", candidates: ["Claude"]),
                      TermSpot(line: 2, start: 2, original: "cloud", candidates: ["Claude", "领英"])]
-        #expect(TermCorrector.userMessage(lines: lines, spots: spots, terms: terms)
-            == (try fixture("term-correct-user.txt")))
+        #expect(try matches(TermCorrector.userMessage(lines: lines, spots: spots, terms: terms), "term-correct-user.txt"))
     }
 }

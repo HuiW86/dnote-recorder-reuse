@@ -194,6 +194,51 @@ struct TermCorrectorTests {
         #expect(TermCorrector.valid(decomposed, lines: lines, spots: spots).count == 1)
     }
 
+    /// Two spellings of one place that Swift's `==` finds equal (K and the Kelvin sign U+212A are
+    /// canonically equivalent) but that are different as written: both are kept as candidates,
+    /// they overlap, so both are dropped. Comparing them by value once kept both and cut the line
+    /// backwards (`4..<0`).
+    @Test func equivalentSpellingsAtOnePlaceAreBothDropped() {
+        let kelvin = "\u{212A}ilo"
+        #expect(kelvin == "Kilo" && !TermCorrector.same(kelvin, "Kilo"))
+        let lines = ["kilo 来了"]
+        let spots = [TermSpot(line: 0, start: 0, original: "kilo", candidates: ["Kilo", kelvin])]
+        let raw = TermCorrector.parse(reply(patch(0, 0, "kilo", "Kilo"), patch(0, 0, "kilo", kelvin)))!
+        let valid = TermCorrector.valid(raw, lines: lines, spots: spots)
+        #expect(valid.isEmpty)
+        let result = TermCorrector.settle(lines, patches: valid) { _ in true }
+        #expect(result.lines.map { Array($0.utf8) } == lines.map { Array($0.utf8) })
+        // Patches are equal only as written.
+        #expect(TermPatch(line: 0, start: 0, original: "kilo", suggested: "Kilo", confidence: .high)
+            != TermPatch(line: 0, start: 0, original: "kilo", suggested: kelvin, confidence: .high))
+    }
+
+    /// `settle` is given patches from `valid`, which has no overlaps; given overlapping or
+    /// out-of-line patches anyway, it skips them instead of trapping.
+    @Test func settleSkipsPatchesItCannotPlace() {
+        let lines = ["kilo 来了"]
+        let patches = [TermPatch(line: 0, start: 0, original: "kilo", suggested: "Kilo", confidence: .high),
+                       TermPatch(line: 0, start: 2, original: "lo 来", suggested: "x", confidence: .high),
+                       TermPatch(line: 0, start: 6, original: "了了", suggested: "y", confidence: .high)]
+        let result = TermCorrector.settle(lines, patches: patches) { _ in true }
+        #expect(Array(result.lines[0].unicodeScalars) == Array("Kilo 来了".unicodeScalars))
+        #expect(result.applied == [patches[0]])
+        #expect(result.suggestions.isEmpty)
+    }
+
+    /// A term migrated from the old 纠错词库 was learned automatically too: the AI only suggests
+    /// it until the user confirms it once (prd.md §5.15).
+    @Test func legacyTermsAreSuggestedUntilConfirmed() async throws {
+        let lines = ["跟张经确认。"]
+        for (confirmed, applied) in [(0, false), (1, true)] {
+            let (corrector, config, _) = corrector([reply(patch(0, 1, "张经", "章经"))])
+            let terms = [term("章经", .person, source: .legacy, confirmed: confirmed, aliases: ["张经"])]
+            let result = try await corrector.correct(lines, terms: terms, config: config)
+            #expect(result.lines == [applied ? "跟章经确认。" : "跟张经确认。"], "\(confirmed)")
+            #expect(result.applied.count == (applied ? 1 : 0) && result.suggestions.count == (applied ? 0 : 1))
+        }
+    }
+
     // MARK: the backend's cases (term-correct-cases.json)
 
     private struct Cases: Decodable {
@@ -232,8 +277,19 @@ struct TermCorrectorTests {
             var result: Result
         }
 
+        struct Raw: Decodable {
+            var line, start: Int?
+            var original, suggested, confidence: String?
+        }
+
+        struct ParseSample: Decodable {
+            var reply: String
+            var patches: [Raw]?
+        }
+
         var terms: [Term]
         var cases: [Case]
+        var parse: [ParseSample]
     }
 
     /// The backend's term_correction.py ran these; the app must send the same messages and come
@@ -250,13 +306,13 @@ struct TermCorrectorTests {
             list.map { TermPatch(line: $0.line, start: $0.start, original: $0.original, suggested: $0.suggested,
                                  confidence: $0.confidence) }
         }
-        #expect(fixture.cases.count == 5)
+        #expect(fixture.cases.count == 7)
         for c in fixture.cases {
             let spots = c.spots.map { TermSpot(line: $0.line, start: $0.start, original: $0.original,
                                                candidates: $0.candidates) }
             let batches = TermCorrector.batches(spots)
-            #expect(batches.map { TermCorrector.userMessage(lines: c.lines, spots: $0, terms: terms) } == c.messages,
-                    "\(c.name)")
+            #expect(utf8(batches.map { TermCorrector.userMessage(lines: c.lines, spots: $0, terms: terms) })
+                    == utf8(c.messages), "\(c.name)")
             var found: [TermPatch] = []
             var unread = 0
             for (batch, reply) in zip(batches, c.replies) {
@@ -267,11 +323,31 @@ struct TermCorrectorTests {
                 }
             }
             let result = TermCorrector.settle(c.lines, patches: found) { confirmed.contains($0) }
-            #expect(result.lines == c.result.lines, "\(c.name)")
+            #expect(utf8(result.lines) == utf8(c.result.lines), "\(c.name)")
             #expect(result.applied == patches(c.result.applied), "\(c.name)")
             #expect(result.suggestions == patches(c.result.suggestions), "\(c.name)")
             #expect(unread == c.result.unreadReplies, "\(c.name)")
         }
+    }
+
+    /// The backend's json.loads and the app's StrictJSON read the same replies the same way: an
+    /// integer written `0.0`, a duplicate key, NaN, a lone surrogate, too deep nesting.
+    @Test func backendParsesTheSame() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/prompts/term-correct-cases.json")
+        let fixture = try JSONDecoder().decode(Cases.self, from: Data(contentsOf: url))
+        #expect(fixture.parse.count >= 30)
+        for sample in fixture.parse {
+            let expected = sample.patches?.map {
+                TermCorrector.RawPatch(line: $0.line, start: $0.start, original: $0.original,
+                                       suggested: $0.suggested, confidence: $0.confidence)
+            }
+            #expect(TermCorrector.parse(sample.reply) == expected, "\(sample.reply.debugDescription)")
+        }
+    }
+
+    private func utf8(_ texts: [String]) -> [[UInt8]] {
+        texts.map { Array($0.utf8) }
     }
 
     @Test func promptKeepsTheRules() {
