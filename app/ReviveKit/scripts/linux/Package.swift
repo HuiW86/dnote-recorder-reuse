@@ -31,7 +31,7 @@ let package = Package(
         .target(name: "LibraryTools", dependencies: ["Library", "MeetingDocuments", "ThreadingShim"]),
         .executableTarget(name: "revive", dependencies: ["Library", "LibraryTools"]),
         // Without CloudTranscriber, which needs the audio modules (Player, Transcription).
-        .target(name: "Assistant", dependencies: ["Library"], exclude: ["CloudTranscriber.swift"]),
+        .target(name: "Assistant", dependencies: ["Library", "Glossary"], exclude: ["CloudTranscriber.swift"]),
         .target(name: "CardTestSupport", dependencies: ["CardProtocol", "CardLink"], path: "Tests/CardTestSupport",
                 exclude: ["SyntheticOpus.swift"]),
         .testTarget(name: "CardProtocolTests", dependencies: ["CardProtocol", "CardTestSupport"],
@@ -46,7 +46,7 @@ let package = Package(
         .testTarget(name: "AIRouteTests", dependencies: ["AIRoute"]),
         .testTarget(name: "GlossaryTests", dependencies: ["Glossary"], exclude: ["Fixtures"]),
         .testTarget(name: "LibraryToolsTests", dependencies: ["Library", "LibraryTools"]),
-        .testTarget(name: "AssistantTests", dependencies: ["Library", "Assistant"],
+        .testTarget(name: "AssistantTests", dependencies: ["Library", "Glossary", "Assistant"],
                     exclude: ["CloudTranscriberTests.swift", "Fixtures"]),
         .testTarget(name: "SyncEngineTests", dependencies: [
             "CardProtocol", "CardLink", "CardService", "DeviceSource", "Library", "SyncEngine", "CardTestSupport",

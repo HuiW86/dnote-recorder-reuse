@@ -193,7 +193,8 @@ final class Dictation {
             defer { try? FileManager.default.removeItem(at: wav) }
             try OpusDecoder.writeWAV(packets: OggOpus.frames(fromRaw: audio), to: wav)
             let samples = try QwenASR.loadMono16k(wav)
-            var text = try await QwenASR.shared.transcribe(samples: samples, serverPath: store.settings.llamaServerPath)
+            var text = try await QwenASR.shared.transcribe(samples: samples, serverPath: store.settings.llamaServerPath,
+                                                           context: store.settings.qwenContext)
             guard !text.isEmpty else { store.addLog("语音输入：没识别出文字"); flash(.failed(String(localized: "没听清"))); return }
             if store.settings.dictationPolish, store.analysisAvailable {
                 let raw = text

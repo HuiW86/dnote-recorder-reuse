@@ -329,4 +329,23 @@ struct GlossaryStorageTests {
         #expect(try lib.transcript(recordingId: id)?.segments.map(\.text) == ["汇款率还在排查"])
         #expect(try lib.glossary().terms.isEmpty)
     }
+
+    // MARK: hotwords (T-M2-55)
+
+    /// Transcribers read the hotwords from the stored glossary: only terms with the hint on,
+    /// people first; none when the glossary is empty, and a learned mapping is a hotword at once.
+    @Test func hotwordsComeFromTheStoredGlossary() throws {
+        let (lib, root) = try makeLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        #expect(lib.hotwords(.onDevice).isEmpty)
+        try lib.updateGlossary { glossary in
+            try glossary.addTerm(canonical: "聚合平台", kind: .term, now: time(1))
+            try glossary.addTerm(canonical: "林晓", kind: .person, now: time(0))
+            try glossary.addTerm(canonical: "回款率", kind: .term, now: time(2))
+            try glossary.update(canonical: "回款率", asrHint: false, now: time(2))
+        }
+        #expect(lib.hotwords(.onDevice) == ["林晓", "聚合平台"])
+        try lib.updateGlossary { try $0.learn(wrong: "克劳德", right: "Claude", now: time(3)) }
+        #expect(lib.hotwords(.onDevice) == ["林晓", "Claude", "聚合平台"])
+    }
 }

@@ -39,14 +39,14 @@ let package = Package(
         .target(name: "Player", dependencies: ["Library"]),
         // On-device speech recognition of stored recordings (features.md X9). Offline: no
         // networking, enforced by scripts/check-m1-rules.sh like the M1 modules.
-        .target(name: "Transcription", dependencies: ["Library", "Player"]),
+        .target(name: "Transcription", dependencies: ["Library", "Player", "Glossary"]),
         // Screen state for the SwiftUI app (no views): one session over the device stack,
         // onboarding, pairing, home and recording detail (product-spec.md). Tested against the fake card.
         .target(name: "AppModel", dependencies: ["MeetingDocuments", "CardLink", "CardService", "Library", "SyncEngine", "Player", "Glossary",
                                                  "Transcription", "Assistant", "LinkImport", "Account", "AIRoute"]),
         // Summaries through a service the user configures (features.md X11, G1; ADR-009). The one
         // module allowed to use the network: no device module may depend on it (CLAUDE.md rule 3).
-        .target(name: "Assistant", dependencies: ["Library", "Player", "Transcription"]),
+        .target(name: "Assistant", dependencies: ["Library", "Player", "Transcription", "Glossary"]),
         // Podcast links -> audio files (features.md X12). Uses the network, only for the link the
         // user pasted and Apple's podcast lookup; Foundation only, no other module. Like
         // Assistant, no device or offline module may depend on it (scripts/check-m1-rules.sh).
@@ -86,10 +86,10 @@ let package = Package(
             "CardProtocol", "CardLink", "CardService", "CardTestSupport", "DeviceSource",
         ]),
         .testTarget(name: "LibraryTests", dependencies: ["Library", "Glossary", "MeetingDocuments"]),
-        .testTarget(name: "TranscriptionTests", dependencies: ["Library", "Transcription"]),
+        .testTarget(name: "TranscriptionTests", dependencies: ["Library", "Glossary", "Transcription"]),
         .testTarget(
             name: "AssistantTests",
-            dependencies: ["Library", "Assistant", "Transcription", "Player", "CardProtocol", "CardTestSupport"],
+            dependencies: ["Library", "Glossary", "Assistant", "Transcription", "Player", "CardProtocol", "CardTestSupport"],
             // Read from the source tree by PromptFixtureTests; shared with the backend's tests.
             exclude: ["Fixtures"]
         ),

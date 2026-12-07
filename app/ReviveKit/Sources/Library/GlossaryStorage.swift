@@ -135,4 +135,10 @@ extension RecordingLibrary {
     public func updateGlossary<T>(_ change: (inout Glossary) throws -> T) throws -> T {
         try database.writer.write { db in try Glossary.change(db, change) }
     }
+
+    /// The glossary's hotwords for one engine (ADR-015 item 9). Empty when there are none or the
+    /// glossary cannot be read: a transcription never fails because of its hints.
+    public func hotwords(_ limits: HotwordLimits) -> [String] {
+        (try? glossary())?.hotwords(limits) ?? []
+    }
 }

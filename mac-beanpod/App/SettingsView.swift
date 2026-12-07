@@ -890,7 +890,7 @@ private struct VocabularyPane: View {
     }
 
     var body: some View {
-        let settings = store.settings
+        @Bindable var settings = store.settings
         PaneFrame {
             SettingsGroup(String(localized: "纠错词库"), footer: String(localized: "模型老是听错的人名、产品名、术语记在这里，以后转写出来会自动改成正确的写法。在文字稿里改一个词，也会记到这里。")) {
                 HStack(spacing: 10) {
@@ -922,6 +922,11 @@ private struct VocabularyPane: View {
                         }
                     }
                     .frame(height: min(CGFloat(settings.vocabulary.count) * 36, 288))
+                }
+            }
+            SettingsGroup(String(localized: "实验")) {
+                SettingRow(icon: "flask", title: String(localized: "本机 Qwen3‑ASR 转写时参考词库"), detail: String(localized: "把词库里的正确写法交给本机 Qwen3‑ASR 参考，可能让人名和术语认得更准，也可能让转写变慢或出错。系统语音识别和云端转写一直会参考词库，不受这个开关影响。")) {
+                    Toggle("本机 Qwen3‑ASR 转写时参考词库", isOn: $settings.qwenHotwords).labelsHidden().toggleStyle(.switch)
                 }
             }
         }
