@@ -2490,7 +2490,7 @@ struct TranscriptView: View {
             Text("把听错的词全部改掉").font(.headline)
             TextField("听错成了", text: $wrong).frame(width: 240)
             TextField("应该是", text: $right).frame(width: 240)
-            Toggle("记住，以后转写时自动改", isOn: $remember)
+            Toggle("记进词库，以后转写时提示这个词", isOn: $remember)
             Toggle("所有录音都改，不只这一条", isOn: $everywhere)
             HStack {
                 Spacer()
@@ -2513,7 +2513,7 @@ struct TranscriptView: View {
             Spacer()
             Button("全部替换并记住") {
                 let n = store.replaceWord(fix.wrong, with: fix.right, in: recording.id, everywhere: true, remember: true)
-                store.toast("checkmark.circle.fill", String(localized: "又改了 \(n) 处，以后会自动改"))
+                store.toast("checkmark.circle.fill", String(localized: "又改了 \(n) 处，已记进词库"))
                 store.pendingFix = nil
             }
             .buttonStyle(.borderedProminent)

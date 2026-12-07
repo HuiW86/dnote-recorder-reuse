@@ -453,7 +453,7 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
 
 ### 5.15 `glossary_term` 与 `glossary_alias`（术语与人名词库，X23，ADR-015）
 
-**状态**：下面的字段和规则已在 `Glossary` 模块实现（ReviveKit，只用 Foundation，`Glossary` 值类型上的方法）；iPhone 和 ReviveMac 的表与从 `correction` 迁移已在 `Library` 实现（迁移 `v19`，`GlossaryStorage.swift`：整份读出、用 `Glossary` 的方法改、在一个事务里写回）。转写期热词已接到各转写入口（`Glossary` 的 `Hotwords`，见下面「热词」）。mac-beanpod 的 JSON 存储和 `vocabulary` 迁移还没做。
+**状态**：下面的字段和规则已在 `Glossary` 模块实现（ReviveKit，只用 Foundation，`Glossary` 值类型上的方法）；iPhone 和 ReviveMac 的表与从 `correction` 迁移已在 `Library` 实现（迁移 `v19`，`GlossaryStorage.swift`：整份读出、用 `Glossary` 的方法改、在一个事务里写回）。转写期热词已接到各转写入口（`Glossary` 的 `Hotwords`，见下面「热词」）。mac-beanpod 的 JSON 存储和 `vocabulary` 迁移已实现（`mac-beanpod/Shared/GlossaryFile.swift`，见下面「mac-beanpod 的存储」）。
 
 取代 §5.10 的 `correction`。只在本机；mac-beanpod 用同样的字段，存在它自己的 JSON 库里。「ASR 热词提示」管整个词条；「强制替换」管每一个错写，所以旧数据和新学到的错写可以挂在同一个词条下，各自保持各自的行为。
 
@@ -508,8 +508,14 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
   - 各引擎的上限（`HotwordLimits`）：本机识别 `contextualStrings` 最多 100 条；OpenAI 兼容接口的 `prompt` 最多 50 条、100 字，用「、」连起来；Qwen3-ASR 的 system 上下文（mac-beanpod 的实验开关，默认关）最多 100 条、500 字。
   - 没有热词时不设 `contextualStrings`、不发 `prompt` 字段、不加 system 消息，请求与没有词库时逐字节一样。
   - OpenAI 兼容接口回 4xx 拒收（401、403、404、408、413、429 除外）时去掉 `prompt` 重试一次，之后仍按原来的规则在 400、422 时退回不带 `verbose_json` 的请求。小米 MiMo 不带热词。
-  - mac-beanpod 还没有结构化词库，先用纠错词库里的正确写法（最近记住的在前）作热词。
+  - mac-beanpod 与 iPhone 一样取 `Glossary.hotwordTerms`（`AppSettings.hotwords`）。
   - 后端：`Transcriber.transcribe(..., hotwords=())`，关键字参数，默认空；替身引擎忽略它，真实引擎由 #12 选定后接到它的热词表。
+
+- **mac-beanpod 的存储**：整份词库存在录音库文件夹里的 `glossary.json`（`{"version": 1, "terms": [...]}`，字段同上，日期是带毫秒的 ISO 8601），原子写盘；改动都经 `Glossary` 的方法，先写盘、写成了才生效。
+  - 启动时没有 `glossary.json` 才迁移：UserDefaults 的 `vocabulary` 按列表顺序经 `Glossary.migrating(vocabulary:)` 变成 `legacy`、强制替换的错写，马上写盘。之后清空词库留下的是空文件，旧词不会再被迁回来。
+  - `vocabulary` 键原样保留一个版本，不再写入。迁移时 `right` 为空的行跳过（标准写法不能为空），同一个 `wrong`（按原样）只取第一行（之前的行已把它全部换掉），都不让迁移失败。
+  - `glossary.json` 读不了（格式坏了，或是更新版本写的）时改名为 `glossary.unreadable-<时间>.json` 留着，从空词库开始，不再迁移旧 `vocabulary`；挪不开时这次的改动只在内存里，不覆盖原文件。
+  - 转写落库前的替换（`Pipeline.applyVocabulary`）改为 `Glossary.applyForced`；文字稿里改词「记住」走 `Glossary.learn`；设置的「词库」页手动添加时由用户选「自动替换」，可逐个错写开关、删除。
 
 ### 5.16 `review_flag`（待核对的项，计划中，X23）
 

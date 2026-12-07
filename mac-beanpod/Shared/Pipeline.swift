@@ -6,6 +6,7 @@ import UIKit
 #endif
 import BeanKit
 import Foundation
+import Glossary
 import MeetingDocuments
 
 /// Which engine a (re)transcription asks for. `.automatic` follows the engine chosen in Settings;
@@ -372,8 +373,10 @@ extension BeanStore {
 
     // MARK: 文字稿的修改
 
+    /// 转写落库前的强制替换（X23，prd.md §5.15）：只换开着「强制替换」的错写，按 `position` 依次换。
+    /// 迁来的旧纠错词库都开着，顺序照原来的列表，结果和以前逐字相同；改一句新学到的不在其中。
     func applyVocabulary(_ text: String) -> String {
-        settings.vocabulary.reduce(text) { $0.replacingOccurrences(of: $1.wrong, with: $1.right) }
+        settings.glossary.applyForced(to: text)
     }
 
     /// 用户手动改了一句。如果只是把一个词换成了另一个词，就问他要不要全部替换并记住。
@@ -424,12 +427,16 @@ extension BeanStore {
                 recordings[i].transcript = t.replacingOccurrences(of: wrong, with: right)
             }
         }
-        if remember {
-            settings.vocabulary.removeAll { $0.wrong == wrong }
-            settings.vocabulary.append(.init(wrong: wrong, right: right))
-        }
+        if remember { learn(wrong: wrong, right: right) }
         saveLibrary()
         return count
+    }
+
+    /// 改一句学到的「错的 → 对的」记进词库（ADR-015 第 4 条）：新错写 `source = learned`、不强制替换，
+    /// 只做热词和候选；已经指向同一个写法时什么都不变；原来指向别处的移过来并关掉强制替换。
+    func learn(wrong: String, right: String, now: Date = .now) {
+        do { try settings.changeGlossary { try $0.learn(wrong: wrong, right: right, now: now) } }
+        catch { addLog("「\(wrong) → \(right)」没能记进词库：\(error.localizedDescription)") }
     }
 
     // MARK: 说话人
