@@ -610,11 +610,10 @@ def parse_summary(path: Path) -> Summary:
 
 
 def hide_ordinary(text: str) -> str:
-    """A summary body with each {{词}} (a hit a person checked and found to be no name) hidden."""
-    out = _ORDINARY.sub(lambda m: _HIDDEN * max(1, len(m.group(1))), text)
-    if "{{" in out or "}}" in out:
-        raise ValueError("summary: unclosed {{ or stray }} in an ordinary-word mark")
-    return out
+    """A summary body with each {{词}} (a hit a person checked and found to be no name) hidden.
+    Braces that are no such mark (a JSON example, a mistyped mark) stay as they are, so a name
+    in them is still counted."""
+    return _ORDINARY.sub(lambda m: _HIDDEN * max(1, len(m.group(1))), text)
 
 
 def summary_fabrications(reference: str, summary: Summary, names: list[str],

@@ -552,8 +552,18 @@ def test_ordinary_words_a_person_marked_in_a_summary_are_not_names(tmp_path):
     assert T.summary_fabrications("早上的阳光照进办公室。", s, names, []) == ["初雾"]
     s = _summary(tmp_path, "o.md", "# t\n\n{{晨光}}照进办公室。\n")
     assert T.summary_fabrications("早上的阳光照进办公室。", s, names, []) == []
-    with pytest.raises(ValueError, match="ordinary-word"):
-        _summary(tmp_path, "o.txt", "{{晨光照进办公室。")
+    # A mistyped mark hides nothing: the hit is still counted.
+    s = _summary(tmp_path, "o.txt", "{{晨光照进办公室。")
+    assert T.summary_fabrications("早上的阳光照进办公室。", s, names, []) == ["晨光"]
+
+
+def test_json_examples_in_a_summary_are_not_marks(tmp_path):
+    summary = {"summary": '{{晨光}}照进办公室。配置示例为 {"audio":{"enabled":true}}。'}
+    s = _summary(tmp_path, "cfg.json", json.dumps(summary, ensure_ascii=False))
+    assert T.summary_fabrications("早上的阳光照进办公室。配置启用音频。", s, ["晨光"], []) == []
+    summary = {"summary": '早上的阳光照进办公室。配置示例为 {"audio":{"enabled":true}}。'}
+    s = _summary(tmp_path, "cfg2.json", json.dumps(summary, ensure_ascii=False))
+    assert T.summary_fabrications("早上的阳光照进办公室。配置启用音频。", s, ["晨光"], []) == []
 
 
 def test_summary_hits_are_listed_for_a_person_to_check(tmp_path, capsys):
