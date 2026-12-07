@@ -1,9 +1,13 @@
 import BeanKit
 import SwiftUI
 
-/// 设备页里的「得到录音卡」（设计稿 design/ui/ui_card_device.png）。
+/// 设备页里的「得到 AI 录音卡」（设计稿 design/ui/ui_card_device.png）。
 /// 卡里的录音在这里列出来：已经在录音库的、正在下载的、还没下载的；可以单条下载、全部下载、从卡上删除。
 struct CardPanel: View {
+    /// The same name in every state (#199).
+    static var title: String { String(localized: "得到 AI 录音卡") }
+    static var hint: String { String(localized: "打开得到 AI 录音卡放在电脑旁；若手机连着它，请先关掉手机蓝牙。") }
+
     @Environment(BeanStore.self) private var store
     @Environment(Navigator.self) private var nav
     @State private var deleting: GetSeedFile?
@@ -21,17 +25,12 @@ struct CardPanel: View {
         case .ready: connected(card)
         case .connecting:
             Card {
-                HStack(spacing: 12) {
-                    CardGlyph(size: 40)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("得到 AI 录音卡").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.warm900)
-                        HStack(spacing: 6) {
-                            ProgressView().controlSize(.mini)
-                            Text(card.waitingForKnownCard ? "正在等「\(card.name)」出现" : "正在连接…").font(.callout).foregroundStyle(.secondary)
-                        }
+                VStack(alignment: .leading, spacing: 12) {
+                    DeviceCardHeader(icon: Recording.Source.card.icon, title: Self.title, status: .busy,
+                                     statusText: card.waitingForKnownCard ? String(localized: "正在等「\(card.name)」出现") : String(localized: "正在连接…")) {
+                        Button("取消") { card.disconnect() }
                     }
-                    Spacer(minLength: 12)
-                    Button("取消") { card.disconnect() }
+                    DeviceCardHint(text: Self.hint)
                 }
             }
         case .off, .unauthorized:
@@ -39,31 +38,17 @@ struct CardPanel: View {
         case .idle, .scanning:
             Card {
                 VStack(alignment: .leading, spacing: 12) {
-                    HStack(alignment: .center, spacing: 12) {
-                        CardGlyph(size: 40)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("得到 AI 录音卡").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.warm900)
-                            HStack(spacing: 6) {
-                                if card.link == .scanning {
-                                    ProgressView().controlSize(.mini)
-                                } else {
-                                    Circle().fill(.secondary.opacity(0.5)).frame(width: 7, height: 7).accessibilityHidden(true)
-                                }
-                                Text(card.found.isEmpty
-                                     ? (card.link == .scanning ? String(localized: "正在找附近的得到录音卡…") : String(localized: "未连接"))
-                                     : String(localized: "发现 \(card.found.count) 张卡片"))
-                                    .font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                            }
-                        }
-                        Spacer(minLength: 12)
-                        Button(card.link == .scanning ? "停止搜索" : "重新搜索") {
+                    DeviceCardHeader(icon: Recording.Source.card.icon, title: Self.title,
+                                     status: card.link == .scanning ? .busy : .idle,
+                                     statusText: card.found.isEmpty
+                                         ? (card.link == .scanning ? String(localized: "正在搜索附近的得到 AI 录音卡…") : String(localized: "未连接"))
+                                         : String(localized: "发现 \(card.found.count) 张卡片")) {
+                        Button(card.link == .scanning ? "停止搜索" : "开始搜索") {
                             if card.link == .scanning { card.stopScan() } else { card.scanBriefly(seconds: 120) }
                         }
                     }
                     if card.found.isEmpty {
-                        Text("打开卡片；若手机上的得到 App 连着它，请先关掉手机蓝牙。")
-                            .font(.caption).foregroundStyle(.tertiary)
-                            .fixedSize(horizontal: false, vertical: true)
+                        DeviceCardHint(text: Self.hint)
                     } else {
                         VStack(spacing: 8) {
                             ForEach(card.found) { found in
@@ -88,20 +73,11 @@ struct CardPanel: View {
     @ViewBuilder private func connected(_ card: CardSync) -> some View {
         Card {
             VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .center, spacing: 14) {
-                    CardGlyph(size: 44)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("得到录音卡").font(.title3.bold())
-                        HStack(spacing: 6) {
-                            Circle().fill(Theme.ok).frame(width: 7, height: 7)
-                            Text("已连接 · \(card.name)").font(.callout).foregroundStyle(.secondary)
-                        }
-                    }
-                    Spacer()
+                DeviceCardHeader(icon: Recording.Source.card.icon, title: Self.title, status: .connected,
+                                 statusText: String(localized: "已连接 · \(card.name)")) {
                     Button("刷新") { card.refresh() }.disabled(card.listing || card.progress != nil)
                     Button("断开") { card.disconnect() }
                 }
-                .controlSize(.regular)
 
                 // 三个数，中间用细竖线隔开，各占三分之一
                 HStack(spacing: 0) {
@@ -215,5 +191,72 @@ struct CardGlyph: View {
             .frame(width: size, height: size)
             .background(Theme.warm100, in: .rect(cornerRadius: Theme.Radius.card))
             .accessibilityHidden(true)
+    }
+}
+
+/// One header for every hardware card on 设备与同步 (录音豆, 录音卡, 得到 AI 录音卡; #199): 40×40 icon
+/// tile, 15pt bold name that never changes with the state, a status line, and the actions on the right
+/// in the default button style (no card gets a highlighted button the others lack).
+struct DeviceCardHeader<Actions: View>: View {
+    let icon: String
+    let title: String
+    var badge: String? = nil
+    let status: DeviceCardStatus
+    let statusText: String
+    @ViewBuilder var actions: () -> Actions
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(status == .connected ? Theme.amber : Theme.warm700)
+                .frame(width: 40, height: 40)
+                .background(status == .connected ? Theme.amber.opacity(0.16) : Theme.warm100, in: .rect(cornerRadius: Theme.Radius.card))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(title).font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.warm900).lineLimit(1)
+                    if let badge {
+                        Text(badge)
+                            .font(.caption).foregroundStyle(.secondary)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Theme.warm100, in: .rect(cornerRadius: Theme.Radius.chip))
+                    }
+                }
+                HStack(spacing: 6) {
+                    if status == .busy {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Circle().fill(dot).frame(width: 7, height: 7).accessibilityHidden(true)
+                    }
+                    Text(statusText).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                        .contentTransition(.opacity)
+                }
+            }
+            Spacer(minLength: 12)
+            HStack(spacing: 8) { actions() }
+                .controlSize(.regular)
+        }
+    }
+
+    private var dot: Color {
+        switch status {
+        case .connected: Theme.ok
+        case .warning: Theme.amber
+        case .idle, .busy: .secondary.opacity(0.5)
+        }
+    }
+}
+
+/// A hardware card's state as its header shows it: grey dot, spinner, green dot (amber icon), amber dot.
+enum DeviceCardStatus { case idle, busy, connected, warning }
+
+/// The small grey line under a hardware card's header: how to wake the device, and to free it from the phone.
+struct DeviceCardHint: View {
+    let text: String
+    var body: some View {
+        Text(text)
+            .font(.caption).foregroundStyle(.tertiary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

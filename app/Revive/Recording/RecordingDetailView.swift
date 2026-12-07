@@ -6,18 +6,18 @@ import Player
 import SwiftUI
 import Transcription
 
-/// Content available from recording detail.
+/// Content available from recording detail, in the order the tab bar shows it (#199).
 enum DetailPane: String, CaseIterable, Identifiable {
-    case summary, transcript, rewrite, mindMap
+    case summary, mindMap, transcript, rewrite
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .summary: "纪要"
+        case .mindMap: "思维导图"
         case .transcript: "文字稿"
         case .rewrite: "改写"
-        case .mindMap: "思维导图"
         }
     }
 }

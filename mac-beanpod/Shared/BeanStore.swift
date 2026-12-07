@@ -170,7 +170,7 @@ final class BeanStore {
         var detail = ""
         var action: Action?
         enum Action: Equatable {
-            case retryTranscription(UInt32, cloud: Bool)
+            case retryTranscription(UInt32, route: TranscriptionRoute)
             case settings, device, download(UInt32), process(UInt32), screenPermission, micPermission
             var label: String {
                 switch self {
@@ -199,7 +199,7 @@ final class BeanStore {
         switch action {
         case .download(let id): download(id)
         case .process(let id): process(id)
-        case .retryTranscription(let id, let cloud): process(id, retranscribe: true, cloud: cloud)
+        case .retryTranscription(let id, let route): process(id, retranscribe: true, route: route)
         #if os(macOS)
         case .screenPermission:
             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
@@ -257,8 +257,8 @@ final class BeanStore {
     @ObservationIgnored var launchWorker = true
     /// 要重新转写的录音：旧文字稿留到新的转出来为止
     @ObservationIgnored var retranscribing: Set<UInt32> = []
-    /// 这几条重新转写时走云端（录音页「交给云端重转」），不管平时用哪个引擎。
-    @ObservationIgnored var viaCloud: Set<UInt32> = []
+    /// 这几条重新转写时指定了引擎（录音页「重新本地转写」「重新云端转写」），不管平时用哪个引擎。
+    @ObservationIgnored var transcriptionRoutes: [UInt32: TranscriptionRoute] = [:]
 
     private struct PullJob {
         let id: UInt32

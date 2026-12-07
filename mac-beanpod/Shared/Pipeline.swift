@@ -7,6 +7,17 @@ import UIKit
 import BeanKit
 import Foundation
 
+/// Which engine a (re)transcription asks for. `.automatic` follows the engine chosen in Settings;
+/// `.local` never sends audio anywhere, whatever Settings says; `.cloud` uses the cloud service.
+nonisolated enum TranscriptionRoute: Equatable {
+    case automatic, local, cloud
+}
+
+/// The engine that actually runs for one transcription.
+nonisolated enum TranscriptionEngine: Equatable {
+    case cloud, qwen, system
+}
+
 /// 录音下载之后的流水线：转写 → 判场景、出纪要。再加上知识库的检索、问答和导出。
 extension BeanStore {
     // MARK: 流水线
@@ -51,12 +62,27 @@ extension BeanStore {
         throw lastError
     }
 
+    /// Picks the engine for one transcription.
+    /// - `.local` stays on this Mac: Qwen when it is ready (unless Settings chose system recognition), else system recognition.
+    /// - `.cloud` / `.automatic` with Settings on cloud use the cloud service when it is configured, else fall back like before.
+    static func transcriptionEngine(route: TranscriptionRoute, preferred: AppSettings.Engine,
+                                    cloudConfigured: Bool, qwenReady: Bool) -> TranscriptionEngine {
+        switch route {
+        case .local:
+            return preferred != .apple && qwenReady ? .qwen : .system
+        case .cloud, .automatic:
+            if (route == .cloud || preferred == .cloud), cloudConfigured { return .cloud }
+            return preferred == .qwen && qwenReady ? .qwen : .system
+        }
+    }
+
     /// 转写并整理一条录音。已有文字稿时只重新整理。
-    func process(_ id: UInt32, retranscribe: Bool = false, cloud: Bool = false) {
+    /// `route` only matters when it transcribes: `.local` / `.cloud` override the engine chosen in Settings.
+    func process(_ id: UInt32, retranscribe: Bool = false, route: TranscriptionRoute = .automatic) {
         guard recordings.contains(where: { $0.id == id && $0.downloaded }), stages[id] == nil else { return }
         // 重新转写：旧文字稿先留着，新的转出来了再换；转失败了旧的还在
         if retranscribe { retranscribing.insert(id) }
-        if cloud { viaCloud.insert(id) }
+        transcriptionRoutes[id] = route == .automatic ? nil : route
         stages[id] = .queued
         workQueue.append(id)
         guard launchWorker, worker == nil else { return }
@@ -72,7 +98,7 @@ extension BeanStore {
                         await self.polishTranscript(next)
                     }
                     self.retranscribing.remove(next)
-                    self.viaCloud.remove(next)
+                    self.transcriptionRoutes[next] = nil
                     self.stages[next] = nil
                     guard completed else { continue }
                     // 外语素材：整理完顺手译成目标语言
@@ -190,7 +216,10 @@ extension BeanStore {
             do {
                 let segments: [Segment], engine: String
                 refreshASRAvailability()
-                if settings.engine == .cloud || viaCloud.contains(id), let asr = settings.asrConfig {
+                let route = transcriptionRoutes[id] ?? .automatic
+                let choice = Self.transcriptionEngine(route: route, preferred: settings.engine,
+                                                      cloudConfigured: settings.asrConfig != nil, qwenReady: asrAvailable)
+                if choice == .cloud, let asr = settings.asrConfig {
                     // 云端转写：录音会发给用户自己填的那家服务商
                     segments = try await CloudASR.transcribe(wavURL(id), config: asr, language: settings.language) { fraction in
                         Task { @MainActor [weak self] in
@@ -198,7 +227,7 @@ extension BeanStore {
                         }
                     }
                     engine = "云端 · \(asr.model)"
-                } else if settings.engine == .qwen, asrAvailable {
+                } else if choice == .qwen {
                     segments = try await QwenASR.shared.transcribe(wavURL(id), serverPath: settings.llamaServerPath) { fraction in
                         Task { @MainActor [weak self] in
                             if case .transcribing = self?.stages[id] { self?.stages[id] = .transcribing(fraction) }
@@ -206,7 +235,8 @@ extension BeanStore {
                     }
                     engine = QwenASR.displayName
                 } else {
-                    if settings.engine == .qwen {
+                    // Qwen was wanted (Settings, or a forced local run) but is not ready
+                    if settings.engine == .qwen || (route == .local && settings.engine == .cloud) {
                         toast("waveform", qwenFallbackReason, seconds: 8)
                         addLog(qwenFallbackReason)
                     }
@@ -231,7 +261,7 @@ extension BeanStore {
                 let kept = !(rec.transcript ?? "").isEmpty
                 problem = Problem(title: String(localized: "「\(rec.displayTitle)」没转写出来"),
                                   detail: detail + (kept ? String(localized: "\n原来的文字稿和纪要都留着没动，可以再试一次。") : String(localized: "\n录音本身没问题，可以再试一次。")),
-                                  action: .retryTranscription(id, cloud: viaCloud.contains(id)))
+                                  action: .retryTranscription(id, route: transcriptionRoutes[id] ?? .automatic))
                 return false
             }
         }
