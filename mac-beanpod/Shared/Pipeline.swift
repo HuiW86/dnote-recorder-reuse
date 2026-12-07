@@ -409,10 +409,25 @@ extension BeanStore {
         return (wrong, right)
     }
 
-    /// 把一个词全部换掉。remember：记进词库，以后转写出来自动改。everywhere：所有录音都改，否则只改这一条。
+    /// `replaceWord` 的结果：改了几处，以及「记进词库」有没有真的存下来。
+    struct WordReplacement {
+        var count: Int
+        /// 要求记住、且记进词库并写盘成功（或词库里本来就有这一条）。
+        var remembered = false
+        /// 要求记住但没存下来（写盘失败、词库文件不可写）。界面据此说「词库保存失败」。
+        var glossaryError: (any Error)?
+    }
+
+    /// 「应该是」为空（把词删掉）时不能记进词库：标准写法不能为空（prd.md §5.15），界面也不给勾「记住」。
+    nonisolated static func canRemember(right: String) -> Bool {
+        !right.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// 把一个词全部换掉。remember：记进词库（学到的，只作提示，不自动替换），`right` 为空时不记。
+    /// everywhere：所有录音都改，否则只改这一条。文字稿照改，词库存不下来时在结果里说。
     @discardableResult
-    func replaceWord(_ wrong: String, with right: String, in id: UInt32?, everywhere: Bool, remember: Bool) -> Int {
-        guard !wrong.isEmpty, wrong != right else { return 0 }
+    func replaceWord(_ wrong: String, with right: String, in id: UInt32?, everywhere: Bool, remember: Bool) -> WordReplacement {
+        guard !wrong.isEmpty, wrong != right else { return WordReplacement(count: 0) }
         var count = 0
         for i in recordings.indices where everywhere || recordings[i].id == id {
             for n in recordings[i].segments.indices {
@@ -427,16 +442,28 @@ extension BeanStore {
                 recordings[i].transcript = t.replacingOccurrences(of: wrong, with: right)
             }
         }
-        if remember { learn(wrong: wrong, right: right) }
+        var result = WordReplacement(count: count)
+        if remember, Self.canRemember(right: right) {
+            do {
+                try learn(wrong: wrong, right: right)
+                result.remembered = true
+            } catch {
+                result.glossaryError = error
+            }
+        }
         saveLibrary()
-        return count
+        return result
     }
 
     /// 改一句学到的「错的 → 对的」记进词库（ADR-015 第 4 条）：新错写 `source = learned`、不强制替换，
     /// 只做热词和候选；已经指向同一个写法时什么都不变；原来指向别处的移过来并关掉强制替换。
-    func learn(wrong: String, right: String, now: Date = .now) {
+    /// 存不下来时词库不变、写日志并把错误抛给调用方。
+    func learn(wrong: String, right: String, now: Date = .now) throws {
         do { try settings.changeGlossary { try $0.learn(wrong: wrong, right: right, now: now) } }
-        catch { addLog("「\(wrong) → \(right)」没能记进词库：\(error.localizedDescription)") }
+        catch {
+            addLog("「\(wrong) → \(right)」没能记进词库：\(error.localizedDescription)")
+            throw error
+        }
     }
 
     // MARK: 说话人

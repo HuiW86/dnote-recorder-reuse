@@ -893,6 +893,10 @@ private struct VocabularyPane: View {
     private var trimmedRight: String { right.trimmingCharacters(in: .whitespaces) }
     /// 只填「应该是」也能记：那样只作热词提示，不替换任何字。
     private var canAdd: Bool { !trimmedRight.isEmpty && trimmedWrong != trimmedRight }
+    /// 「听成了」已经是词库里的听错写法：记住就是改指（`Glossary.addByHand`）。
+    private var wrongExists: Bool {
+        !trimmedWrong.isEmpty && store.settings.glossary.owner(ofAlias: trimmedWrong) != nil
+    }
 
     var body: some View {
         @Bindable var settings = store.settings
@@ -909,8 +913,11 @@ private struct VocabularyPane: View {
                 }
                 HStack(spacing: 16) {
                     Toggle("是人名或称呼", isOn: $person)
-                    Toggle("自动替换", isOn: $forced).disabled(trimmedWrong.isEmpty)
-                        .help(String(localized: "转写出来的「听成了」直接改成「应该是」。只在确定不会误伤别的词时打开。"))
+                    // 已有的听错写法再记一次是改指，它原来的「自动替换」开关跟着走，这个勾不管它。
+                    Toggle("自动替换", isOn: $forced).disabled(trimmedWrong.isEmpty || wrongExists)
+                        .help(wrongExists
+                            ? String(localized: "这个听错写法已经在词库里，记住时只改它指向的写法，「自动替换」保持它原来的设置。")
+                            : String(localized: "转写出来的「听成了」直接改成「应该是」。只在确定不会误伤别的词时打开。"))
                     Spacer()
                 }
                 .toggleStyle(.checkbox).font(.callout)
@@ -951,7 +958,8 @@ private struct VocabularyPane: View {
                 .labelStyle(.iconOnly).buttonStyle(.borderless)
             }
             .frame(minHeight: 28)
-            ForEach(term.aliases, id: \.text) { alias in
+            // 行 ID 按 Unicode 标量区分：预组的 é 和 e + 组合重音是两个听错写法，不能撞成一行。
+            ForEach(term.aliases, id: \.rowID) { alias in
                 HStack(spacing: 8) {
                     Text("听成").font(.caption).foregroundStyle(.tertiary)
                     Text(alias.text).foregroundStyle(.secondary)
@@ -972,27 +980,13 @@ private struct VocabularyPane: View {
         .padding(.vertical, 4)
     }
 
-    /// 手动添加（prd.md §5.15 `source = manual`）：「自动替换」由用户选。听错写法已属于别的词条时，
-    /// 这是在设置里显式改指，按 `retarget` 移过来，再按这次的选择设开关。
+    /// 手动添加（prd.md §5.15 `source = manual`），规则在 `Glossary.addByHand`：新的听错写法用表单里
+    /// 选的「自动替换」；已有的是显式改指，保留它原来的开关。记成了把表单（含两个勾）恢复成默认。
     private func add() {
         guard canAdd else { return }
-        let w = trimmedWrong, r = trimmedRight, kind: TermKind = person ? .person : .term, now = Date.now
-        let ok = change { g in
-            if g.term(canonical: r) == nil {
-                try g.addTerm(canonical: r, kind: kind, now: now)
-            } else if person {
-                try g.update(canonical: r, kind: .person, now: now)
-            }
-            guard !w.isEmpty else { return }
-            if g.owner(ofAlias: w) != nil {
-                try g.retarget(alias: w, to: r, now: now)
-                try g.setForceReplace(forced, alias: w, now: now)
-            } else {
-                try g.addAlias(w, to: r, source: .manual, forceReplace: forced, now: now)
-            }
-        }
-        guard ok else { return }
-        wrong = ""; right = ""; person = false
+        let w = trimmedWrong, r = trimmedRight, p = person, f = forced, now = Date.now
+        guard change({ try $0.addByHand(wrong: w, right: r, person: p, forceReplace: f, now: now) }) else { return }
+        wrong = ""; right = ""; person = false; forced = true
         focus = .wrong
     }
 
@@ -1009,6 +1003,11 @@ private struct VocabularyPane: View {
         }
         return false
     }
+}
+
+private extension GlossaryAlias {
+    /// SwiftUI 行 ID：听错写法按 Unicode 标量（和 `Glossary` 判重一样），不按 String 的 `==`。
+    nonisolated var rowID: [UInt32] { text.unicodeScalars.map(\.value) }
 }
 
 // MARK: 连接

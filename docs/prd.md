@@ -511,11 +511,11 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
   - mac-beanpod 与 iPhone 一样取 `Glossary.hotwordTerms`（`AppSettings.hotwords`）。
   - 后端：`Transcriber.transcribe(..., hotwords=())`，关键字参数，默认空；替身引擎忽略它，真实引擎由 #12 选定后接到它的热词表。
 
-- **mac-beanpod 的存储**：整份词库存在录音库文件夹里的 `glossary.json`（`{"version": 1, "terms": [...]}`，字段同上，日期是带毫秒的 ISO 8601），原子写盘；改动都经 `Glossary` 的方法，先写盘、写成了才生效。
-  - 启动时没有 `glossary.json` 才迁移：UserDefaults 的 `vocabulary` 按列表顺序经 `Glossary.migrating(vocabulary:)` 变成 `legacy`、强制替换的错写，马上写盘。之后清空词库留下的是空文件，旧词不会再被迁回来。
-  - `vocabulary` 键原样保留一个版本，不再写入。迁移时 `right` 为空的行跳过（标准写法不能为空），同一个 `wrong`（按原样）只取第一行（之前的行已把它全部换掉），都不让迁移失败。
-  - `glossary.json` 读不了（格式坏了，或是更新版本写的）时改名为 `glossary.unreadable-<时间>.json` 留着，从空词库开始，不再迁移旧 `vocabulary`；挪不开时这次的改动只在内存里，不覆盖原文件。
-  - 转写落库前的替换（`Pipeline.applyVocabulary`）改为 `Glossary.applyForced`；文字稿里改词「记住」走 `Glossary.learn`；设置的「词库」页手动添加时由用户选「自动替换」，可逐个错写开关、删除。
+- **mac-beanpod 的存储**：整份词库存在录音库文件夹里的 `glossary.json`（`{"version": 1, "terms": [...]}`，字段同上，日期是带毫秒的 ISO 8601），原子写盘；改动都经 `Glossary` 的方法，先写盘、写成了才生效；写盘失败或没有可写的文件时改动被拒绝、内存不变，界面说「词库保存失败」，不说「已记进词库」。
+  - 启动时没有 `glossary.json`、且 UserDefaults 里没有迁移标记 `glossaryMigratedFromVocabulary` 时才迁移：`vocabulary` 按列表顺序经 `Glossary.migrating(vocabulary:)` 变成 `legacy`、强制替换的错写，马上写盘，写成后置标记；看到已有的 `glossary.json` 时（动它之前）也置标记。之后清空词库、或文件读不了被挪走后没写出新文件，旧词都不会再被迁回来。
+  - `vocabulary` 键原样保留一个版本，不再写入。迁移时 `right` 为空的行跳过（标准写法不能为空），同一个 `wrong`（按 Unicode 标量原样）只取第一行（之前的行已把它全部换掉），都不让迁移失败。文字稿里把词改成空（删掉）时不能勾「记住」。
+  - `glossary.json` 读不了（格式坏了，或是更新版本写的）时改名为 `glossary.unreadable-<时间>.json` 留着，从空词库开始，不再迁移旧 `vocabulary`；挪不开时不覆盖原文件，这次启动里词库的改动一律拒绝。
+  - 转写落库前的替换（`Pipeline.applyVocabulary`）改为 `Glossary.applyForced`；文字稿里改词「记住」走 `Glossary.learn`；设置的「词库」页手动添加新错写时由用户选「自动替换」；填的错写已在词库里时是显式改指（`retarget`），保留它原来的开关，表单的勾不改它；可逐个错写开关、删除。
 
 ### 5.16 `review_flag`（待核对的项，计划中，X23）
 

@@ -12,6 +12,10 @@ nonisolated struct GlossaryFile: Codable, Equatable {
     /// The UserDefaults key of the old 纠错词库. Read once for the migration and kept as it was for
     /// one version (prd.md §5.15); nothing writes it any more.
     static let legacyKey = "vocabulary"
+    /// Set in UserDefaults once the old 纠错词库 has been migrated, or a glossary.json was found.
+    /// After that a missing glossary.json (moved aside, never rewritten) starts empty and the
+    /// legacy rows, which stay in UserDefaults, are never migrated again.
+    static let migratedKey = "glossaryMigratedFromVocabulary"
 
     var version: Int
     var terms: [GlossaryTerm]
@@ -29,11 +33,19 @@ nonisolated struct GlossaryFile: Codable, Equatable {
         /// is used. The old 纠错词库 is not migrated again.
         case unreadable(keptAs: String)
         /// glossary.json could not be read nor moved aside: an empty glossary is used in memory
-        /// only, and nothing is written over the file.
+        /// only, every change is refused, and nothing is written over the file.
         case unreadableInPlace
+        /// There was no glossary.json but the migration had already run (an unreadable file was
+        /// moved aside and the empty one was never written): an empty glossary, written again.
+        case missingAfterMigration
 
         /// Whether changes may be written to the file.
         var writable: Bool { self != .unreadableInPlace }
+        /// Whether the old 纠错词库 must not be migrated again on a later launch.
+        var settlesMigration: Bool {
+            if case .migratedUnsaved = self { return false }
+            return true
+        }
     }
 
     /// Dates as ISO 8601 with milliseconds, so the file stays readable and the hotword order
@@ -84,10 +96,14 @@ nonisolated struct GlossaryFile: Codable, Equatable {
     }
 
     /// The legacy rows `Glossary.migrating(vocabulary:)` takes, so that one bad row cannot stop
-    /// the migration (as `GlossaryStorage.migrateCorrections` does for the iPhone's rows):
-    /// - an empty `right` is left out: a canonical form cannot be empty (prd.md §5.15);
-    /// - a `wrong` seen before (as written) keeps its first row: `Pipeline.applyVocabulary`
-    ///   had already replaced every occurrence of it by then. The app never wrote such a row.
+    /// the migration (as `GlossaryStorage.migrateCorrections` does for the iPhone's rows). Both
+    /// follow prd.md §5.15, where a canonical form is never empty and a misheard form belongs to
+    /// one term only (`Glossary.migrating` would throw `emptyText` / `duplicateAlias`):
+    /// - an empty `right` is left out. `applyVocabulary` used to delete such a `wrong`; the new
+    ///   glossary cannot hold that, and the row stays in UserDefaults for one version;
+    /// - a `wrong` seen before (by Unicode scalars, as written) keeps its first row:
+    ///   `Pipeline.applyVocabulary` had already replaced every occurrence of it by then. The app
+    ///   never wrote such a row.
     static func migratableRows(_ rows: [(wrong: String, right: String)]) -> [(wrong: String, right: String)] {
         var seen = Set<[UInt32]>()
         return rows.filter { row in
@@ -95,10 +111,12 @@ nonisolated struct GlossaryFile: Codable, Equatable {
         }
     }
 
-    /// The glossary at `url`. When there is none yet, the old 纠错词库 `legacy` becomes legacy
-    /// force-replaced aliases in list order and is written there at once, so it is migrated only
-    /// once: emptying the glossary later leaves an empty file, and the old rows never come back.
-    static func load(at url: URL, legacy: [(wrong: String, right: String)], now: Date) -> (Glossary, Outcome) {
+    /// The glossary at `url`. When there is none yet and `alreadyMigrated` is false, the old
+    /// 纠错词库 `legacy` becomes legacy force-replaced aliases in list order and is written there at
+    /// once. When there is none and the migration already ran, it starts empty: the old rows
+    /// never come back after the glossary was emptied or an unreadable file was moved aside.
+    static func load(at url: URL, legacy: [(wrong: String, right: String)], alreadyMigrated: Bool = false,
+                     now: Date) -> (Glossary, Outcome) {
         let fm = FileManager.default
         if fm.fileExists(atPath: url.path) {
             if let glossary = try? read(url) { return (glossary, .loaded) }
@@ -108,6 +126,10 @@ nonisolated struct GlossaryFile: Codable, Equatable {
             guard (try? fm.moveItem(at: url, to: aside)) != nil else { return (Glossary(), .unreadableInPlace) }
             try? save(Glossary(), to: url)
             return (Glossary(), .unreadable(keptAs: aside.lastPathComponent))
+        }
+        if alreadyMigrated {
+            try? save(Glossary(), to: url)
+            return (Glossary(), .missingAfterMigration)
         }
         let rows = migratableRows(legacy)
         // Cannot throw on these rows; an empty glossary is the fallback should the rules ever tighten.
@@ -119,9 +141,54 @@ nonisolated struct GlossaryFile: Codable, Equatable {
             return (glossary, .migratedUnsaved(count: rows.count))
         }
     }
+
+    /// `load` with the old 纠错词库 and the migration mark from `defaults`. The mark is set before
+    /// an existing file is touched (so a crash while moving an unreadable one aside cannot bring
+    /// the old rows back) and after a migration that was written.
+    static func load(at url: URL, defaults: UserDefaults, now: Date) -> (Glossary, Outcome) {
+        if FileManager.default.fileExists(atPath: url.path) { defaults.set(true, forKey: migratedKey) }
+        let result = load(at: url, legacy: legacyVocabulary(defaults),
+                          alreadyMigrated: defaults.bool(forKey: migratedKey), now: now)
+        if result.1.settlesMigration { defaults.set(true, forKey: migratedKey) }
+        return result
+    }
 }
 
-nonisolated enum GlossaryFileError: Error, Equatable {
+nonisolated extension Glossary {
+    /// Adding by hand in Settings (prd.md §5.15 `source = manual`). A term for `right` is created
+    /// if there is none (marked a person when `person`). A new `wrong` is added with the switch
+    /// the user chose in the form; a `wrong` that already exists is an explicit re-pointing and
+    /// moves by `retarget` with its own force-replace switch as it was (T-M2-53): the form's
+    /// switch is not applied to it. An empty `wrong` adds only the term, as a hint.
+    mutating func addByHand(wrong: String, right: String, person: Bool, forceReplace: Bool, now: Date) throws {
+        var copy = self
+        if copy.term(canonical: right) == nil {
+            try copy.addTerm(canonical: right, kind: person ? .person : .term, now: now)
+        } else if person {
+            try copy.update(canonical: right, kind: .person, now: now)
+        }
+        if !wrong.isEmpty {
+            if copy.owner(ofAlias: wrong) != nil {
+                try copy.retarget(alias: wrong, to: right, now: now)
+            } else {
+                try copy.addAlias(wrong, to: right, source: .manual, forceReplace: forceReplace, now: now)
+            }
+        }
+        self = copy
+    }
+}
+
+nonisolated enum GlossaryFileError: LocalizedError, Equatable {
     /// A newer build wrote the file; reading it could drop fields it added.
     case newerVersion(Int)
+    /// There is no glossary.json to write to (it could not be read nor moved aside): a change
+    /// would only live in memory and be lost at the next launch, so it is refused.
+    case notWritable
+
+    var errorDescription: String? {
+        switch self {
+        case .newerVersion(let v): String(localized: "词库文件是更新的版本（\(v)）写的")
+        case .notWritable: String(localized: "词库文件读不了也挪不开，改动存不下来")
+        }
+    }
 }

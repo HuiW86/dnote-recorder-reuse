@@ -82,25 +82,38 @@ final class AppSettings {
     /// 存在录音库旁边的 glossary.json（`GlossaryFile`），由 `BeanStore` 启动时 `openGlossary` 读进来。
     /// 只能经 `changeGlossary` 改：先写盘，写成了才换掉内存里的这份。
     private(set) var glossary = Glossary()
-    /// glossary.json 的位置；nil 时（还没打开，或文件读不了又挪不开）改动只在内存里。
+    /// glossary.json 的位置；nil 时（还没打开，或文件读不了又挪不开）改动一律拒绝，不只改内存。
     private(set) var glossaryURL: URL?
 
-    /// 读 glossary.json；还没有这个文件时把旧纠错词库 `legacy` 迁进来并马上写盘（只迁一次）。
+    /// 启动时读 glossary.json：还没有这个文件、也从没迁移过时，把 `defaults` 里的旧纠错词库迁进来、
+    /// 马上写盘，并在 `defaults` 里记下已迁移（`GlossaryFile.migratedKey`），以后不再迁。
     @discardableResult
-    func openGlossary(at url: URL, legacy: [(wrong: String, right: String)], now: Date = .now) -> GlossaryFile.Outcome {
-        let (loaded, outcome) = GlossaryFile.load(at: url, legacy: legacy, now: now)
-        glossary = loaded
-        glossaryURL = outcome.writable ? url : nil
-        return outcome
+    func openGlossary(at url: URL, defaults: UserDefaults, now: Date = .now) -> GlossaryFile.Outcome {
+        use(GlossaryFile.load(at: url, defaults: defaults, now: now), at: url)
     }
 
-    /// 用 `Glossary` 自己的方法改词库，改完写盘。`body` 抛错或写盘失败时什么都不变，错误抛给调用方。
+    /// 同上，旧纠错词库和「迁移过没有」直接给出（测试用，不碰 UserDefaults）。
+    @discardableResult
+    func openGlossary(at url: URL, legacy: [(wrong: String, right: String)], alreadyMigrated: Bool = false,
+                      now: Date = .now) -> GlossaryFile.Outcome {
+        use(GlossaryFile.load(at: url, legacy: legacy, alreadyMigrated: alreadyMigrated, now: now), at: url)
+    }
+
+    private func use(_ loaded: (Glossary, GlossaryFile.Outcome), at url: URL) -> GlossaryFile.Outcome {
+        glossary = loaded.0
+        glossaryURL = loaded.1.writable ? url : nil
+        return loaded.1
+    }
+
+    /// 用 `Glossary` 自己的方法改词库，改完写盘。`body` 抛错、没有可写的文件
+    /// （`GlossaryFileError.notWritable`）或写盘失败时什么都不变，错误抛给调用方，由界面说「没保存」。
     @discardableResult
     func changeGlossary<T>(_ body: (inout Glossary) throws -> T) throws -> T {
+        guard let glossaryURL else { throw GlossaryFileError.notWritable }
         var copy = glossary
         let result = try body(&copy)
         guard copy != glossary else { return result }
-        if let glossaryURL { try GlossaryFile.save(copy, to: glossaryURL) }
+        try GlossaryFile.save(copy, to: glossaryURL)
         glossary = copy
         return result
     }

@@ -1041,16 +1041,17 @@ final class BeanStore {
 
     // MARK: 本地库
 
-    /// 术语与人名词库（X23）：读 glossary.json；第一次时把 UserDefaults 里的旧纠错词库迁进来。
+    /// 术语与人名词库（X23）：读 glossary.json；第一次时把 UserDefaults 里的旧纠错词库迁进来，只迁一次。
     /// 旧的 `vocabulary` 键原样留一个版本，不删（prd.md §5.15）。
     private func openGlossary() {
         let url = folder.appendingPathComponent(GlossaryFile.fileName)
-        switch settings.openGlossary(at: url, legacy: GlossaryFile.legacyVocabulary(.standard)) {
+        switch settings.openGlossary(at: url, defaults: .standard) {
         case .loaded, .migrated(count: 0): break
         case .migrated(let n): addLog("纠错词库的 \(n) 条已迁进术语与人名词库，原来的词照旧自动替换")
         case .migratedUnsaved(let n): addLog("纠错词库的 \(n) 条已迁进术语与人名词库，但写不进磁盘，下次启动再写")
         case .unreadable(let kept): addLog("词库文件读不了，已改名为 \(kept) 留着，这次从空词库开始")
-        case .unreadableInPlace: addLog("词库文件读不了也挪不开，这次的词库改动不会保存")
+        case .unreadableInPlace: addLog("词库文件读不了也挪不开，这次不能改词库")
+        case .missingAfterMigration: addLog("词库文件不在了，从空词库开始；旧纠错词库已迁过，不再迁")
         }
     }
 
