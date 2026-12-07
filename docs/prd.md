@@ -388,6 +388,8 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
 
 改一句时，去掉前后相同的部分得到改动的那段；不足 2 字时向后（没有就向前）补上未改的字，避免把单个字全局替换；纯插入、纯删除和整句改写不记。已有的文字稿不回头改。
 
+计划由 §5.15 `glossary_term` 取代（X23，ADR-015）：迁移后原有的词保留强制替换，新学到的词默认不强制替换。
+
 ### 5.11 `tag_rule`（标签管理，迁移 `v14`，D1c）
 
 用户对标签做过的修改。标签本身只存在 `summary.tags` 里；重命名、合并、删除时先改掉所有纪要（含最近删除里的），再记一条规则，之后存入的纪要（新生成或重新生成）按规则处理，AI 不会把用户改掉的标签加回来。只在本机。
@@ -448,6 +450,59 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
 - 用账号转写：上传音频（服务器按 SHA-256 认出已有的同一段音频），记下 `has_audio = true`，替换原来只有文字的那条对应（服务器上那条只有文字的录音留着，用户可以在账号里删）。
 - 只用文字生成纪要：有对应就用（有没有音频都行），没有就建一条不带音频的录音，`Idempotency-Key` 用 `text-<本机录音 id>`，回答丢了重发也不会建第二条；然后 `PUT /recordings/{id}/transcript` 放上本机的文字稿（每次都放，本机改过的字也带上），再生成纪要。服务器回答 `404 recording_not_found`（在别处删了）时忘掉这条对应、换一个新键重建一次。
 - 注销账号后删掉这个账号的全部对应；退出登录不删，同一个账号再登录还能用。
+
+### 5.15 `glossary_term`（术语与人名词库，计划中，X23，ADR-015）
+
+取代 §5.10 的 `correction`。只在本机；mac-beanpod 用同样的字段，存在它自己的 JSON 库里。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `id` | UUID PK | — |
+| `canonical` | TEXT | 标准写法，例如「Claude」「聚合平台」；1～40 字 |
+| `kind` | TEXT | `person`（人名、称呼）/ `term`（术语、产品、组织） |
+| `aliases` | TEXT（JSON 数组） | 常听错成的写法，例如 `["cloud","克劳德"]`；每个 1～40 字 |
+| `note` | TEXT NULL | 一句话说明，例如「AI 模型」「设计组同事」，给 AI 裁决时消歧用 |
+| `source` | TEXT | `learned`（改文字稿时自动学到）/ `manual`（手动添加）/ `imported`（从词包导入） |
+| `pack` | TEXT NULL | 导入时的词包名 |
+| `asr_hint` | BOOL | 「ASR 热词提示」：转写时传给识别引擎，并参加离线召回；默认 `true` |
+| `force_replace` | BOOL | 「强制替换」：转写落库前把 `aliases` 直接换成 `canonical`；`learned`、`imported` 默认 `false` |
+| `confirmed_count` | INTEGER | 在核对里被确认的次数 |
+| `rejected_count` | INTEGER | 自动改动被撤销的次数；到 2 次时 `force_replace` 自动关掉 |
+| `created_at`、`updated_at` | DATETIME | — |
+
+- 唯一性：同一个 `canonical`（忽略大小写和全角半角）只有一条；新的错写合并进 `aliases`。
+- 从 `correction` 迁移：同一个 `right` 合成一条，`canonical = right`，`aliases` 为所有 `wrong`，`source = learned`，`asr_hint = true`，**`force_replace = true`**（保留原来的行为）。`correction` 表保留一个版本，不立即删除。
+- 改一句时仍用 `Correction.between` 找出改动的那段，但写进词库时 `force_replace = false`。
+- 热词取前 N 条：人名优先，其次按最近确认的时间；条数和长度按各引擎的上限截断（ADR-015 第 9 条）。
+
+### 5.16 `review_flag`（待核对的项，计划中，X23）
+
+一条录音里需要人确认的地方。只在本机。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `id` | UUID PK | — |
+| `recording_id` | UUID FK | — |
+| `target` | TEXT | `transcript` / `summary` |
+| `line` | INTEGER NULL | 文字稿第几句（`target = transcript`） |
+| `text` | TEXT | 被标出的那段文字 |
+| `kind` | TEXT | `suggestion`（有建议的写法但没自动改）/ `unverified_name`（纪要 `people` 或文字稿里不在词库的人名）/ `low_confidence`（引擎给出的低置信片段） |
+| `candidates` | TEXT（JSON 数组） | 候选写法，来自词库或 AI |
+| `status` | TEXT | `open` / `accepted` / `kept`（原词无误）/ `dismissed`（这次不管） |
+| `created_at` | DATETIME | — |
+
+- 自动改动也记一条（`status = accepted`），保留原文，可以撤销；撤销时 `rejected_count + 1`。
+- 核对时选定的写法，同时替换文字稿和纪要里的同一处，不重新生成纪要；默认写回词库。
+- 外发关卡：存在 `open` 的项时，分享、导出、复制前先弹出待核清单（ADR-015 第 2 条）。
+
+### 5.17 词包格式（计划中，X23）
+
+团队之间用文件共享词库（AirDrop、聊天软件发文件），不经过后端。
+
+- JSON：`{"format": "wenjian-glossary", "version": 1, "name": "…", "terms": [{"term": "…", "type": "person|term", "misheardAs": ["…"], "note": "…"}]}`
+- CSV（UTF-8，首行是表头）：`标准词,类型,常听错成,说明`；类型写「人名」或「术语」；常听错成有多个时用 `|` 分隔。
+- 导入是合并：同一个标准词合并常听错成；本机已有的词条，开关保持不变；新词条 `source = imported`，`asr_hint = true`，`force_replace = false`。
+- 导出不带计数和来源。
 
 ## 6. App 错误码（M1）
 
@@ -569,3 +624,5 @@ App 先轮询 `GET /tasks/{id}`（间隔 2 s 起，指数退避到 30 s）；推
 | 后端具体库与版本 | ADR-012 Accepted | 2026-11-25 |
 | 任务队列用库还是自己写 | ADR-013 Accepted：自己写，一张 `tasks` 表 | 2026-11-25 |
 | 任务完成是否用推送通知 | 待决定 | M2 |
+| 各转写引擎对热词的实际支持（`contextualStrings` 条数、`prompt` 是否被接受、Qwen3-ASR 经 llama-server 的 system 上下文） | 待验证 | X23 热词 PR，按 `asr-evaluation.md` §8 测 |
+| 本机识别 `SFTranscriptionSegment.confidence` 是否有意义 | 待验证 | X23 置信度 PR，真机 |

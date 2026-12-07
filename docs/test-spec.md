@@ -337,6 +337,19 @@ Mac 不绑卡、不删卡上的文件、不遥控录音，只把录音复制过�
 
 实现：T-M5-20 是 `LibraryToolsTests` 的 `searchSkipsTheTrashAndShowsShortIds`、`getRendersSummaryTodosAndTimedTranscript`、`idsMustBeKnownUniqueAndNotTrashed`、`todosAreOpenOnesByRecording`、`overviewCountsWhatTheListShows`、`formatting`。T-M5-21 是 `addingTextAndAudio`、`readOnlyRefusesWrites`。T-M5-22 是 `ExistingLibraryTests`（2 个）。T-M5-23 是 `MCPServerTests`（4 个）。共 14 个，只依赖 Library，Linux 上也跑（`scripts/linux-test.sh`）。2026-11-22 另在 Linux 上对编译出的 `revive` 做过一次端到端：找不到录音库时退出码 1；`add-text`（文件和标准输入）、`overview`、`search`；`mcp` 用管道走完 `initialize`、`tools/list`、`tools/call`。
 
+### 3.9 M2 术语与人名纠错（X23，ADR-015，计划中）
+
+样本里的人名一律编造；真实录音和真实词库的评测按 `asr-evaluation.md` §8，不入库。
+
+| 编号 | 对象 | 判据 |
+|---|---|---|
+| T-M2-53 | 词库与迁移（`Glossary`、`Library`） | `v18` 升级后，`correction` 的每一行都在 `glossary_term` 里：同一个正词合成一条，`source = learned`、`force_replace = true`，旧文字稿不变；新改一句学到的词 `force_replace = false`，下一次转写不被字面替换，但进入热词和候选；同一标准词（忽略大小写和全半角）只有一条；撤销自动改动 2 次后 `force_replace` 关掉；mac-beanpod 的 `vocabulary` 迁移规则相同 |
+| T-M2-54 | 离线召回（Swift 与 Python 同一组样本） | §8.1 合成集上：同音、模糊音、英文近音的候选都能召回；反例不出候选、也不被强制替换；Swift 和 Python 的候选列表逐字一致；`Glossary` 模块不联网、不 import `Assistant` 和 `Account`（`check-m1-rules.sh`） |
+| T-M2-55 | 转写期热词 | 本机识别的请求带 `contextualStrings`；OpenAI 兼容接口的请求带 `prompt`，长度按上限截断，服务回 4xx 拒收时去掉 `prompt` 重试一次；MiMo 不带；只取 `asr_hint = true` 的词条；没有词库时请求与现在完全一样 |
+| T-M2-56 | AI 裁决（`TermCorrector`） | 只发命中候选的句子和上下文，不发整篇、不发音频；回复里 `original` 不在那一句的补丁丢掉；只有高置信、且建议的是已确认词条的才自动改，其余进 `review_flag`；未入库的名字不被改写；回复解析不了时不改任何字；设置里关掉自动跑后只有手动「检查术语」会发请求；提示词与后端逐字一致 |
+| T-M2-57 | 标黄与外发软关卡 | 纪要 `people` 里不在词库的名字成为 `unverified_name`，并标出它在文字稿里的位置；有 `open` 项时，分享、导出（Markdown、PDF、Word、导图、图片）、拷贝文字稿前弹出待核清单，「直接导出」照常导出，导出内容不带高亮标记；没有 `open` 项时不弹；每条的「听原声」从这处前 3 秒播到后 3 秒，录音开头和结尾处截到边界 |
+| T-M2-58 | 核对与写回 | 选定的写法同时替换文字稿和纪要中的同一处，不重新生成纪要；「原词无误」把项标为 `kept`，以后同一处不再标；默认写进个人词库（人名为 `person`）；词包导入导出 JSON 和 CSV 往返不丢字段，导入是合并、不覆盖本机开关；格式不对的词包给出第几行出错 |
+
 ## 4. 真机测试方法与证据
 
 每次真机测试在 `evidence/<编号>/` 下留一份 README，写明：
