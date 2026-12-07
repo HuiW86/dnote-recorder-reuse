@@ -71,8 +71,8 @@ class SummaryOut(BaseModel):
     todos: list[str]
     tags: list[str]
     people: list[str]
-    outline: list[OutlineOut]
-    quotes: list[str]
+    outline: list[OutlineOut] = Field(default_factory=list)
+    quotes: list[str] = Field(default_factory=list)
     model: str
     created_at: datetime
 

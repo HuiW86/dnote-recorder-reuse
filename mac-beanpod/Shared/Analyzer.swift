@@ -1,9 +1,11 @@
 import Foundation
+import MeetingDocuments
 
 nonisolated struct Analysis: Sendable {
     var scene: Scene
     var title: String
     var summary: String
+    var outline: [OutlineItem] = []
     var sections: [NoteSection]
     var todos: [String]
     var tags: [String]
@@ -124,6 +126,7 @@ nonisolated enum Analyzer {
           "title": "\(NotesLanguage.isEnglish ? "一句话英文标题，不超过 10 个单词" : "一句话标题，不超过 18 个字")，说清这段录音是什么事",
           "summary": "摘要，先说结论，长短见下面的详略要求",
           "sections": [{"heading": "所选场景的栏目名", "items": ["这一栏下的要点，写成完整的话"]}],
+          "outline": [{"title": "录音中的具体话题", "points": ["该话题的要点"]}],
           "todos": ["后续要做的事，写清谁、做什么、什么时候；没有就给空数组"],
           "tags": ["2 到 5 个主题标签，名词，不带 #"],
           "people": ["出现的人名或称呼；没有就给空数组"]
@@ -133,6 +136,7 @@ nonisolated enum Analyzer {
         \(depth.rules)
 
         要求：
+        - outline 用作思维导图：把分散讨论的同一议题归并到一个分支，按首次提及排序；最多 20 个话题，每个最多 12 条要点。只写原文事实，区分提议、已作出的决定和待确认的问题，保留条件与分歧。
         - sections 必须使用所选场景的栏目名，某一栏没有内容就不要输出这一栏。
         - 只写录音里真有的内容。数字、金额、日期、人名照原样写，听不清的不要猜。
         - \(NotesLanguage.rule)
@@ -159,9 +163,15 @@ nonisolated enum Analyzer {
             guard let heading = s["heading"] as? String, !items.isEmpty else { return nil }
             return NoteSection(heading: heading, items: items)
         }
+        let outline = (obj["outline"] as? [Any] ?? []).compactMap { value -> OutlineItem? in
+            guard let item = value as? [String: Any],
+                  let title = (item["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !title.isEmpty else { return nil }
+            return OutlineItem(title: String(title.prefix(60)), points: Array(strings(item["points"]).prefix(12)))
+        }.prefix(20)
         return Analysis(scene: scene,
                         title: String((obj["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(30)),
-                        summary: summary, sections: sections, todos: strings(obj["todos"]),
+                        summary: summary, outline: Array(outline), sections: sections, todos: strings(obj["todos"]),
                         tags: Array(strings(obj["tags"]).map { $0.replacingOccurrences(of: "#", with: "") }.prefix(8)),
                         people: Array(strings(obj["people"]).prefix(24)), source: source)
     }
@@ -288,6 +298,7 @@ nonisolated enum SummaryDetail: String, CaseIterable, Identifiable, Sendable {
                 - 纪要要让没听录音的人也能了解全貌，不要过度压缩。
                 - summary 写一到两段完整的概括：先说结论，再交代背景、讨论的主要过程和最后的结果。
                 - sections 充分展开：写清背景、各方观点和理由、论据与数据、方案对比、分歧与结论；每条可以写二到四句，宁可多写一条，也不要漏掉讨论过的要点。
+                - outline 完整覆盖录音里谈到的每一个议题，不要省略议题，每个议题 3 到 12 条要点。
                 """
             }
         }
@@ -323,7 +334,7 @@ nonisolated enum NotesLanguage {
     /// 写进整理提示词的那一条要求
     static var rule: String {
         isEnglish
-            ? "全部用英文（English）写：title、summary、sections 的 heading 和 items、todos、tags 都用英文；heading 把所选场景的栏目名译成英文。人名、专有名词照原样。"
+            ? "全部用英文（English）写：title、summary、sections 的 heading 和 items、outline 的 title 和 points、todos、tags 都用英文；heading 把所选场景的栏目名译成英文。人名、专有名词照原样。"
             : "全部用简体中文。"
     }
 }

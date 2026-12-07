@@ -10,7 +10,7 @@ let package = Package(
     products: [
         .library(name: "ReviveKit", targets: [
             "CardProtocol", "CardLink", "CardService", "DeviceSource", "Library", "SyncEngine", "Player",
-            "Transcription", "AppModel", "Assistant", "LinkImport", "Account", "AIRoute",
+            "Transcription", "AppModel", "MeetingDocuments", "Assistant", "LinkImport", "Account", "AIRoute",
         ]),
         // The library on the command line and as an MCP server for AI assistants (features.md X19).
         .executable(name: "revive", targets: ["revive"]),
@@ -29,7 +29,8 @@ let package = Package(
         // Device operations, pairing, unsolicited events; `CardSyncSource` makes the card a DeviceSource.
         .target(name: "CardService", dependencies: ["CardProtocol", "CardLink", "DeviceSource"]),
         // Local database and audio files.
-        .target(name: "Library", dependencies: [.product(name: "GRDB", package: "GRDB.swift")]),
+        .target(name: "MeetingDocuments"),
+        .target(name: "Library", dependencies: ["MeetingDocuments", .product(name: "GRDB", package: "GRDB.swift")]),
         // Device files -> local library, per the sync state machine. Knows devices only through
         // DeviceSource, never the D·NOTE modules (ADR-010; scripts/check-m1-rules.sh).
         .target(name: "SyncEngine", dependencies: ["DeviceSource", "Library"]),
@@ -40,7 +41,7 @@ let package = Package(
         .target(name: "Transcription", dependencies: ["Library", "Player"]),
         // Screen state for the SwiftUI app (no views): one session over the device stack,
         // onboarding, pairing, home and recording detail (product-spec.md). Tested against the fake card.
-        .target(name: "AppModel", dependencies: ["CardLink", "CardService", "Library", "SyncEngine", "Player",
+        .target(name: "AppModel", dependencies: ["MeetingDocuments", "CardLink", "CardService", "Library", "SyncEngine", "Player",
                                                  "Transcription", "Assistant", "LinkImport", "Account", "AIRoute"]),
         // Summaries through a service the user configures (features.md X11, G1; ADR-009). The one
         // module allowed to use the network: no device module may depend on it (CLAUDE.md rule 3).

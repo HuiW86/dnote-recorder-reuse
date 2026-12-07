@@ -484,6 +484,7 @@ struct RecordingLibraryTests {
         let db = try AppDatabase(queue)
         let summary = try #require(try db.writer.read { try Summary.fetchOne($0, key: recordingId) })
         #expect(summary.outline.isEmpty && summary.quotes.isEmpty)
+        #expect(summary.mindMapTopics == [OutlineItem(title: "摘要", points: ["S"])])
         #expect(summary.todos.map(\.text) == ["a"] && summary.summary == "S")
     }
 
@@ -1024,6 +1025,10 @@ struct RecordingLibraryTests {
             quotes: ["那就下周三。"], model: "deepseek-chat", createdAt: created)
         try lib.saveSummary(first)
         #expect(try lib.summary(recordingId: id) == first)
+        #expect(try lib.summary(recordingId: id)?.mindMapTopics == first.outline)
+        var legacy = first
+        legacy.outline = []
+        #expect(legacy.mindMapTopics == [OutlineItem(title: "结论与决定", points: ["下周三上线", "老王负责测试"])])
         // G1: outline and quotes are searched like the rest of the summary.
         #expect(try lib.searchRecordings("分工").map(\.id) == [id])
         #expect(try lib.searchRecordings("那就下周三").map(\.id) == [id])

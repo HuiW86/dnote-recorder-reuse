@@ -79,10 +79,13 @@ extension EnvironmentValues {
 
 /// System share sheet for a file (product-spec.md P06 export).
 struct ShareSheet: UIViewControllerRepresentable {
-    let url: URL
+    let urls: [URL]
+
+    init(url: URL) { urls = [url] }
+    init(urls: [URL]) { self.urls = urls }
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        UIActivityViewController(activityItems: urls, applicationActivities: nil)
     }
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}

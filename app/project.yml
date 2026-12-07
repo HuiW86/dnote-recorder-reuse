@@ -64,6 +64,16 @@ targets:
         # iPhone only: avoids iPad orientation/screenshot requirements; iPad runs it in compatibility mode.
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: NO
+  ReviveUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [ReviveUITests]
+    dependencies:
+      - target: Revive
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.huiw86.revive.uitests
   # The Mac app (ADR-011, features.md X13): a native macOS target sharing ReviveKit and AppModel.
   # Distributed outside the App Store with Developer ID (not sandboxed); M5 step one has no card
   # functions yet, so it asks for no Bluetooth or microphone permission (speech recognition
@@ -110,6 +120,8 @@ schemes:
     build:
       targets:
         Revive: all
+    test:
+      targets: [ReviveUITests]
   ReviveMac:
     build:
       targets:

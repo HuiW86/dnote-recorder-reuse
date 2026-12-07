@@ -204,7 +204,7 @@ struct SummaryTextTests {
         #expect(standard.contains("详略要求（标准）") && !standard.contains("两到四句话"))
         #expect(detailed.contains("详略要求（详尽）") && !detailed.contains("两到四句话"))
         #expect(detailed.contains("不要过度压缩") && detailed.contains("各方观点和理由"))
-        #expect(detailed.contains("每条可以写二到四句") && detailed.contains("不要合并或省略"))
+        #expect(detailed.contains("每条可以写二到四句") && detailed.contains("不要省略议题"))
         for prompt in [concise, standard, detailed] {
             #expect(!prompt.contains("每条一句完整的话\"") && prompt.contains("quotes 最多 8 句"))
         }
