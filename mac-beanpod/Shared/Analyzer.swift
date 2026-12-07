@@ -287,11 +287,13 @@ nonisolated enum SummaryDetail: String, CaseIterable, Identifiable, Sendable {
                 """
                 - summary 两到四句话。
                 - sections 每条一句完整的话，只留最要紧的结论、事实和决定。
+                - outline 3 到 7 个话题，每个话题 1 到 3 条要点。
                 """
             case .standard:
                 """
                 - summary 写一段完整的话（四到六句）：先说结论，再交代主要依据和结果。
                 - sections 每条一到两句，写清是什么、为什么、结果如何；重要的数字和理由不要省。
+                - outline 覆盖录音里谈到的每个话题，每个话题 2 到 5 条要点。
                 """
             case .detailed:
                 """
