@@ -457,9 +457,13 @@ nonisolated struct Recording: Identifiable, Equatable, Codable {
 
     var hasMeetingContent: Bool { transcript != nil || summary != nil || !sections.isEmpty || !outline.isEmpty || !rewrites.isEmpty }
 
+    /// 思维导图的节点，去掉 ** 标记。有模型写的 outline 就用它；没有（按议题分章时提示词让它省掉）就从 sections
+    /// 派生：一章一个分支，要点取加粗的关键词、再接子主题名（OutlineItem.topic）；都没有才用摘要。
+    /// 和闻笺 iPhone 版的 Summary.mindMapTopics 同一套规则。
     var meetingOutline: [OutlineItem] {
-        if !outline.isEmpty { return outline }
-        if !sections.isEmpty { return sections.map { OutlineItem(title: $0.heading, points: $0.allLines) } }
+        if !outline.isEmpty { return outline.map(\.plain) }
+        let topics = sections.compactMap { OutlineItem.topic(heading: $0.heading, items: $0.items, subheadings: $0.subsections.map(\.heading)) }
+        if !topics.isEmpty { return topics }
         guard let summary, !summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
         // The short-recording path stores a localized status sentence as the summary.
         // Older notes may have a genuine summary but no longer have a transcript.

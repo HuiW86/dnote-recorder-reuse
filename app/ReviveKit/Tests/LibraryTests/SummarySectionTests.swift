@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import Library
+import MeetingDocuments
 
 /// Summary blocks with sub-topics (栏目 → 子主题 → 细分要点), and rows written before them.
 struct SummarySectionTests {
@@ -62,13 +63,42 @@ struct SummarySectionTests {
         #expect(seen == ["1一", "2二", "3三", "2二b"])
     }
 
-    @Test func mindMapUsesEveryLevel() {
+    @Test func mindMapTakesChaptersAndSubTopicsWhenThereIsNoOutline() {
         let summary = Summary(recordingId: UUID(), scene: "meeting", title: "T", summary: "S",
                               sections: [SummarySection(heading: "讨论", items: ["总的"], subsections: [
                                   SummarySection(heading: "排期", items: ["周三"]),
                               ])],
                               todos: [], tags: [], people: [], model: "m", createdAt: Date())
-        #expect(summary.mindMapTopics.map(\.title) == ["讨论"])
-        #expect(summary.mindMapTopics.first?.points == ["总的", "排期", "周三"])
+        #expect(summary.mindMapTopics == [OutlineItem(title: "讨论", points: ["总的", "排期"])])
+    }
+
+    /// The prompt leaves the outline out once sections are split by topic: chapters become
+    /// branches, each point is named by its bold lead, and no `**` reaches the map.
+    @Test func mindMapFromTopicChaptersUsesBoldLeads() {
+        let summary = Summary(recordingId: UUID(), scene: "meeting", title: "T", summary: "S", sections: [
+            SummarySection(heading: "产品架构与技术方向", items: [], subsections: [
+                SummarySection(heading: "端侧模型", items: ["**推理延迟**：目标压到 200 毫秒以内。"]),
+                SummarySection(heading: "**数据闭环**", items: ["**回流机制**：用户纠错回流训练。"]),
+            ]),
+            SummarySection(heading: "市场定位与商业合作模式", items: [
+                "**渠道节奏**：先在华东跑通，再评估扩张。",
+                "**价格与账期：** 对方希望账期 90 天。",
+                "没有加粗的旧要点",
+                "**半截加粗要点",
+            ]),
+        ], todos: [], tags: [], people: [], model: "m", createdAt: Date())
+        #expect(summary.mindMapTopics == [
+            OutlineItem(title: "产品架构与技术方向", points: ["端侧模型", "数据闭环"]),
+            OutlineItem(title: "市场定位与商业合作模式", points: ["渠道节奏", "价格与账期", "没有加粗的旧要点", "半截加粗要点"]),
+        ])
+    }
+
+    @Test func mindMapKeepsTheRepliesOutlineWithoutMarkers() {
+        let summary = Summary(recordingId: UUID(), scene: "call", title: "T", summary: "S",
+                              sections: [SummarySection(heading: "来电目的", items: ["**续约**：确认续约"])],
+                              todos: [], tags: [], people: [],
+                              outline: [OutlineItem(title: "**续约**", points: ["**时间**：下周一"])],
+                              model: "m", createdAt: Date())
+        #expect(summary.mindMapTopics == [OutlineItem(title: "续约", points: ["时间：下周一"])])
     }
 }

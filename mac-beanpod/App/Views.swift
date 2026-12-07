@@ -1,4 +1,5 @@
 import BeanKit
+import MeetingDocuments
 import SwiftUI
 
 // MARK: - 导航
@@ -2161,7 +2162,7 @@ struct NotesView: View {
                 Card(title: String(localized: "待办"), icon: "checkmark.square.fill") {
                     ForEach(recording.todos) { todo in
                         Toggle(isOn: Binding(get: { todo.done }, set: { _ in store.toggleTodo(recording.id, todo.id) })) {
-                            Text(todo.text).font(.system(size: 14)).strikethrough(todo.done).foregroundStyle(Theme.warm800)
+                            Text(MarkdownView.inline(SummaryMarkup.todoMarkdown(todo.text))).font(.system(size: 14)).strikethrough(todo.done).foregroundStyle(Theme.warm800)
                                 .opacity(todo.done ? 0.75 : 1).padding(.leading, 4)
                         }
                         .toggleStyle(.checkbox)

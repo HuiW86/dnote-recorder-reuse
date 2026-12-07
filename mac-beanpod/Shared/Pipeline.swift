@@ -6,6 +6,7 @@ import UIKit
 #endif
 import BeanKit
 import Foundation
+import MeetingDocuments
 
 /// 录音下载之后的流水线：转写 → 判场景、出纪要。再加上知识库的检索、问答和导出。
 extension BeanStore {
@@ -608,11 +609,11 @@ extension BeanStore {
         // 栏目 ##，子主题 ###，细分要点 ####
         for sec in r.sections {
             sec.walk { part, level in
-                md += String(repeating: "#", count: level + 1) + " \(part.heading)\n\n"
+                md += String(repeating: "#", count: level + 1) + " \(SummaryMarkup.plain(part.heading))\n\n"
                 if !part.items.isEmpty { md += part.items.map { "- \($0)" }.joined(separator: "\n") + "\n\n" }
             }
         }
-        if !r.todos.isEmpty { md += "## " + String(localized: "待办") + "\n\n" + r.todos.map { "- [\($0.done ? "x" : " ")] \($0.text)" }.joined(separator: "\n") + "\n\n" }
+        if !r.todos.isEmpty { md += "## " + String(localized: "待办") + "\n\n" + r.todos.map { "- [\($0.done ? "x" : " ")] \(SummaryMarkup.todoMarkdown($0.text))" }.joined(separator: "\n") + "\n\n" }
         if !r.segments.isEmpty {
             md += "## " + String(localized: "文字稿") + "\n\n" + r.segments.map { "**\(clock($0.start))** \($0.text)" }.joined(separator: "\n\n") + "\n"
         }

@@ -31,7 +31,38 @@ struct SummaryHierarchyTests {
         recording.sections = try Analyzer.parse(nested, fixedScene: nil, source: "fixture").sections
         let body = recording.notesExportBody
         #expect(body.contains("讨论要点\n　排期\n　• 周三上线\n　　灰度\n　　• 先放三天\n　　• 范围：内测"))
-        #expect(recording.meetingOutline.first?.points == ["排期", "周三上线", "灰度", "先放三天", "范围：内测"])
+        // 没有 outline 时思维导图从章节派生：一章一个分支，下面是子主题
+        #expect(recording.meetingOutline.map(\.title) == ["讨论要点"])
+        #expect(recording.meetingOutline.first?.points == ["排期"])
+    }
+
+    /// 长会议按议题分章、要点带加粗关键词：导图取关键词，导出的纯文本里没有星号，待办的事项加粗。
+    @Test func topicChaptersDriveTheMindMapAndExportsWithoutMarkers() throws {
+        let reply = #"{"summary":"S","sections":[{"heading":"市场定位与商业合作模式","items":["**渠道节奏**：先在华东跑通，再评估扩张。"],"subsections":[{"heading":"账期","items":["**价格与账期**：对方希望 90 天。"]}]}],"todos":["整理试点名单 — 市场部：周一前提交"],"outline":[]}"#
+        var recording = Recording(id: 198, size: 0, date: nil, duration: 6_600)
+        let analysis = try Analyzer.parse(reply, fixedScene: .meeting, source: "fixture")
+        recording.summary = analysis.summary
+        recording.sections = analysis.sections
+        recording.todos = analysis.todos.map { Todo(text: $0) }
+        #expect(recording.meetingOutline.map(\.title) == ["市场定位与商业合作模式"])
+        #expect(recording.meetingOutline.first?.points == ["渠道节奏", "账期"])
+        let body = recording.notesExportBody
+        #expect(!body.contains("**"))
+        #expect(body.contains("• 渠道节奏：先在华东跑通，再评估扩张。"))
+        #expect(body.contains("☐ 整理试点名单 — 市场部：周一前提交"))
+    }
+
+    /// Mac 版和 iPhone 版用同一套分章、写法和待办要求
+    @Test func promptSharesTheWritingRulesWithTheIPhoneApp() {
+        let long = Analyzer.systemPrompt(profession: .general, fixedScene: .meeting, depth: .detailed)
+        #expect(long.contains("分章：场景是 meeting、talk、interview、conference、lesson、sales 时，sections 不用场景栏目名"))
+        #expect(long.contains("「**核心概念**：完整阐述」") && long.contains("去掉口语填充词"))
+        #expect(long.contains(#""todos": ["事项 — 责任方或涉及方：目标与说明"#))
+        #expect(long.contains("outline 给空数组 []"))
+        #expect(!long.contains("sections 必须使用所选场景的栏目名"))
+        let short = Analyzer.systemPrompt(profession: .general, fixedScene: nil, depth: .concise)
+        #expect(short.contains("- sections 使用所选场景的栏目名") && !short.contains("分章："))
+        #expect(short.contains("详略要求（精简）"))
     }
 
     @Test func streamReaderTakesDeltasAndPlainReplies() throws {

@@ -198,14 +198,64 @@ public struct Summarizer: Sendable {
     static func professionRule(_ job: String) -> String {
         """
         用户的职业是「\(job)」。职业只影响先写哪些要点、用什么说法：把这个职业会关心的结论、数字、风险和后续动作排在前面，用这个行业惯用的叫法。
-        职业不改变内容：每一条都必须能在文字稿里找到对应的原话。不要推断态度、立场或共识，不要写「没有异议」「已达成一致」「已确认」「无反对意见」这类原文没有明说的结论；原文没说的就不写，不要因为职业补充录音里没有的东西。
+        职业不改变内容：每一条都必须能在文字稿里找到出处（可以改写成书面语，意思不能变）。不要推断态度、立场或共识，不要写「没有异议」「已达成一致」「已确认」「无反对意见」这类原文没有明说的结论；原文没说的就不写，不要因为职业补充录音里没有的东西。
         """
     }
+
+    /// Scenes whose standard and detailed summaries are split into chapters by the topics
+    /// discussed instead of the scene's fixed headings: a long meeting covers several business
+    /// topics, and 结论 / 讨论 / 风险 columns tear each of them apart. Codes, so the Mac app,
+    /// whose scenes are its own type, can name them too.
+    public static let topicChapterScenes = ["meeting", "talk", "interview", "conference", "lesson", "sales"]
+
+    /// The `sections`, `todos` and `outline` lines of the JSON shape. Shared with the Mac app
+    /// (mac-beanpod/Shared/Analyzer.swift).
+    public static let sectionsSchema = """
+          "sections": [{"heading": "章节名，见下面的分章要求", "items": ["**核心概念**：完整的书面阐述"], "subsections": [{"heading": "这一章下的子议题", "items": ["**核心概念**：子议题下的要点"], "subsections": []}]}],
+        """
+    public static let todosSchema = """
+          "todos": ["事项 — 责任方或涉及方：目标与说明，原文说了时间就写上；没有就给空数组"],
+        """
+    public static let outlineSchema = """
+          "outline": [{"title": "话题，按录音里谈到的先后", "points": ["这个话题下的要点"]}],
+        """
+
+    /// How `sections` is split into chapters and when `outline` is written, for this depth.
+    /// Concise summaries keep the scene's headings and an outline; standard and detailed ones of
+    /// the `topicChapterScenes` are split by topic and leave the outline out: the mind map is
+    /// drawn from the chapters (`Summary.mindMapTopics`), so the model does not write it all twice.
+    public static func structureRules(depth: SummaryDepth) -> String {
+        let defaultHeadings = "- sections 使用所选场景的栏目名，某一栏没有内容就不要输出这一栏。"
+        let subsections = "- subsections 可以省略；要分时最多三级（章节 → 子议题 → 细分要点），子议题的 heading 写成简短的名词短语，同一条要点只写在一处。"
+        let outline = "- outline 同时用作思维导图：按议题归并重复讨论，按首次提及的顺序排列，只列原文要点。"
+        guard depth != .concise else { return [defaultHeadings, subsections, outline].joined(separator: "\n") }
+        let scenes = topicChapterScenes.joined(separator: "、")
+        return """
+            - 分章：场景是 \(scenes) 时，sections 不用场景栏目名，而是按这次交流实际谈到的核心议题分章，heading 写成凝练的议题名（例如「产品架构与技术方向」「市场定位与商业合作模式」「行业洞察与市场观察」）；同一议题的背景、观点、结论、分歧和风险都写在这一章里，不要按「结论 / 讨论 / 风险」拆散；章节按首次谈到的先后排列，每章下按子议题分 subsections。
+            - 场景是其他代号时，\(defaultHeadings.dropFirst(2))
+            \(subsections)
+            - sections 按议题分章时，outline 给空数组 []：思维导图会从章节和子议题生成，不要把内容再写一遍。sections 使用场景栏目名时才写 outline，它同时用作思维导图：按议题归并重复讨论，按首次提及的顺序排列，只列原文要点。
+            """
+    }
+
+    /// How points are written: true to the transcript, but in written business prose, each
+    /// point led by its key phrase in bold. Shared with the Mac app.
+    public static let styleRules = """
+        写法：
+        - 忠于原文：只写录音里真有的内容。数字、金额、日期、人名、专有名词照原样写，听不清的不要猜；区分提议、已作出的决定和待确认的问题，保留条件与分歧。
+        - 表达书面化：去掉口语填充词（嗯、呃、然后、就是说、那个、搞一下、挺好的）、重复和寒暄，不写「某某说我觉得……」「对方提到……」这样的转述，提炼成专业、凝练、客观的书面语。
+        - sections 里的每条要点写成「**核心概念**：完整阐述」：开头用 ** 包住 4 到 12 个字的关键词或小标题，冒号后写完整的话；heading、summary 和 todos 不加 **。
+        - 示范（只示范写法，不是这次的内容）：
+          口语：嗯那个我们觉得吧，就是渠道这块先别铺太开，先把华东这几个城市跑通再说。
+          书面：**渠道节奏**：渠道暂不全面铺开，先在华东重点城市跑通模式，再评估扩张。
+          口语：价格的话对方说能接受，但是那个账期他们想要九十天。
+          书面：**价格与账期**：对方接受现有报价，但希望账期延长至 90 天。
+        """
 
     /// `depth` says how long the summary, its points and its outline are (纪要详略).
     public static func systemPrompt(fixedScene: RecordingScene?, depth: SummaryDepth = .standard) -> String {
         let sceneGuide = RecordingScene.allCases
-            .map { "- \($0.rawValue)（\($0.name)）：\($0.definition)。栏目：\($0.headings.joined(separator: "、"))" }
+            .map { "- \($0.rawValue)（\($0.name)）：\($0.definition)。默认栏目：\($0.headings.joined(separator: "、"))" }
             .joined(separator: "\n")
         let sceneRule = fixedScene.map { "场景已经确定是 \($0.rawValue)，不要改。" }
             ?? "先判断场景，从下面的英文代号里选一个。"
@@ -220,11 +270,11 @@ public struct Summarizer: Sendable {
           "scene": "场景的英文代号",
           "title": "一句话标题，不超过 18 个字，说清这段录音是什么事",
           "summary": "摘要，先说结论，长短见下面的详略要求",
-          "sections": [{"heading": "所选场景的栏目名", "items": ["这一栏下的要点，写成完整的话"], "subsections": [{"heading": "这一栏下的子主题", "items": ["子主题下的要点"], "subsections": []}]}],
-          "todos": ["后续要做的事，写清谁、做什么、什么时候；没有就给空数组"],
+        \(sectionsSchema)
+        \(todosSchema)
           "tags": ["2 到 5 个主题标签，名词，不带 #"],
           "people": ["出现的人名或称呼；没有就给空数组"],
-          "outline": [{"title": "按录音里谈到的先后，一个话题一条", "points": ["这个话题下的要点"]}],
+        \(outlineSchema)
           "quotes": ["录音里值得记住的原话，一字不改地摘出来；没有就给空数组"]
         }
 
@@ -232,12 +282,11 @@ public struct Summarizer: Sendable {
         \(depth.rules)
 
         要求：
-        - sections 必须使用所选场景的栏目名，某一栏没有内容就不要输出这一栏。
-        - subsections 可以省略；要分时最多三级（栏目 → 子主题 → 细分要点），子主题的 heading 写成简短的名词短语，同一条要点只写在一处。
-        - outline 同时用作思维导图：按议题归并重复讨论，按首次提及的顺序排列，只列原文要点。
-        - quotes 最多 8 句，必须是文字稿里的原话。
-        - 只写录音里真有的内容。数字、金额、日期、人名照原样写，听不清的不要猜。
+        \(structureRules(depth: depth))
+        - quotes 最多 8 句，必须是文字稿里的原话，不改写。
         - 全部用简体中文。
+
+        \(styleRules)
         """
     }
 

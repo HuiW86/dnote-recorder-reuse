@@ -185,10 +185,10 @@ private struct TodoRow: View {
             }
             // Borderless keeps the box's tap apart from the row's link.
             .buttonStyle(.borderless)
-            .accessibilityLabel("完成：\(todo.text)")
+            .accessibilityLabel("完成：\(RichText.plain(todo.text))")
             NavigationLink(value: Route.recordingSummary(todo.recording.id)) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(todo.text).foregroundStyle(ticked ? Theme.inkMuted : Theme.ink)
+                    Text(RichText.todo(todo.text)).foregroundStyle(ticked ? Theme.inkMuted : Theme.ink)
                         .strikethrough(ticked, color: Theme.inkMuted)
                     Text(source).font(.caption).foregroundStyle(Theme.inkMuted)
                 }

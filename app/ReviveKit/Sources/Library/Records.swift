@@ -446,14 +446,15 @@ public struct Summary: Codable, Equatable, Sendable, FetchableRecord, Persistabl
         self.createdAt = createdAt
     }
 
-    /// Nodes for the detail view and its exports. Historical summaries can be viewed
-    /// immediately using their saved sections or synopsis, without changing the stored row.
+    /// Nodes for the detail view and its exports, without `**` markers. The reply's outline when
+    /// it has one; else each chapter of `sections` (the prompt leaves the outline out once
+    /// sections are split by topic) with its points' bold leads and its sub-topics as leaves
+    /// (`OutlineItem.topic`); else the synopsis. Older summaries show this way too, without
+    /// changing the stored row.
     public var mindMapTopics: [OutlineItem] {
-        if !outline.isEmpty { return outline }
-        let topics = sections.compactMap { section -> OutlineItem? in
-            let title = section.heading.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !title.isEmpty else { return nil }
-            return OutlineItem(title: title, points: section.allLines)
+        if !outline.isEmpty { return outline.map(\.plain) }
+        let topics = sections.compactMap {
+            OutlineItem.topic(heading: $0.heading, items: $0.items, subheadings: $0.subsections.map(\.heading))
         }
         if !topics.isEmpty { return topics }
         let text = summary.trimmingCharacters(in: .whitespacesAndNewlines)

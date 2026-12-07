@@ -215,9 +215,9 @@ struct RecordingPane: View {
             Text("纪要").font(.headline)
             Text(summary.summary).textSelection(.enabled)
             ForEach(Array(summary.sections.enumerated()), id: \.offset) { _, section in
-                Text(section.heading).font(.subheadline.weight(.semibold)).padding(.top, 4)
+                Text(RichText.plain(section.heading)).font(.subheadline.weight(.semibold)).padding(.top, 4)
                 ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
-                    Text("• \(item)").textSelection(.enabled)
+                    Text("• \(RichText.attributed(item))").textSelection(.enabled)
                 }
                 ForEach(Array(section.subsections.enumerated()), id: \.offset) { _, child in
                     SummarySubsectionView(section: child, level: 2)
@@ -226,7 +226,7 @@ struct RecordingPane: View {
             if !summary.todos.isEmpty {
                 Text("待办").font(.subheadline.weight(.semibold)).padding(.top, 4)
                 ForEach(Array(summary.todos.enumerated()), id: \.offset) { _, todo in
-                    Label(todo.text, systemImage: todo.done ? "checkmark.circle" : "circle")
+                    Label { Text(RichText.todo(todo.text)) } icon: { Image(systemName: todo.done ? "checkmark.circle" : "circle") }
                 }
             }
         }
@@ -265,7 +265,7 @@ private struct SummarySubsectionView: View {
         DisclosureGroup(isExpanded: $open) {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
-                    Text("• \(item)").textSelection(.enabled)
+                    Text("• \(RichText.attributed(item))").textSelection(.enabled)
                 }
                 ForEach(Array(section.subsections.enumerated()), id: \.offset) { _, child in
                     SummarySubsectionView(section: child, level: level + 1)
@@ -274,7 +274,7 @@ private struct SummarySubsectionView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.leading, 6)
         } label: {
-            Text(section.heading).font(level == 2 ? .subheadline.weight(.semibold) : .subheadline)
+            Text(RichText.plain(section.heading)).font(level == 2 ? .subheadline.weight(.semibold) : .subheadline)
         }
         .padding(.leading, CGFloat(level - 2) * 14)
     }

@@ -40,7 +40,7 @@ public enum SummaryDepth: String, CaseIterable, Sendable {
     /// Roughly how many characters of Chinese transcript one minute of speech gives.
     public static let charactersPerMinute = 200
 
-    var name: String {
+    public var name: String {
         switch self {
         case .concise: "精简"
         case .standard: "标准"
@@ -48,8 +48,8 @@ public enum SummaryDepth: String, CaseIterable, Sendable {
         }
     }
 
-    /// The prompt's lines for this depth.
-    var rules: String {
+    /// The prompt's lines for this depth; the Mac app sends the same.
+    public var rules: String {
         switch self {
         case .concise:
             """
@@ -61,16 +61,16 @@ public enum SummaryDepth: String, CaseIterable, Sendable {
             """
             - summary 写一段完整的话（四到六句）：先说结论，再交代主要依据和结果。
             - sections 每条一到两句，写清是什么、为什么、结果如何；重要的数字和理由不要省。
-            - 某一栏要点超过 6 条或谈到几个不同议题时，用 subsections 按子主题分成二级目录，不要把十几条平铺在一栏里；内容少的栏目保持扁平。
-            - outline 覆盖录音里谈到的每个话题，每个话题 2 到 5 条要点。
+            - 某一章要点超过 6 条或谈到几个不同子议题时，用 subsections 按子议题分成二级目录，不要把十几条平铺在一章里；内容少的章节保持扁平。
+            - 要写 outline 时，覆盖录音里谈到的每个话题，每个话题 2 到 5 条要点。
             """
         case .detailed:
             """
             - 纪要要让没听录音的人也能了解全貌，不要过度压缩。
             - summary 写一到两段完整的概括：先说结论，再交代背景、讨论的主要过程和最后的结果。
             - sections 充分展开：写清背景、各方观点和理由、论据与数据、方案对比、分歧与结论；每条可以写二到四句，宁可多写一条，也不要漏掉讨论过的要点。
-            - 某一栏下内容多或包含多个议题时，用 subsections 按子主题分成二级目录；某个子主题仍然很多时再分一层细分要点（最多三级）。不要把几十条平铺成一长串。
-            - outline 完整覆盖录音里谈到的每一个议题，不要省略议题，每个议题 3 到 12 条要点。
+            - 某一章下内容多或包含多个子议题时，用 subsections 按子议题分成二级目录；某个子议题仍然很多时再分一层细分要点（最多三级）。不要把几十条平铺成一长串。
+            - 要写 outline 时，完整覆盖录音里谈到的每一个议题，不要省略议题，每个议题 3 到 12 条要点。
             """
         }
     }

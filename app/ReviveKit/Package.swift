@@ -60,7 +60,7 @@ let package = Package(
         .target(name: "AIRoute"),
         // Search, read, list todos and add to the library for an AI assistant (features.md X19).
         // Offline like the M1 modules: only Library, no networking (scripts/check-m1-rules.sh).
-        .target(name: "LibraryTools", dependencies: ["Library"]),
+        .target(name: "LibraryTools", dependencies: ["Library", "MeetingDocuments"]),
         // `revive`: LibraryTools on the command line and over MCP stdio. Player converts added audio
         // on the Mac; elsewhere (Linux test runs) the tool has no audio command.
         .executableTarget(name: "revive", dependencies: [
@@ -80,7 +80,7 @@ let package = Package(
         .testTarget(name: "CardServiceTests", dependencies: [
             "CardProtocol", "CardLink", "CardService", "CardTestSupport", "DeviceSource",
         ]),
-        .testTarget(name: "LibraryTests", dependencies: ["Library"]),
+        .testTarget(name: "LibraryTests", dependencies: ["Library", "MeetingDocuments"]),
         .testTarget(name: "TranscriptionTests", dependencies: ["Library", "Transcription"]),
         .testTarget(
             name: "AssistantTests",

@@ -27,7 +27,7 @@ let package = Package(
         .target(name: "LinkImport"),
         .target(name: "Account"),
         .target(name: "AIRoute"),
-        .target(name: "LibraryTools", dependencies: ["Library", "ThreadingShim"]),
+        .target(name: "LibraryTools", dependencies: ["Library", "MeetingDocuments", "ThreadingShim"]),
         .executableTarget(name: "revive", dependencies: ["Library", "LibraryTools"]),
         // Without CloudTranscriber, which needs the audio modules (Player, Transcription).
         .target(name: "Assistant", dependencies: ["Library"], exclude: ["CloudTranscriber.swift"]),
@@ -39,7 +39,7 @@ let package = Package(
         .testTarget(name: "CardServiceTests", dependencies: [
             "CardProtocol", "CardLink", "CardService", "CardTestSupport", "DeviceSource",
         ]),
-        .testTarget(name: "LibraryTests", dependencies: ["Library"]),
+        .testTarget(name: "LibraryTests", dependencies: ["Library", "MeetingDocuments"]),
         .testTarget(name: "LinkImportTests", dependencies: ["LinkImport"]),
         .testTarget(name: "AccountTests", dependencies: ["Account"]),
         .testTarget(name: "AIRouteTests", dependencies: ["AIRoute"]),
