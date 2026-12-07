@@ -53,6 +53,8 @@ cd mac-beanpod && swift test --disable-xctest && xcodegen generate && open Reviv
 scripts/check-m1-rules.sh                         # 禁发命令字（app、client、ios-prototype）与 M1 模块不联网的静态检查（CI 同样会跑）
 python3 scripts/check_evidence.py                 # evidence/ 里没有原始 sn、完整 btaddr、bondId（硬规则 4；ADR-006 的旧文件单列，CI 同样会跑）
 python3 app/ReviveKit/scripts/make_fixtures.py    # 用 Python 客户端重新生成协议测试样本（Swift 输出须与之逐字节一致）
+python3 app/ReviveKit/scripts/make_pinyin.py      # 重新生成 Glossary 的拼音表（要先 pip install pypinyin；加 --check 只检查）
+python3 client/glossary_recall.py fixtures        # 重新生成离线召回的共享样本（Swift 的候选须与之逐字一致）
 
 # 后端（backend/，M2）：要 PostgreSQL 16，测试会清空 TEST_DATABASE_URL 指向的库；详见 backend/README.md
 cd backend && python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"

@@ -25,7 +25,7 @@ if [[ -n "$forbidden" ]]; then
 fi
 
 # LibraryTools and the revive tool (features.md X19) are offline too, though not part of M1.
-m1_modules=(CardProtocol CardLink CardService DeviceSource Library SyncEngine Player Transcription AppModel LibraryTools revive)
+m1_modules=(CardProtocol CardLink CardService DeviceSource Library SyncEngine Player Transcription AppModel LibraryTools Glossary revive)
 for m in "${m1_modules[@]}"; do
   dir="$app/ReviveKit/Sources/$m"
   [[ -d "$dir" ]] || continue
@@ -42,7 +42,7 @@ done
 # links (features.md X12), and Account talks to our backend (features.md K1). Device and offline
 # modules must not import any of them (CLAUDE.md rule 3): only the app shell and AppModel's AI,
 # link-import and account screens may.
-offline_modules=(CardProtocol CardLink CardService DeviceSource Library SyncEngine Player Transcription LibraryTools AIRoute revive)
+offline_modules=(CardProtocol CardLink CardService DeviceSource Library SyncEngine Player Transcription LibraryTools AIRoute Glossary revive)
 for m in "${offline_modules[@]}"; do
   dir="$app/ReviveKit/Sources/$m"
   [[ -d "$dir" ]] || continue
@@ -53,6 +53,19 @@ for m in "${offline_modules[@]}"; do
     fail=1
   fi
 done
+
+# Glossary (X23, ADR-015 item 6) is shared with mac-beanpod, which may not import 闻笺's modules:
+# it imports Foundation and nothing else.
+glossary="$app/ReviveKit/Sources/Glossary"
+if [[ -d "$glossary" ]]; then
+  uses=$(grep -rnE '^[[:space:]]*(@testable[[:space:]]+)?import[[:space:]]+' "$glossary" --include='*.swift' \
+    | grep -vE 'import[[:space:]]+Foundation[[:space:]]*$' || true)
+  if [[ -n "$uses" ]]; then
+    echo "FAIL: Glossary imports something other than Foundation (ADR-015 item 6; keep it Foundation-only):"
+    echo "$uses"
+    fail=1
+  fi
+fi
 
 # SyncEngine and DeviceSource are device-neutral (ADR-010): no D·NOTE module behind them.
 for m in SyncEngine DeviceSource; do

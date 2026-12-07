@@ -11,6 +11,7 @@ let package = Package(
         .library(name: "ReviveKit", targets: [
             "CardProtocol", "CardLink", "CardService", "DeviceSource", "Library", "SyncEngine", "Player",
             "Transcription", "AppModel", "MeetingDocuments", "Assistant", "LinkImport", "Account", "AIRoute",
+            "Glossary",
         ]),
         // The library on the command line and as an MCP server for AI assistants (features.md X19).
         .executable(name: "revive", targets: ["revive"]),
@@ -58,6 +59,10 @@ let package = Package(
         // summary takes, and what to confirm first (product-spec.md §7.3b). Rules only: Foundation,
         // offline like the M1 modules (scripts/check-m1-rules.sh).
         .target(name: "AIRoute"),
+        // Term and name glossary of X23 (ADR-015, prd.md §5.15-5.17): model and rules, glossary
+        // packs, pinyin and offline candidate recall. Foundation only and offline, importing no
+        // other 闻笺 module, so mac-beanpod can share it (scripts/check-m1-rules.sh).
+        .target(name: "Glossary"),
         // Search, read, list todos and add to the library for an AI assistant (features.md X19).
         // Offline like the M1 modules: only Library, no networking (scripts/check-m1-rules.sh).
         .target(name: "LibraryTools", dependencies: ["Library"]),
@@ -91,6 +96,8 @@ let package = Package(
         .testTarget(name: "LinkImportTests", dependencies: ["LinkImport"]),
         .testTarget(name: "AccountTests", dependencies: ["Account"]),
         .testTarget(name: "AIRouteTests", dependencies: ["AIRoute"]),
+        // Fixtures/recall.json is read from the source tree; client/glossary_recall.py writes it.
+        .testTarget(name: "GlossaryTests", dependencies: ["Glossary"], exclude: ["Fixtures"]),
         .testTarget(name: "LibraryToolsTests", dependencies: ["Library", "LibraryTools"]),
         .testTarget(name: "PlayerTests", dependencies: ["CardProtocol", "Library", "Player", "CardTestSupport"]),
         .testTarget(name: "SyncEngineTests", dependencies: [

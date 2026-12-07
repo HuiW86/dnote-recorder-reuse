@@ -451,7 +451,9 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
 - 只用文字生成纪要：有对应就用（有没有音频都行），没有就建一条不带音频的录音，`Idempotency-Key` 用 `text-<本机录音 id>`，回答丢了重发也不会建第二条；然后 `PUT /recordings/{id}/transcript` 放上本机的文字稿（每次都放，本机改过的字也带上），再生成纪要。服务器回答 `404 recording_not_found`（在别处删了）时忘掉这条对应、换一个新键重建一次。
 - 注销账号后删掉这个账号的全部对应；退出登录不删，同一个账号再登录还能用。
 
-### 5.15 `glossary_term` 与 `glossary_alias`（术语与人名词库，计划中，X23，ADR-015）
+### 5.15 `glossary_term` 与 `glossary_alias`（术语与人名词库，X23，ADR-015）
+
+**状态**：下面的字段和规则已在 `Glossary` 模块实现（ReviveKit，只用 Foundation，`Glossary` 值类型上的方法）；存进 `Library` 的表和从 `correction` 迁移的迁移脚本是下一个 PR。
 
 取代 §5.10 的 `correction`。只在本机；mac-beanpod 用同样的字段，存在它自己的 JSON 库里。「ASR 热词提示」管整个词条；「强制替换」管每一个错写，所以旧数据和新学到的错写可以挂在同一个词条下，各自保持各自的行为。
 
@@ -527,7 +529,9 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
 - 核对确认的写法默认写回词库：人名为 `person`，原来的错写记为 `learned` 错写，`force_replace = false`。
 - 外发关卡：存在 `open` 的项时，分享、导出、复制前先弹出待核清单（ADR-015 第 2 条）。
 
-### 5.17 词包格式（计划中，X23）
+### 5.17 词包格式（X23）
+
+**状态**：读写和合并已在 `Glossary` 模块实现（`GlossaryPack`、`Glossary.importPack`）；导入导出的界面另做。CSV 导出带 BOM、行尾 CRLF，一个词条有多个错写时写多行，说明只写在第一行。
 
 团队之间用文件共享词库（AirDrop、聊天软件发文件），不经过后端。
 
