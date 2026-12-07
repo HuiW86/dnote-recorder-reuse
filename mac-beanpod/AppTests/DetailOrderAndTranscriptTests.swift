@@ -112,4 +112,14 @@ struct DetailOrderAndTranscriptTests {
         #expect(index.current(at: 6_250) == 2_500)
         #expect(index.current(at: -3) == nil)
     }
+
+    @Test func manyMarksAreBucketedWithoutScanningAllOfThemPerSentence() {
+        // 5 000 sentences × 5 000 marks: one mark per sentence, given out of order.
+        let starts = (0..<5_000).map { Double($0) * 2.5 }
+        let marks = (0..<5_000).reversed().map { Double($0) * 2.5 + 1 }
+        let index = TranscriptIndex(starts: starts, marks: marks)
+        #expect(index.marks.count == 5_000)
+        #expect(index.marks[0] == [1])
+        #expect(index.marks[4_999] == [4_999 * 2.5 + 1])
+    }
 }

@@ -32,11 +32,23 @@ nonisolated struct TranscriptIndex {
             for (i, s) in starts.enumerated() { next[i] = starts.first { $0 > s } ?? .infinity }
         }
         self.nextStart = next
+        // Marks per sentence by binary search over the marks sorted once: O((N + M) log M), not O(N × M).
+        // Each sentence takes [its start, next later start); the first sentence also takes earlier marks.
         var byRow: [Int: [TimeInterval]] = [:]
         if !marks.isEmpty, let first = starts.first {
+            let order = marks.indices.sorted { (marks[$0], $0) < (marks[$1], $1) }
+            let values = order.map { marks[$0] }
+            func lowerBound(_ x: TimeInterval) -> Int {
+                var lo = 0, hi = values.count
+                while lo < hi { let mid = (lo + hi) / 2; if values[mid] < x { lo = mid + 1 } else { hi = mid } }
+                return lo
+            }
             for (i, s) in starts.enumerated() {
-                let hits = marks.filter { ($0 >= s || s == first) && $0 < next[i] }
-                if !hits.isEmpty { byRow[i] = hits }
+                let lo = s == first ? 0 : lowerBound(s)
+                let hi = lowerBound(next[i])
+                guard lo < hi else { continue }
+                // Back in the order the marks were stored, as the old per-row filter returned them.
+                byRow[i] = order[lo..<hi].sorted().map { marks[$0] }
             }
         }
         self.marks = byRow
