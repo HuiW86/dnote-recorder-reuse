@@ -21,7 +21,8 @@ struct RecordingPane: View {
         // Read on every use, so a change in 设置 applies to an open pane too (#85).
         let source: @MainActor () -> (any SpeechTranscribing)? = { [env] in env.transcriber(library: library) }
         _model = State(initialValue: RecordingDetailModel(recordingId: recordingId, library: library, player: player,
-                                                          transcriberSource: source, assistant: env.assistantConfig))
+                                                          transcriberSource: source, assistant: env.assistantConfig,
+                                                          preferences: env.preferences))
     }
 
     var body: some View {

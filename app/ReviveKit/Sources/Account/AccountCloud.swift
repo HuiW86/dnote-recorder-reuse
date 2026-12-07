@@ -240,11 +240,12 @@ extension AccountClient {
     }
 
     /// 202 with a new task, 200 with the one already queued or running. `templateId` nil lets
-    /// the model choose the scene. 409 `no_transcript` before a transcript exists; 429
-    /// `quota_exceeded` once this month's model allowance is used up.
+    /// the model choose the scene; `detailLevel` is 纪要详略 (auto, concise or detailed). 409
+    /// `no_transcript` before a transcript exists; 429 `quota_exceeded` once this month's model
+    /// allowance is used up.
     public func summarize(accessToken: String, recordingId: UUID, templateId: String?, profession: String,
-                          idempotencyKey: String) async throws -> RemoteTask {
-        var body: [String: Any] = ["profession": profession]
+                          detailLevel: String = "auto", idempotencyKey: String) async throws -> RemoteTask {
+        var body: [String: Any] = ["profession": profession, "detail_level": detailLevel]
         if let templateId { body["template_id"] = templateId }
         return try decode(await send(request("POST", "/v1/recordings/\(Self.id(recordingId))/summaries", body: body,
                                              bearer: accessToken, idempotencyKey: idempotencyKey)))

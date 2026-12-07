@@ -405,16 +405,18 @@ public final class RecordingLibrary: Sendable {
 
     /// Stores an imported text file as a recording with no audio: its text becomes the
     /// transcript (`TextImport.segments`), so search, summaries, rewrites and exports all work.
+    /// A given `title` (the file's name) is `.imported`: the first summary's title replaces it.
     /// Nil when the text has nothing in it.
     @discardableResult
     public func addTextRecording(text: String, title: String?, startedAt: Date, now: Date = Date()) throws -> Recording? {
         let segments = TextImport.segments(from: text)
         guard !segments.isEmpty else { return nil }
         let trimmed = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let recording = Recording(id: UUID(), deviceId: nil, source: .import, cardFileName: nil, cardFileSize: nil,
+        var recording = Recording(id: UUID(), deviceId: nil, source: .import, cardFileName: nil, cardFileSize: nil,
                                   startedAt: startedAt, durationMs: 0, audioPath: "", audioSha256: "",
                                   title: trimmed.isEmpty ? Recording.defaultTitle(for: startedAt) : String(trimmed.prefix(80)),
                                   createdAt: now, updatedAt: now)
+        recording.titleSource = trimmed.isEmpty ? nil : .imported
         let transcript = Transcript(recordingId: recording.id, engine: TextImport.engine, language: "und",
                                     segments: segments, createdAt: now)
         try database.writer.write { db in
@@ -437,7 +439,8 @@ public final class RecordingLibrary: Sendable {
     }
 
     /// Stores an audio file that did not come from a card: a phone recording (X18) or an
-    /// imported file (E2). `title` nil gives the default date title. The file is moved.
+    /// imported file (E2). `title` nil gives the default date title; a given one is `.imported`,
+    /// so the first summary's title replaces it. The file is moved.
     @discardableResult
     public func addLocalRecording(file: URL, source: Recording.Source, startedAt: Date, durationMs: Int,
                                   title: String?, marksMs: [Int] = [], now: Date = Date()) throws -> Recording {
@@ -445,10 +448,11 @@ public final class RecordingLibrary: Sendable {
         let sha = try Self.audioDigest(of: file)
         let path = try store.importAudio(from: file, id: id)
         let trimmed = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let recording = Recording(id: id, deviceId: nil, source: source, cardFileName: nil, cardFileSize: nil,
+        var recording = Recording(id: id, deviceId: nil, source: source, cardFileName: nil, cardFileSize: nil,
                                   startedAt: startedAt, durationMs: durationMs, audioPath: path, audioSha256: sha,
                                   title: trimmed.isEmpty ? Recording.defaultTitle(for: startedAt) : String(trimmed.prefix(80)),
                                   createdAt: now, updatedAt: now)
+        recording.titleSource = trimmed.isEmpty ? nil : .imported
         do {
             try database.writer.write { db in
                 try recording.insert(db)

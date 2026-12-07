@@ -251,10 +251,11 @@ extension BeanStore {
         if analysisAvailable {
             // 转写模型和分析模型不同时占内存
             await QwenASR.shared.stop()
-            let profession = settings.profession, duration = rec.duration
+            let profession = settings.profession, detail = settings.summaryDetail, duration = rec.duration
             do {
                 result = try await withLLM { config in
-                    try await Analyzer.analyze(transcript: transcript, duration: duration, profession: profession, fixedScene: fixed, config: config)
+                    try await Analyzer.analyze(transcript: transcript, duration: duration, profession: profession, fixedScene: fixed,
+                                               detail: detail, config: config)
                 }
             } catch {
                 problem = Problem(title: String(localized: "「\(rec.displayTitle)」没出完整纪要"), detail: String(localized: "分析模型这次没接通，先按关键词粗略分了类。\n原因：\(error.localizedDescription)\n检查一下设置里的分析模型，然后在这条录音上点「重新整理纪要」。"), action: .settings)
@@ -273,7 +274,8 @@ extension BeanStore {
             return false
         }
         recordings[j].scene = result.scene
-        if !recordings[j].titleEdited, !result.title.isEmpty { recordings[j].title = result.title }
+        // 设置里关了「生成纪要时自动更新名称」就不动名字；自己改过的名字也不动
+        if settings.autoTitleOnSummary, !recordings[j].titleEdited, !result.title.isEmpty { recordings[j].title = result.title }
         recordings[j].summary = result.summary
         recordings[j].sections = result.sections
         // 重新整理时保留已经勾掉的待办

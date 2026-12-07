@@ -57,8 +57,12 @@ public struct Summarizer: Sendable {
     /// `Summary.model` of a keyword-fallback summary.
     public static let fallbackModel = "keywords"
     /// Longer transcripts are first compressed chunk by chunk, to stay inside the model's context.
-    public static let longTranscriptThreshold = 9000
-    public static let chunkSize = 6000
+    /// High enough that a meeting of about two hours (some 25,000 characters) goes in one request:
+    /// every compression round loses detail.
+    public static let longTranscriptThreshold = 28_000
+    public static let chunkSize = 15_000
+    /// The most material a new-title request sends; a title needs no more.
+    public static let retitleMaterialLimit = 9000
 
     public let client: ChatClient
 
@@ -68,10 +72,11 @@ public struct Summarizer: Sendable {
 
     /// Asks the configured service for a summary: one request, or one per chunk plus one for a
     /// transcript longer than `longTranscriptThreshold` characters. `fixedScene` is the scene the
-    /// user picked; nil lets the model choose.
+    /// user picked; nil lets the model choose. `config.summaryDetail` sets how much it keeps.
     public func summarize(transcript: String, durationMs: Int, config: ServiceConfig,
                           fixedScene: RecordingScene? = nil) async throws -> SummaryDraft {
         guard config.isComplete else { throw AssistantError.notConfigured }
+        let depth = config.summaryDetail.depth(durationMs: durationMs, characters: transcript.count)
         var material = transcript
         if transcript.count > Self.longTranscriptThreshold {
             var notes: [String] = []
@@ -84,9 +89,8 @@ public struct Summarizer: Sendable {
             material = Self.chunkNotes(notes)
         }
         let user = Self.userMessage(material: material, durationMs: durationMs)
-        let reply = try await client.complete(config, system: Self.systemPrompt(fixedScene: fixedScene,
-                                                                                profession: config.profession),
-                                              user: user, json: true)
+        let system = Self.systemPrompt(fixedScene: fixedScene, profession: config.profession, depth: depth)
+        let reply = try await client.complete(config, system: system, user: user, json: true)
         return try Self.parse(reply, fixedScene: fixedScene, model: config.model)
     }
 
@@ -100,9 +104,9 @@ public struct Summarizer: Sendable {
     }
 
     /// The user message of the new-title request: the title to move away from and the material,
-    /// cut to `longTranscriptThreshold` characters.
+    /// cut to `retitleMaterialLimit` characters.
     public static func retitleMessage(material: String, current: String) -> String {
-        "现在的标题：\(current)\n\n内容：\n\(String(material.prefix(longTranscriptThreshold)))"
+        "现在的标题：\(current)\n\n内容：\n\(String(material.prefix(retitleMaterialLimit)))"
     }
 
     static let retitlePrompt = """
@@ -146,15 +150,20 @@ public struct Summarizer: Sendable {
         notes.enumerated().map { "【第 \($0.offset + 1) 段】\n" + $0.element }.joined(separator: "\n\n")
     }
 
+    /// The notes of one chunk are all the final request sees of it: they keep the discussion,
+    /// not a list of one-liners.
     static func chunkPrompt(index: Int) -> String {
-        "你在帮人整理一段长录音的文字稿。这是其中第 \(index) 段。用简体中文列出这一段里的事实、观点、数字、人名、约定和待办，每条一行，不要评论，不要编造。"
+        "你在帮人整理一段长录音的文字稿。这是其中第 \(index) 段，整理结果会和其他段一起汇总成纪要。"
+            + "用简体中文按讨论的先后写成详细笔记：每个议题的背景、各方的观点和理由、提到的数字、人名、方案对比、分歧、结论、约定和待办都要写进去。"
+            + "保留细节和上下文，不要过度压缩，不要评论，不要编造。"
     }
 
     /// The prompt with a line about the user's job (features.md G1 职业设定) when one is set.
-    public static func systemPrompt(fixedScene: RecordingScene?, profession: String) -> String {
+    public static func systemPrompt(fixedScene: RecordingScene?, profession: String,
+                                    depth: SummaryDepth = .standard) -> String {
         let job = String(profession.trimmingCharacters(in: .whitespacesAndNewlines)
             .prefix(ServiceConfig.professionLimit))
-        let base = systemPrompt(fixedScene: fixedScene)
+        let base = systemPrompt(fixedScene: fixedScene, depth: depth)
         guard !job.isEmpty else { return base }
         // Device acceptance (v105): with a job set, a model added "没有提出异议" that nobody said.
         // The job may only reorder and reword; every point must be in the transcript.
@@ -169,7 +178,8 @@ public struct Summarizer: Sendable {
         """
     }
 
-    public static func systemPrompt(fixedScene: RecordingScene?) -> String {
+    /// `depth` says how long the summary, its points and its outline are (纪要详略).
+    public static func systemPrompt(fixedScene: RecordingScene?, depth: SummaryDepth = .standard) -> String {
         let sceneGuide = RecordingScene.allCases
             .map { "- \($0.rawValue)（\($0.name)）：\($0.definition)。栏目：\($0.headings.joined(separator: "、"))" }
             .joined(separator: "\n")
@@ -185,18 +195,21 @@ public struct Summarizer: Sendable {
         {
           "scene": "场景的英文代号",
           "title": "一句话标题，不超过 18 个字，说清这段录音是什么事",
-          "summary": "两到四句话的摘要，先说结论",
-          "sections": [{"heading": "所选场景的栏目名", "items": ["这一栏下的要点，每条一句完整的话"]}],
+          "summary": "摘要，先说结论，长短见下面的详略要求",
+          "sections": [{"heading": "所选场景的栏目名", "items": ["这一栏下的要点，写成完整的话"]}],
           "todos": ["后续要做的事，写清谁、做什么、什么时候；没有就给空数组"],
           "tags": ["2 到 5 个主题标签，名词，不带 #"],
           "people": ["出现的人名或称呼；没有就给空数组"],
-          "outline": [{"title": "按录音里谈到的先后，一个话题一条", "points": ["这个话题下的要点，每条一句"]}],
+          "outline": [{"title": "按录音里谈到的先后，一个话题一条", "points": ["这个话题下的要点"]}],
           "quotes": ["录音里值得记住的原话，一字不改地摘出来；没有就给空数组"]
         }
 
+        详略要求（\(depth.name)）：
+        \(depth.rules)
+
         要求：
         - sections 必须使用所选场景的栏目名，某一栏没有内容就不要输出这一栏。
-        - outline 按时间顺序，3 到 7 个话题；quotes 最多 5 句，必须是文字稿里的原话。
+        - outline 按时间顺序；quotes 最多 8 句，必须是文字稿里的原话。
         - 只写录音里真有的内容。数字、金额、日期、人名照原样写，听不清的不要猜。
         - 全部用简体中文。
         """
@@ -215,8 +228,9 @@ public struct Summarizer: Sendable {
     // MARK: Reply
 
     /// Reads the model's JSON tolerantly: the text from the first `{` to the last `}`, trimmed
-    /// fields, empty entries dropped, title at most 30 characters, at most 6 tags and 12 people,
-    /// at most 8 outline topics of 6 points and 5 quotes (quote marks dropped), an unknown scene
+    /// fields, empty entries dropped, title at most 30 characters, at most 8 tags and 24 people,
+    /// at most 20 outline topics (titles of 60 characters) of 12 points and 8 quotes (quote marks
+    /// dropped): room for a detailed summary of a long meeting, not for a runaway reply. An unknown scene
     /// read as `other`. A reply without a summary is `badReply`; one without outline or quotes
     /// (an older prompt, a terse model) still parses.
     public static func parse(_ reply: String, fixedScene: RecordingScene?, model: String) throws -> SummaryDraft {
@@ -248,15 +262,15 @@ public struct Summarizer: Sendable {
             guard let item = entry as? [String: Any] else { return nil }
             let title = trimmed(item["title"])
             guard !title.isEmpty else { return nil }
-            return OutlineItem(title: String(title.prefix(40)), points: Array(strings(item["points"]).prefix(6)))
+            return OutlineItem(title: String(title.prefix(60)), points: Array(strings(item["points"]).prefix(12)))
         }
         let quotes = strings(object["quotes"])
             .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "“”\"「」『』")) }
             .filter { !$0.isEmpty }
         return SummaryDraft(scene: scene, title: String(trimmed(object["title"]).prefix(30)), summary: summaryText,
-                            sections: sections, todos: strings(object["todos"]), tags: Array(tags.prefix(6)),
-                            people: Array(strings(object["people"]).prefix(12)),
-                            outline: Array(outline.prefix(8)), quotes: Array(quotes.prefix(5)), model: model)
+                            sections: sections, todos: strings(object["todos"]), tags: Array(tags.prefix(8)),
+                            people: Array(strings(object["people"]).prefix(24)),
+                            outline: Array(outline.prefix(20)), quotes: Array(quotes.prefix(8)), model: model)
     }
 
     private static func trimmed(_ value: Any?) -> String {

@@ -12,12 +12,16 @@ public struct ServiceConfig: Equatable, Sendable {
     /// The user's job, such as "产品经理" (features.md G1 职业设定); summaries lean towards what it
     /// cares about. Empty for none. Sent to the service inside the prompt.
     public var profession: String
+    /// 纪要详略 (features.md G1): how much a summary keeps. Sent to the service inside the prompt.
+    public var summaryDetail: SummaryDetailLevel
 
-    public init(baseURL: String, model: String, apiKey: String, profession: String = "") {
+    public init(baseURL: String, model: String, apiKey: String, profession: String = "",
+                summaryDetail: SummaryDetailLevel = .auto) {
         self.baseURL = baseURL
         self.model = model
         self.apiKey = apiKey
         self.profession = profession
+        self.summaryDetail = summaryDetail
     }
 
     /// Longest profession kept, so the setting cannot swamp the prompt.

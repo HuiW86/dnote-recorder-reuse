@@ -51,6 +51,37 @@ struct TextImportTests {
         #expect(try lib.searchRecordings("上线").map(\.id) == [r.id])
     }
 
+    /// E2 + G1: an imported file's name is shown as it is, yet the first summary's title replaces
+    /// it like the default one (it is not the user's own). Read back from the database as stored;
+    /// a phone recording and an untitled import keep the default title's nil source.
+    @Test func importedTitlesGiveWayToTheSummaryTitle() throws {
+        let (lib, root) = try makeLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let text = try #require(try lib.addTextRecording(text: "周三发布。", title: "周会记录.txt", startedAt: Date()))
+        let stored = try #require(try lib.recording(id: text.id))
+        #expect(stored.titleSource == .imported && !stored.hasCustomTitle && !stored.hasAITitle && stored.hasGivenTitle)
+        #expect(try lib.applyAITitle(id: text.id, "定下周三发布")?.title == "定下周三发布")
+
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("import-\(UUID().uuidString).m4a")
+        try Data("m4a".utf8).write(to: file)
+        let audio = try lib.addLocalRecording(file: file, source: .import, startedAt: Date(), durationMs: 1_000,
+                                              title: "客户访谈 0312")
+        #expect(try lib.recording(id: audio.id)?.titleSource == .imported)
+        #expect(try lib.applyAITitle(id: audio.id, "客户要分期付款")?.titleSource == .ai)
+
+        // Renamed by the user, it is theirs again.
+        let renamed = try #require(try lib.addTextRecording(text: "一句话", title: "笔记", startedAt: Date()))
+        try lib.renameRecording(id: renamed.id, to: "我的笔记")
+        #expect(try lib.applyAITitle(id: renamed.id, "别的")?.title == "我的笔记")
+
+        let untitled = try #require(try lib.addTextRecording(text: "一句话", title: " ", startedAt: Date()))
+        #expect(untitled.titleSource == nil && !untitled.hasGivenTitle)
+        let phoneFile = FileManager.default.temporaryDirectory.appendingPathComponent("phone-\(UUID().uuidString).m4a")
+        try Data("m4a".utf8).write(to: phoneFile)
+        let phone = try lib.addPhoneRecording(file: phoneFile, startedAt: Date(), durationMs: 1_000)
+        #expect(phone.titleSource == nil && !phone.hasGivenTitle)
+    }
+
     /// An empty audio path names the store itself: deleting a text recording, or removing an
     /// empty path, must leave every other file alone.
     @Test func deletingATextRecordingLeavesTheAudioAlone() throws {

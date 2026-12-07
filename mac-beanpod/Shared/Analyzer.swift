@@ -88,15 +88,20 @@ nonisolated enum Analyzer {
 
     // MARK: 整理
 
+    /// 超过这么多字先分块整理。两小时左右的会（两万五千字上下）一次发完：每压一轮都会丢细节。
+    static let longTranscriptThreshold = 28_000
+    static let chunkSize = 15_000
+
     static func analyze(transcript: String, duration: TimeInterval, profession: Profession, fixedScene: Scene?,
-                        config: LLMConfig) async throws -> Analysis {
-        // 长录音先分块压成要点，再整体整理，避免超出模型的上下文
+                        detail: SummaryDetail = .auto, config: LLMConfig) async throws -> Analysis {
+        let depth = detail.depth(duration: duration, characters: transcript.count)
+        // 长录音先分块整理成详细笔记，再整体整理，避免超出模型的上下文
         var material = transcript
-        if transcript.count > 9000 {
+        if transcript.count > longTranscriptThreshold {
             var notes: [String] = []
-            for (i, chunk) in split(transcript, size: 6000).enumerated() {
+            for (i, chunk) in split(transcript, size: chunkSize).enumerated() {
                 let note = try await chat(config,
-                    system: "你在帮人整理一段长录音的文字稿。这是其中第 \(i + 1) 段。用\(NotesLanguage.promptName)列出这一段里的事实、观点、数字、人名、约定和待办，每条一行，不要评论，不要编造。",
+                    system: "你在帮人整理一段长录音的文字稿。这是其中第 \(i + 1) 段，整理结果会和其他段一起汇总成纪要。用\(NotesLanguage.promptName)按讨论的先后写成详细笔记：每个议题的背景、各方的观点和理由、提到的数字、人名、方案对比、分歧、结论、约定和待办都要写进去。保留细节和上下文，不要过度压缩，不要评论，不要编造。",
                     user: chunk, json: false)
                 notes.append("【第 \(i + 1) 段】\n" + note)
             }
@@ -117,12 +122,15 @@ nonisolated enum Analyzer {
         {
           "scene": "场景的英文代号",
           "title": "\(NotesLanguage.isEnglish ? "一句话英文标题，不超过 10 个单词" : "一句话标题，不超过 18 个字")，说清这段录音是什么事",
-          "summary": "两到四句话的摘要，先说结论",
-          "sections": [{"heading": "所选场景的栏目名", "items": ["这一栏下的要点，每条一句完整的话"]}],
+          "summary": "摘要，先说结论，长短见下面的详略要求",
+          "sections": [{"heading": "所选场景的栏目名", "items": ["这一栏下的要点，写成完整的话"]}],
           "todos": ["后续要做的事，写清谁、做什么、什么时候；没有就给空数组"],
           "tags": ["2 到 5 个主题标签，名词，不带 #"],
           "people": ["出现的人名或称呼；没有就给空数组"]
         }
+
+        详略要求（\(depth.promptName)）：
+        \(depth.rules)
 
         要求：
         - sections 必须使用所选场景的栏目名，某一栏没有内容就不要输出这一栏。
@@ -154,8 +162,8 @@ nonisolated enum Analyzer {
         return Analysis(scene: scene,
                         title: String((obj["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(30)),
                         summary: summary, sections: sections, todos: strings(obj["todos"]),
-                        tags: Array(strings(obj["tags"]).map { $0.replacingOccurrences(of: "#", with: "") }.prefix(6)),
-                        people: Array(strings(obj["people"]).prefix(12)), source: source)
+                        tags: Array(strings(obj["tags"]).map { $0.replacingOccurrences(of: "#", with: "") }.prefix(8)),
+                        people: Array(strings(obj["people"]).prefix(24)), source: source)
     }
 
     // MARK: 没有模型时的粗整理
@@ -237,6 +245,66 @@ nonisolated enum Analyzer {
     }
 }
 
+
+/// 纪要详略（设置 → 纪要）：按时长自动（默认）、总是精简或总是详尽。和闻笺 iPhone 版同一套规则
+/// （app/ReviveKit/Sources/Assistant/SummaryDetail.swift）。
+nonisolated enum SummaryDetail: String, CaseIterable, Identifiable, Sendable {
+    case auto, concise, detailed
+    var id: String { rawValue }
+    var name: String {
+        switch self {
+        case .auto: String(localized: "按时长自动")
+        case .concise: String(localized: "精简")
+        case .detailed: String(localized: "详尽")
+        }
+    }
+
+    enum Depth: Sendable {
+        case concise, standard, detailed
+
+        /// 写进提示词的档位名
+        var promptName: String {
+            switch self {
+            case .concise: "精简"
+            case .standard: "标准"
+            case .detailed: "详尽"
+            }
+        }
+
+        var rules: String {
+            switch self {
+            case .concise:
+                """
+                - summary 两到四句话。
+                - sections 每条一句完整的话，只留最要紧的结论、事实和决定。
+                """
+            case .standard:
+                """
+                - summary 写一段完整的话（四到六句）：先说结论，再交代主要依据和结果。
+                - sections 每条一到两句，写清是什么、为什么、结果如何；重要的数字和理由不要省。
+                """
+            case .detailed:
+                """
+                - 纪要要让没听录音的人也能了解全貌，不要过度压缩。
+                - summary 写一到两段完整的概括：先说结论，再交代背景、讨论的主要过程和最后的结果。
+                - sections 充分展开：写清背景、各方观点和理由、论据与数据、方案对比、分歧与结论；每条可以写二到四句，宁可多写一条，也不要漏掉讨论过的要点。
+                """
+            }
+        }
+    }
+
+    /// 按时长自动：15 分钟以内精简，45 分钟以上详尽，中间标准。没有时长的（导入的文字）按每分钟约 200 字估。
+    func depth(duration: TimeInterval, characters: Int) -> Depth {
+        switch self {
+        case .concise: return .concise
+        case .detailed: return .detailed
+        case .auto:
+            let minutes = duration > 0 ? Int(duration) / 60 : characters / 200
+            if minutes < 15 { return .concise }
+            return minutes < 45 ? .standard : .detailed
+        }
+    }
+}
 
 /// 纪要用什么语言写（设置 → 通用 → 语言里的「纪要语言」）：默认跟着界面语言，也可以固定中文或英文。
 /// 只管模型写的纪要、标题、摘要、待办、标签和长录音的分段要点；英语学习模式的讲解仍用中文（给中文母语者学英语用）。

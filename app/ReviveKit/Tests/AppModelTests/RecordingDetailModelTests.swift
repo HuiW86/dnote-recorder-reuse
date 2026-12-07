@@ -178,6 +178,33 @@ struct RecordingDetailModelTests {
         #expect(model.toast?.text == OverviewModel.summaryChangedText)
     }
 
+    /// G1 生成纪要时自动更新名称, read from settings at the time: off keeps the title (the Mac
+    /// passes its settings, the iPhone has them through `paths`); on, an imported file's name
+    /// (E2) gives way to the summary's title like the default one.
+    @Test func summaryTitleFollowsTheSetting() async throws {
+        let f = try await DetailFixture()
+        let preferences = Preferences(defaults: UserDefaults(suiteName: "detail-\(UUID().uuidString)")!)
+        #expect(preferences.autoTitleOnSummary)
+        preferences.autoTitleOnSummary = false
+        let imported = try #require(try f.library.addTextRecording(text: "周三发布。", title: "周会.txt",
+                                                                   startedAt: Date()))
+        let reply = #"{"scene":"meeting","title":"定发布日","summary":"周三发布。","sections":[],"todos":["发通知"],"tags":[],"people":[]}"#
+        let config = ServiceConfig(baseURL: "https://example.invalid/v1", model: "m", apiKey: "")
+        let model = RecordingDetailModel(recordingId: imported.id, library: f.library, player: f.player,
+                                         assistant: AssistantConfigSource { config }, preferences: preferences,
+                                         summarizer: Summarizer(client: ChatClient(session: CannedReply.session(reply))))
+        #expect(model.title == "周会.txt" && model.editableTitle == "周会.txt")
+        model.summarize()
+        await waitUntil("summarized") { model.summary != nil && !model.isSummarizing }
+        #expect(model.title == "周会.txt")
+        #expect(try f.library.recording(id: imported.id)?.titleSource == .imported)
+
+        preferences.autoTitleOnSummary = true
+        model.summarize()
+        await waitUntil("titled") { model.title == "定发布日" && !model.isSummarizing }
+        #expect(try f.library.recording(id: imported.id)?.titleSource == .ai)
+    }
+
     @Test func missingAudioIsShownNotPlayed() async throws {
         let f = try await DetailFixture()
         try FileManager.default.removeItem(at: f.library.store.url(forAudioPath: f.recording.audioPath))

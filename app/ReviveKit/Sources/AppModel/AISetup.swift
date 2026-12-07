@@ -7,7 +7,7 @@ import Transcription
 // settings applies at once (#85). Shared by the iPhone and the Mac app (ADR-011).
 
 extension AssistantConfigSource {
-    /// The service saved in settings (features.md X11): address, model and job from
+    /// The service saved in settings (features.md X11): address, model, job and 纪要详略 from
     /// UserDefaults, the key from the Keychain. Nil until an address and a model are saved.
     public static func saved(keyStore: KeychainKeyStore = KeychainKeyStore()) -> AssistantConfigSource {
         AssistantConfigSource {
@@ -15,7 +15,8 @@ extension AssistantConfigSource {
             let config = ServiceConfig(baseURL: defaults.string(forKey: Preferences.assistantBaseURLKey) ?? "",
                                        model: defaults.string(forKey: Preferences.assistantModelKey) ?? "",
                                        apiKey: (try? keyStore.read()) ?? "",
-                                       profession: defaults.string(forKey: Preferences.assistantProfessionKey) ?? "")
+                                       profession: defaults.string(forKey: Preferences.assistantProfessionKey) ?? "",
+                                       summaryDetail: Preferences.summaryDetailLevel(in: defaults))
             return config.isComplete ? config : nil
         }
     }

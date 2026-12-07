@@ -8038,6 +8038,26 @@
         }
       }
     },
+    "按时长自动": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "By length"
+          }
+        }
+      }
+    },
+    "按时长自动：15 分钟以内写精简版，45 分钟以上写详尽版，中间写标准版。详尽会保留各方观点、数字和结论，适合长会议。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "By length: concise under 15 minutes, detailed from 45 minutes, standard in between. Detailed keeps each side's views, numbers and conclusions, which suits long meetings."
+          }
+        }
+      }
+    },
     "按设置：5 分钟以内的才留画面；勾选或取消就按你选的": {
       "localizations": {
         "en": {
@@ -11420,6 +11440,16 @@
         }
       }
     },
+    "生成纪要时自动更新名称": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rename recordings from their notes"
+          }
+        }
+      }
+    },
     "用 Mac 录": {
       "localizations": {
         "en": {
@@ -11646,6 +11676,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Uses the same model that summarizes notes above (cloud first). Translates sentence by sentence, original and translation side by side."
+          }
+        }
+      }
+    },
+    "用纪要标题替换录音原来的名字。你自己改过的名字不会被替换。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace a recording's name with its notes' title. Names you changed yourself are kept."
           }
         }
       }
@@ -12460,6 +12500,16 @@
         }
       }
     },
+    "精简": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Concise"
+          }
+        }
+      }
+    },
     "系统要你亲自允许一次：到「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」里把闻笺打开，然后退出闻笺再重新打开。\n闻笺只取其中的声音，不会保存屏幕画面。": {
       "localizations": {
         "en": {
@@ -12596,6 +12646,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Notes"
+          }
+        }
+      }
+    },
+    "纪要详略": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notes detail"
           }
         }
       }
@@ -13536,6 +13596,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Try other keywords, or search recordings and linked media in the Knowledge Base."
+          }
+        }
+      }
+    },
+    "详尽": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detailed"
           }
         }
       }

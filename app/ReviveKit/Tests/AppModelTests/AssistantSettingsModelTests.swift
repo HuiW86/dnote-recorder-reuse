@@ -240,3 +240,22 @@ private final class OKReply: URLProtocol {
 
     override func stopLoading() {}
 }
+
+/// 纪要详略 and 生成纪要时自动更新名称 (features.md G1): defaults, kept across launches, and the
+/// level readable off the main actor for `AssistantConfigSource.saved`.
+@MainActor
+struct SummarySettingsTests {
+    @Test func defaultsAndPersistence() {
+        let defaults = UserDefaults(suiteName: "summary-settings-\(UUID().uuidString)")!
+        let preferences = Preferences(defaults: defaults)
+        #expect(preferences.summaryDetailLevel == .auto && preferences.autoTitleOnSummary)
+        preferences.summaryDetailLevel = .detailed
+        preferences.autoTitleOnSummary = false
+        let again = Preferences(defaults: defaults)
+        #expect(again.summaryDetailLevel == .detailed && !again.autoTitleOnSummary)
+        #expect(Preferences.summaryDetailLevel(in: defaults) == .detailed)
+        defaults.set("bogus", forKey: Preferences.summaryDetailKey)
+        #expect(again.summaryDetailLevel == .auto)
+        #expect(SummaryDetailLevel.allCases.map(\.name) == ["按时长自动", "精简", "详尽"])
+    }
+}

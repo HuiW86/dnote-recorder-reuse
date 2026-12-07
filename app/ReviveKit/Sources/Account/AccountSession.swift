@@ -221,12 +221,13 @@ public actor AccountSession {
 
     /// Starts a summary of a recording that has a transcript on the server; wait on the task,
     /// then read `summaries`.
-    public func summarize(recordingId: UUID, templateId: String?, profession: String,
+    public func summarize(recordingId: UUID, templateId: String?, profession: String, detailLevel: String = "auto",
                           idempotencyKey: String) async throws -> RemoteTask {
         let client = client
         return try await authorized {
             try await client.summarize(accessToken: $0, recordingId: recordingId, templateId: templateId,
-                                       profession: profession, idempotencyKey: idempotencyKey)
+                                       profession: profession, detailLevel: detailLevel,
+                                       idempotencyKey: idempotencyKey)
         }
     }
 

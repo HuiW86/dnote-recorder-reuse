@@ -38,9 +38,13 @@ struct AccountSummaryTests {
         #expect(first.httpMethod == "POST" && first.url!.path == "/v1/recordings/\(AccountClient.id(recordingId))/summaries")
         #expect(body(first)["template_id"] as? String == "meeting" && body(first)["profession"] as? String == "产品经理")
         #expect(first.value(forHTTPHeaderField: "Idempotency-Key") == "sum-1")
+        // 纪要详略 by length unless the user picked one.
+        #expect(body(first)["detail_level"] as? String == "auto")
         // No scene: the model chooses, and the field is left out.
-        _ = try await session.summarize(recordingId: recordingId, templateId: nil, profession: "", idempotencyKey: "sum-2")
+        _ = try await session.summarize(recordingId: recordingId, templateId: nil, profession: "",
+                                        detailLevel: "detailed", idempotencyKey: "sum-2")
         #expect(body(stub.requests[1])["template_id"] == nil)
+        #expect(body(stub.requests[1])["detail_level"] as? String == "detailed")
     }
 
     @Test func summariesReadEveryField() async throws {

@@ -42,6 +42,8 @@ class SummarizeIn(BaseModel):
     template_id: str | None = None
     # The user's job (features.md G1 职业设定): reorders and rewords, never adds. Cut to 40 characters.
     profession: str = Field(default="", max_length=200)
+    # 纪要详略 (G1): auto (by length), concise or detailed.
+    detail_level: str = "auto"
 
 
 class RetitleIn(BaseModel):
@@ -96,6 +98,8 @@ async def summarize(
     body = body or SummarizeIn()
     if body.template_id is not None and body.template_id not in prompts.BY_CODE:
         raise AppError(422, "unknown_template", "没有这个模板")
+    if body.detail_level not in prompts.DETAIL_LEVELS:
+        raise AppError(422, "unknown_detail_level", "没有这个详略档位")
     await usage.lock(db, user)  # user row first, as DELETE /me does
     recording = await db.scalar(
         select(Recording)
@@ -116,7 +120,11 @@ async def summarize(
         return TaskOut.of(pending)
     await usage.check_pending(db, run, user)
     await usage.check_summarize(db, run, user)
-    params = {"scene": body.template_id, "profession": body.profession.strip()[: prompts.PROFESSION_LIMIT]}
+    params = {
+        "scene": body.template_id,
+        "profession": body.profession.strip()[: prompts.PROFESSION_LIMIT],
+        "detail_level": body.detail_level,
+    }
     return TaskOut.of(await enqueue(db, run, user_id=user.id, kind=SUMMARIZE, recording_id=recording.id, params=params))
 
 

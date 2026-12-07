@@ -1,4 +1,5 @@
 import AIRoute
+import Assistant
 import Foundation
 import Observation
 
@@ -18,6 +19,8 @@ public final class Preferences {
         static let assistantModel = Preferences.assistantModelKey
         static let assistantTranscriptionModel = Preferences.assistantTranscriptionModelKey
         static let assistantProfession = Preferences.assistantProfessionKey
+        static let summaryDetail = Preferences.summaryDetailKey
+        static let autoTitleOnSummary = "revive.ai.autoTitleOnSummary"
         static let autoProcessSince = "revive.autoProcessSince"
         static let defaultTranscriptionPath = "revive.ai.defaultTranscription"
         static let defaultSummaryPath = "revive.ai.defaultSummary"
@@ -34,6 +37,8 @@ public final class Preferences {
     public nonisolated static let assistantTranscriptionModelKey = "revive.assistant.transcriptionModel"
     /// The user's job (features.md G1 职业设定), sent with summary requests.
     public nonisolated static let assistantProfessionKey = "revive.assistant.profession"
+    /// 纪要详略 (features.md G1), sent with summary requests like the job.
+    public nonisolated static let summaryDetailKey = "revive.assistant.summaryDetail"
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -120,6 +125,34 @@ public final class Preferences {
             withMutation(keyPath: \.assistantProfession) {
                 defaults.set(newValue, forKey: Key.assistantProfession)
             }
+        }
+    }
+
+    /// 纪要详略 (features.md G1): by the recording's length unless the user picked one.
+    public var summaryDetailLevel: SummaryDetailLevel {
+        get {
+            access(keyPath: \.summaryDetailLevel)
+            return Self.summaryDetailLevel(in: defaults)
+        }
+        set {
+            withMutation(keyPath: \.summaryDetailLevel) { defaults.set(newValue.rawValue, forKey: Key.summaryDetail) }
+        }
+    }
+
+    /// The stored 纪要详略, for reading it off the main actor (`AssistantConfigSource.saved`).
+    public nonisolated static func summaryDetailLevel(in defaults: UserDefaults) -> SummaryDetailLevel {
+        defaults.string(forKey: summaryDetailKey).flatMap(SummaryDetailLevel.init(rawValue:)) ?? .auto
+    }
+
+    /// "生成纪要时自动更新名称" (features.md G1): a summary's title becomes the recording's unless
+    /// the user renamed it. On by default; off, summaries (also 录完自动整理's) leave titles alone.
+    public var autoTitleOnSummary: Bool {
+        get {
+            access(keyPath: \.autoTitleOnSummary)
+            return defaults.object(forKey: Key.autoTitleOnSummary) as? Bool ?? true
+        }
+        set {
+            withMutation(keyPath: \.autoTitleOnSummary) { defaults.set(newValue, forKey: Key.autoTitleOnSummary) }
         }
     }
 

@@ -71,7 +71,9 @@ public struct AccountTranscriber: SpeechTranscribing {
 public enum AccountAI {
     /// 生成纪要 with the 闻笺 account from the stored transcript: only its text goes (§7.3b). The
     /// summary is returned to be stored like the user's service's (`RecordingLibrary.saveSummary`).
+    /// `detailLevel` is 纪要详略's raw value; the server resolves `auto` by length as the app does.
     public static func summarize(_ recording: Recording, transcript: Transcript, scene: String?, profession: String,
+                                 detailLevel: String = "auto",
                                  session: AccountSession, library: RecordingLibrary) async throws -> Summary {
         let lines = TranscriptLine.lines(starts: transcript.segments.map { ($0.startMs, $0.text) },
                                          durationMs: recording.durationMs)
@@ -80,7 +82,7 @@ public enum AccountAI {
         let remote = try await session.summarizeText(
             local: recording.id, details, lines: lines, engine: TranscriptLine.serverEngine(transcript.engine),
             language: TranscriptLine.serverLanguage(transcript.language), templateId: scene, profession: profession,
-            ids: LibraryServerIds(library: library), fromServer: transcript.engine == AccountTranscriber.engineName)
+            detailLevel: detailLevel, ids: LibraryServerIds(library: library), fromServer: transcript.engine == AccountTranscriber.engineName)
         return summary(remote, recordingId: recording.id)
     }
 
