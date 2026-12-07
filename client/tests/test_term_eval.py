@@ -320,6 +320,10 @@ def test_json_summary_reads_only_the_summary_fields(tmp_path):
 def test_summary_people_use_the_export_quoting_and_name_boundaries(tmp_path):
     s = _summary(tmp_path, "q.md", '---\npeople: ["Lin, Jo", "say \\"hi\\"", 闻舟]\n---\n\n# t\n')
     assert s.people == ["Lin, Jo", 'say "hi"', "闻舟"]
+    # The exporter escapes only quotes: any other backslash is part of the name.
+    s2 = _summary(tmp_path, "r.md", '---\npeople: ["A\\B,组"]\n---\n')
+    assert s2.people == ["A\\B,组"]
+    assert T.summary_fabrications("由A\\B,组负责。", s2, [], ["A\\B,组"]) == []
     assert T.summary_fabrications("Lin 来了，Jo 没来，闻舟也在。", s, []) == ["Lin, Jo", 'say "hi"']
     s = _summary(tmp_path, "p.json", json.dumps({"people": ["Plan"]}))
     assert T.summary_fabrications("Planning 已完成", s, []) == ["Plan"]
@@ -418,7 +422,7 @@ def _write(directory, name, text):
 
 
 def test_score_command_reads_tier_directories(tmp_path, capsys):
-    _write(tmp_path / "refs", "m1.txt", "柏青岚说我们用 Claude 写。")
+    _write(tmp_path / "refs", "m1.txt", "[[柏青岚]]说我们用 Claude 写。")
     _write(tmp_path / "t1", "m1.txt", "柏青岚说我们用 cloud 写。")
     _write(tmp_path / "t3", "m1.md", "# 标题\n\n## 文字稿\n\n**00:00:01** 柏青岚说我们用 Claude 写。\n")
     _write(tmp_path / "sum", "m1.json", json.dumps({"people": ["柏青岚", "戚远山"]}, ensure_ascii=False))
@@ -507,3 +511,34 @@ def test_blank_extra_names_are_rejected(tmp_path):
                  encoding="utf-8")
     with pytest.raises(ValueError, match="extraNames"):
         T.load_cases(p)
+
+
+def test_summary_body_counts_every_place():
+    s = T.Summary([], "初雾主持。初雾负责。")
+    assert T.summary_fabrications("讨论预算。", s, ["初雾"]) == ["初雾", "初雾"]
+
+
+def test_summary_people_need_a_marked_name_when_references_are_marked():
+    s = T.Summary(["晨光"], "晨光照进办公室。")
+    # 晨光 is in the transcript only as the ordinary word: as a person it is made up; the
+    # body's 晨光 is the same word the transcript has.
+    assert T.summary_fabrications("晨光照进办公室。", s, ["晨光"], marked=[]) == ["晨光"]
+    assert T.summary_fabrications("[[晨光]]来了。", T.Summary(["晨光"], ""), ["晨光"], marked=["晨光"]) == []
+
+
+def test_names_marked_in_one_reference_are_searched_for_in_all(tmp_path, capsys):
+    dirs = {t: tmp_path / t for t in ("refs", "t1", "t2", "t3", "t4", "sums")}
+    for t in ("refs", "t1", "t2", "t3", "t4"):
+        _write(dirs[t], "a.txt", "[[初雾]]主持。" if t == "refs" else "初雾主持。")
+        _write(dirs[t], "b.txt", "初雾结束。" if t == "t4" else "会议结束。")
+    _write(dirs["sums"], "a.json", json.dumps({"people": ["初雾"]}, ensure_ascii=False))
+    _write(dirs["sums"], "b.json", json.dumps({"people": [], "summary": "初雾主持。初雾负责。"}, ensure_ascii=False))
+    (tmp_path / "g.csv").write_text("标准词,类型,常听错成\n", encoding="utf-8")
+    code = T.main(["score", str(dirs["refs"]), "--glossary", str(tmp_path / "g.csv"), "--json",
+                   "--summaries", str(dirs["sums"])] + [f"--tier={t}={dirs[d]}" for t, d in
+                                                         (("raw", "t1"), ("hotword", "t2"), ("recall", "t3"),
+                                                          ("ai", "t4"))])
+    assert code == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["tiers"][3]["fabricated"] == 1
+    assert out["summary_fabricated"] == 2

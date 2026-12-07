@@ -526,7 +526,7 @@ SUMMARY_BODY = ("title", "summary", "sections", "todos", "outline", "quotes")
 
 def _yaml_list(value: str) -> list[str]:
     """A YAML flow list as `MarkdownExport.yaml` writes it: items plain, or in double quotes with
-    \\" for a quote inside (single quotes with '' too)."""
+    \\" for a quote inside and every other backslash as is (single quotes with '' too)."""
     value = value.strip()
     if not (value.startswith("[") and value.endswith("]")):
         raise ValueError(f"people: not a [list]: {value!r}")
@@ -541,8 +541,8 @@ def _yaml_list(value: str) -> list[str]:
             while True:
                 if i >= len(body):
                     raise ValueError(f"people: unclosed quote in {value!r}")
-                if quote == '"' and body[i] == "\\" and i + 1 < len(body):
-                    item.append(body[i + 1])
+                if quote == '"' and body[i:i + 2] == '\\"':  # the exporter escapes only quotes
+                    item.append('"')
                     i += 2
                 elif body[i] == quote and quote == "'" and body[i + 1:i + 2] == "'":
                     item.append("'")
@@ -599,17 +599,22 @@ def parse_summary(path: Path) -> Summary:
     return Summary(people, "\n".join(body))
 
 
-def summary_fabrications(reference: str, summary: Summary, names: list[str]) -> list[str]:
-    """Names in a summary that the reference transcript does not have (§8.3): every `people`
-    entry (they are names by definition) and every private name in the body."""
+def summary_fabrications(reference: str, summary: Summary, names: list[str],
+                         marked: list[str] | None = None) -> list[str]:
+    """Names in a summary that the reference transcript does not have (§8.3), one entry per
+    place: each distinct `people` entry (people are names by definition) and each occurrence of
+    a private name in the body. With `marked` (the reference's [[名字]] names), a `people` entry
+    is there only if the reference marks it, so an ordinary word in the transcript does not
+    vouch for a person of that name; a name in the body is there if the reference has it at
+    all, marked or not, since the body may use the ordinary word too."""
     reference = strict(reference)
 
-    def absent(name: str) -> bool:
-        return not occurrences(reference, [name])
+    def in_text(name: str) -> bool:
+        return bool(occurrences(reference, [name]))
 
-    found = [p for p in dict.fromkeys(summary.people) if absent(p)]
-    found += [n for n in dict.fromkeys(n for _s, _e, n in occurrences(strict(summary.body), names))
-              if absent(n) and n not in found]
+    present = (lambda p: p in marked) if marked is not None else in_text
+    found = [p for p in dict.fromkeys(summary.people) if not present(p)]
+    found += [n for _s, _e, n in occurrences(strict(summary.body), names) if not in_text(n)]
     return found
 
 
@@ -795,6 +800,9 @@ def main(argv: list[str] | None = None) -> int:
             names = private_names(terms, load_names(args.names) if args.names else [])
             results: dict[str, TierResult] = {}
             files = _read_tier_dirs(args.references, args.tier)
+            marks = {name: unmark(strict(reference)) for name, reference, _ in files}
+            # A name marked in one reference is searched for in every output and summary.
+            names = sorted(set(names) | {n for _text, spans in marks.values() for _s, _e, n in spans})
             for _name, reference, texts in files:
                 score_texts(reference, texts, terms, names, results, marked=True)
             if args.summaries:
@@ -803,8 +811,9 @@ def main(argv: list[str] | None = None) -> int:
                 if missing:
                     raise ValueError(f"no summary for {', '.join(missing)} in {args.summaries}")
                 summary_fabricated = sum(
-                    len(summary_fabrications(unmark(strict(reference))[0], parse_summary(summaries[name]), names))
-                    for name, reference, _ in files)
+                    len(summary_fabrications(marks[name][0], parse_summary(summaries[name]), names,
+                                             [n for _s, _e, n in marks[name][1]]))
+                    for name, _reference, _ in files)
     except (OSError, ValueError, json.JSONDecodeError) as error:
         print(f"term_eval: {error}", file=sys.stderr)
         return 2
