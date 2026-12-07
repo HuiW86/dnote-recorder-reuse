@@ -92,8 +92,11 @@ public final class LibraryTools {
         out += facts
         if let summary {
             if !summary.summary.isEmpty { out += ["", "## 摘要", "", summary.summary] }
-            for section in summary.sections where !section.items.isEmpty {
-                out += ["", "## \(section.heading)", ""] + section.items.map { "- \($0)" }
+            for section in summary.sections where !section.isEmpty {
+                section.walk { part, level in
+                    out += ["", String(repeating: "#", count: level + 1) + " \(part.heading)"]
+                    if !part.items.isEmpty { out += [""] + part.items.map { "- \($0)" } }
+                }
             }
             if !summary.todos.isEmpty {
                 out += ["", "## 待办", ""] + summary.todos.map { "- [\($0.done ? "x" : " ")] \($0.text)" }

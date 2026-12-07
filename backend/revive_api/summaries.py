@@ -51,6 +51,10 @@ CHUNK_SIZE = 15_000
 # The most material a new-title request sends.
 RETITLE_MATERIAL_LIMIT = 9000
 PROFESSION_LIMIT = 40
+# Levels a summary section keeps (栏目 → 子主题 → 细分要点); SummarySection.maxDepth in the app.
+MAX_SECTION_DEPTH = 3
+# Nesting read from a reply at all, before deeper levels are folded into the third.
+_MAX_SECTION_NESTING = 16
 SENTENCE_ENDS = "。！？!?\n"
 
 
@@ -65,12 +69,14 @@ DEPTH_NAMES = {"concise": "精简", "standard": "标准", "detailed": "详尽"}
 DEPTH_RULES = {
     "concise": (
         "- summary 两到四句话。\n"
-        "- sections 每条一句完整的话，只留最要紧的结论、事实和决定。\n"
+        "- sections 每条一句完整的话，只留最要紧的结论、事实和决定；不分子主题，不输出 subsections。\n"
         "- outline 3 到 7 个话题，每个话题 1 到 3 条要点。"
     ),
     "standard": (
         "- summary 写一段完整的话（四到六句）：先说结论，再交代主要依据和结果。\n"
         "- sections 每条一到两句，写清是什么、为什么、结果如何；重要的数字和理由不要省。\n"
+        "- 某一栏要点超过 6 条或谈到几个不同议题时，用 subsections 按子主题分成二级目录，不要把十几条平铺在一栏里；"
+        "内容少的栏目保持扁平。\n"
         "- outline 覆盖录音里谈到的每个话题，每个话题 2 到 5 条要点。"
     ),
     "detailed": (
@@ -78,6 +84,8 @@ DEPTH_RULES = {
         "- summary 写一到两段完整的概括：先说结论，再交代背景、讨论的主要过程和最后的结果。\n"
         "- sections 充分展开：写清背景、各方观点和理由、论据与数据、方案对比、分歧与结论；"
         "每条可以写二到四句，宁可多写一条，也不要漏掉讨论过的要点。\n"
+        "- 某一栏下内容多或包含多个议题时，用 subsections 按子主题分成二级目录；"
+        "某个子主题仍然很多时再分一层细分要点（最多三级）。不要把几十条平铺成一长串。\n"
         "- outline 完整覆盖录音里谈到的每一个议题，不要省略议题，每个议题 3 到 12 条要点。"
     ),
 }
@@ -127,6 +135,18 @@ def profession_rule(job: str) -> str:
     )
 
 
+# The `sections` line of the prompt's JSON shape, and the rule for sub-topics: lines too long to write
+# inside the prompt below.
+SECTIONS_SCHEMA = (
+    '  "sections": [{"heading": "所选场景的栏目名", "items": ["这一栏下的要点，写成完整的话"], '
+    '"subsections": [{"heading": "这一栏下的子主题", "items": ["子主题下的要点"], "subsections": []}]}],'
+)
+SUBSECTIONS_RULE = (
+    "- subsections 可以省略；要分时最多三级（栏目 → 子主题 → 细分要点），"
+    "子主题的 heading 写成简短的名词短语，同一条要点只写在一处。"
+)
+
+
 def system_prompt(fixed_scene: str | None, profession: str = "", depth: str = "standard") -> str:
     """The summary prompt; `fixed_scene` is a scene code the user picked, None lets the model choose.
     `depth` is concise, standard or detailed (see `depth()`)."""
@@ -142,7 +162,7 @@ def system_prompt(fixed_scene: str | None, profession: str = "", depth: str = "s
   "scene": "场景的英文代号",
   "title": "一句话标题，不超过 18 个字，说清这段录音是什么事",
   "summary": "摘要，先说结论，长短见下面的详略要求",
-  "sections": [{{"heading": "所选场景的栏目名", "items": ["这一栏下的要点，写成完整的话"]}}],
+{SECTIONS_SCHEMA}
   "todos": ["后续要做的事，写清谁、做什么、什么时候；没有就给空数组"],
   "tags": ["2 到 5 个主题标签，名词，不带 #"],
   "people": ["出现的人名或称呼；没有就给空数组"],
@@ -155,6 +175,7 @@ def system_prompt(fixed_scene: str | None, profession: str = "", depth: str = "s
 
 要求：
 - sections 必须使用所选场景的栏目名，某一栏没有内容就不要输出这一栏。
+{SUBSECTIONS_RULE}
 - outline 同时用作思维导图：按议题归并重复讨论，按首次提及的顺序排列，只列原文要点。
 - quotes 最多 8 句，必须是文字稿里的原话。
 - 只写录音里真有的内容。数字、金额、日期、人名照原样写，听不清的不要猜。
@@ -261,6 +282,44 @@ def _strings(value) -> list[str]:
     return [v.strip() for v in value if isinstance(v, str) and v.strip()]
 
 
+def _section(entry, level: int = 1) -> dict | None:
+    """One section of a reply with its sub-topics; None when it has no heading or no point at any
+    level. The app's Summarizer.section."""
+    if not isinstance(entry, dict) or level > _MAX_SECTION_NESTING:
+        return None
+    heading, items = _trimmed(entry.get("heading")), _strings(entry.get("items"))
+    raw = entry.get("subsections")
+    children = [c for c in (_section(e, level + 1) for e in (raw if isinstance(raw, list) else [])) if c]
+    if not heading or not (items or children):
+        return None
+    out = {"heading": heading, "items": items}
+    if children:
+        out["subsections"] = children
+    return out
+
+
+def _all_lines(section: dict) -> list[str]:
+    """Every point under a section, each sub-topic's heading before its points (SummarySection.allLines)."""
+    return section["items"] + [line for c in section.get("subsections", []) for line in [c["heading"], *_all_lines(c)]]
+
+
+def limited(section: dict, level: int = 1) -> dict:
+    """The section cut to MAX_SECTION_DEPTH levels: the sub-topics of the last level become points of
+    their parent, as 「子主题：要点」, so nothing is lost (SummarySection.limited)."""
+    children = section.get("subsections", [])
+    if level >= MAX_SECTION_DEPTH:
+        folded = [
+            line
+            for c in children
+            for line in ([f"{c['heading']}：{x}" for x in _all_lines(c)] if _all_lines(c) else [c["heading"]])
+        ]
+        return {"heading": section["heading"], "items": section["items"] + folded}
+    out = {"heading": section["heading"], "items": section["items"]}
+    if children:
+        out["subsections"] = [limited(c, level + 1) for c in children]
+    return out
+
+
 def parse_title(reply: str) -> str:
     """The `title` of a JSON reply; a reply that is just a line of text is taken as the title
     (Summarizer.parseTitle). At most 30 characters."""
@@ -304,12 +363,8 @@ def parse(reply: str, fixed_scene: str | None) -> Draft:
         raise BadReply("没有摘要")
     said = _trimmed(obj.get("scene")).lower()
     scene = fixed_scene or (said if said in BY_CODE else next((s.code for s in SCENES if s.name == said), "other"))
-    sections = []
-    for entry in obj.get("sections") if isinstance(obj.get("sections"), list) else []:
-        if isinstance(entry, dict):
-            heading, items = _trimmed(entry.get("heading")), _strings(entry.get("items"))
-            if heading and items:
-                sections.append({"heading": heading, "items": items})
+    raw_sections = obj.get("sections") if isinstance(obj.get("sections"), list) else []
+    sections = [limited(s) for s in (_section(e) for e in raw_sections) if s]
     tags = [t for t in (t.replace("#", "").strip() for t in _strings(obj.get("tags"))) if t]
     outline = []
     for entry in obj.get("outline") if isinstance(obj.get("outline"), list) else []:

@@ -133,8 +133,8 @@ public final class LibraryQuestionModel {
     static func source(_ item: SummarizedRecording) -> LibrarySource {
         let summary = item.summary
         var text = summary.summary
-        for section in summary.sections where !section.items.isEmpty {
-            text += "\n\(section.heading)：" + section.items.joined(separator: "；")
+        for section in summary.sections where !section.isEmpty {
+            text += "\n\(section.heading)：" + section.allLines.joined(separator: "；")
         }
         if !summary.todos.isEmpty {
             text += "\n待办：" + summary.todos.map(\.text).joined(separator: "；")

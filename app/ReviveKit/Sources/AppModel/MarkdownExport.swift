@@ -23,11 +23,15 @@ public enum MarkdownExport {
         if let summary {
             lines.append("")
             lines.append(summary.summary)
-            for section in summary.sections where !section.items.isEmpty {
-                lines.append("")
-                lines.append("## \(section.heading)")
-                lines.append("")
-                lines += section.items.map { "- \($0)" }
+            for section in summary.sections where !section.isEmpty {
+                // 栏目 ##, 子主题 ###, 细分要点 ####.
+                section.walk { part, level in
+                    lines.append("")
+                    lines.append(String(repeating: "#", count: level + 1) + " \(part.heading)")
+                    guard !part.items.isEmpty else { return }
+                    lines.append("")
+                    lines += part.items.map { "- \($0)" }
+                }
             }
             if !summary.todos.isEmpty {
                 lines.append("")

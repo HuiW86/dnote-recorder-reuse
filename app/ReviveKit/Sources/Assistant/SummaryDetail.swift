@@ -54,13 +54,14 @@ public enum SummaryDepth: String, CaseIterable, Sendable {
         case .concise:
             """
             - summary 两到四句话。
-            - sections 每条一句完整的话，只留最要紧的结论、事实和决定。
+            - sections 每条一句完整的话，只留最要紧的结论、事实和决定；不分子主题，不输出 subsections。
             - outline 3 到 7 个话题，每个话题 1 到 3 条要点。
             """
         case .standard:
             """
             - summary 写一段完整的话（四到六句）：先说结论，再交代主要依据和结果。
             - sections 每条一到两句，写清是什么、为什么、结果如何；重要的数字和理由不要省。
+            - 某一栏要点超过 6 条或谈到几个不同议题时，用 subsections 按子主题分成二级目录，不要把十几条平铺在一栏里；内容少的栏目保持扁平。
             - outline 覆盖录音里谈到的每个话题，每个话题 2 到 5 条要点。
             """
         case .detailed:
@@ -68,6 +69,7 @@ public enum SummaryDepth: String, CaseIterable, Sendable {
             - 纪要要让没听录音的人也能了解全貌，不要过度压缩。
             - summary 写一到两段完整的概括：先说结论，再交代背景、讨论的主要过程和最后的结果。
             - sections 充分展开：写清背景、各方观点和理由、论据与数据、方案对比、分歧与结论；每条可以写二到四句，宁可多写一条，也不要漏掉讨论过的要点。
+            - 某一栏下内容多或包含多个议题时，用 subsections 按子主题分成二级目录；某个子主题仍然很多时再分一层细分要点（最多三级）。不要把几十条平铺成一长串。
             - outline 完整覆盖录音里谈到的每一个议题，不要省略议题，每个议题 3 到 12 条要点。
             """
         }

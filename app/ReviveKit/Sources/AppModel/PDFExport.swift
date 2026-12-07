@@ -24,9 +24,12 @@ extension MeetingPDF {
             if !who.isEmpty { text.append(paragraph(who.joined(separator: "　"), .muted)) }
 
             text.append(paragraph(summary.summary, .body))
-            for section in summary.sections where !section.items.isEmpty {
-                text.append(paragraph(section.heading, .heading))
-                for item in section.items { text.append(paragraph("• " + item, .body)) }
+            for section in summary.sections where !section.isEmpty {
+                section.walk { part, level in
+                    let indent = String(repeating: "　", count: level - 1)
+                    text.append(paragraph(indent + part.heading, level == 1 ? .heading : .subheading))
+                    for item in part.items { text.append(paragraph(indent + "• " + item, .body)) }
+                }
             }
             if !summary.todos.isEmpty {
                 text.append(paragraph("待办", .heading))

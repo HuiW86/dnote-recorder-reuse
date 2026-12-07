@@ -20,7 +20,14 @@ extension Recording {
     var notesExportBody: String {
         var blocks = [summary ?? ""]
         for section in sections {
-            blocks.append(([section.heading] + section.items.map { "• " + $0 }).joined(separator: "\n"))
+            // 子主题、细分要点逐级缩进
+            var lines: [String] = []
+            section.walk { part, level in
+                let indent = String(repeating: "　", count: level - 1)
+                lines.append(indent + part.heading)
+                lines += part.items.map { indent + "• " + $0 }
+            }
+            blocks.append(lines.joined(separator: "\n"))
         }
         if !todos.isEmpty {
             blocks.append(([String(localized: "待办")] + todos.map { ($0.done ? "☑ " : "☐ ") + $0.text }).joined(separator: "\n"))

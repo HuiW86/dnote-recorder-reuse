@@ -196,6 +196,14 @@ public struct RemoteSummary: Decodable, Equatable, Sendable {
     public struct Section: Decodable, Equatable, Sendable {
         public let heading: String
         public let items: [String]
+        /// Sub-topics; absent from servers and summaries from before them.
+        public let subsections: [Section]?
+
+        public init(heading: String, items: [String], subsections: [Section]? = nil) {
+            self.heading = heading
+            self.items = items
+            self.subsections = subsections
+        }
     }
 
     public struct Outline: Decodable, Equatable, Sendable {

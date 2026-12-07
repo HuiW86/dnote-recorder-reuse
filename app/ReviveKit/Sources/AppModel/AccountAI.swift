@@ -149,9 +149,14 @@ public enum AccountAI {
         remote.segments.sorted { $0.startMs < $1.startMs }.map { TranscriptSegment(startMs: $0.startMs, text: $0.text) }
     }
 
+    private static func section(_ remote: RemoteSummary.Section) -> SummarySection {
+        SummarySection(heading: remote.heading, items: remote.items,
+                       subsections: (remote.subsections ?? []).map(section))
+    }
+
     static func summary(_ remote: RemoteSummary, recordingId: UUID, now: Date = Date()) -> Summary {
         Summary(recordingId: recordingId, scene: remote.scene, title: remote.title, summary: remote.summary,
-                sections: remote.sections.map { SummarySection(heading: $0.heading, items: $0.items) },
+                sections: remote.sections.map { section($0).limited() },
                 todos: remote.todos.map { SummaryTodo(text: $0) }, tags: remote.tags, people: remote.people,
                 outline: remote.outline.map { OutlineItem(title: $0.title, points: $0.points) },
                 quotes: remote.quotes, model: remote.model, createdAt: now)

@@ -38,7 +38,10 @@ final class Fixture {
             TranscriptSegment(startMs: 187_000, text: "离线同步下周做完"),
         ], createdAt: Date()))
         _ = try library.saveSummary(Summary(recordingId: meeting.id, scene: "meeting", title: "产品周会", summary: "回顾发布，排下周。",
-                                            sections: [SummarySection(heading: "决定", items: ["离线同步优先"])],
+                                            sections: [SummarySection(heading: "决定", items: ["离线同步优先"], subsections: [
+                                                SummarySection(heading: "灰度安排", items: ["先放三天"],
+                                                               subsections: [SummarySection(heading: "范围", items: ["只开内测"])]),
+                                            ])],
                                             todos: [SummaryTodo(text: "写离线同步的测试"), SummaryTodo(text: "发周报", done: true)],
                                             tags: ["周会", "同步"], people: ["小王"],
                                             outline: [OutlineItem(title: "发布回顾", points: ["崩溃率下降"])],
@@ -69,6 +72,8 @@ struct LibraryToolsTests {
         #expect(text.contains("找到 1 条录音"))
         #expect(text.contains("[\(LibraryTools.shortId(f.meeting.id))] 2026-11-18 11:06 · 产品周会 · 32 分钟 · 录音卡"))
         #expect(try f.tools().search("会议").contains("没有找到"))  // only the trashed one says 会议
+        // A point under a sub-topic is found too.
+        #expect(try f.tools().search("只开内测").contains("产品周会"))
     }
 
     @Test func getRendersSummaryTodosAndTimedTranscript() throws {
@@ -76,6 +81,7 @@ struct LibraryToolsTests {
         let text = try f.tools().get(LibraryTools.shortId(f.meeting.id))
         for expected in ["# 产品周会", "- 编号：\(f.meeting.id.uuidString.lowercased())", "- 时长：32 分钟", "- 来源：录音卡",
                          "- 标签：周会、同步", "- 人物：小王", "## 摘要", "回顾发布，排下周。", "## 决定", "- 离线同步优先",
+                         "### 灰度安排", "- 先放三天", "#### 范围", "- 只开内测",
                          "- [ ] 写离线同步的测试", "- [x] 发周报", "1. 发布回顾", "   - 崩溃率下降", "> 先让卡能用",
                          "## 文字稿", "[00:00] 先看上周的发布", "[03:07] 离线同步下周做完"] {
             #expect(text.contains(expected), "missing \(expected)")

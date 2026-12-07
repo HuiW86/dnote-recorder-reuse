@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs the Foundation-only part of ReviveKit's tests on Linux (cloud containers have no macOS).
 # Covers CardProtocol, CardLink (without CoreBluetooth), CardService, DeviceSource, Library, AIRoute,
-# SyncEngine, LinkImport, Account and LibraryTools, and builds the `revive` tool without audio: about 250
+# SyncEngine, LinkImport, Account, LibraryTools and Assistant (without CloudTranscriber, which needs the
+# audio modules, and with the Keychain store cut), and builds the `revive` tool without audio: about 390
 # tests. Everything that needs AVFoundation, Speech, CoreBluetooth, Security or SwiftUI is still
 # tested only by app-ci on macOS, which stays the gate for merging.
 #

@@ -93,6 +93,27 @@ public struct ChatClient: Sendable {
         return Self.stripThinking(content)
     }
 
+    /// The same request, streamed so that `onText` can watch the reply grow: it gets the raw
+    /// reply so far (a `<think>` block included) after every piece. Returns what `complete`
+    /// returns. A service that ignores `stream` answers in one piece; one that refuses it with
+    /// 400 or 422 (some do when `response_format` is set) is asked once more without streaming.
+    public func complete(_ config: ServiceConfig, system: String, user: String, json: Bool,
+                         onText: (String) -> Void) async throws -> String {
+        let request = try makeRequest(config, system: system, user: user, json: json, stream: true)
+        var whole = ""
+        do {
+            try await read(request) { piece in
+                whole += piece
+                onText(whole)
+            }
+        } catch AssistantError.http(let code, _) where code == 400 || code == 422 {
+            let reply = try await complete(config, system: system, user: user, json: json)
+            onText(reply)
+            return reply
+        }
+        return Self.stripThinking(whole)
+    }
+
     private func makeRequest(_ config: ServiceConfig, system: String, user: String, json: Bool,
                              stream: Bool) throws -> URLRequest {
         guard config.isComplete, let url = Self.endpoint(config.baseURL) else { throw AssistantError.notConfigured }

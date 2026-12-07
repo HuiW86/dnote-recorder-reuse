@@ -70,28 +70,52 @@ public struct Summarizer: Sendable {
         self.client = client
     }
 
+    /// The most often `progress` hears about a reply that is still arriving.
+    public static let progressInterval: Duration = .milliseconds(250)
+
     /// Asks the configured service for a summary: one request, or one per chunk plus one for a
     /// transcript longer than `longTranscriptThreshold` characters. `fixedScene` is the scene the
     /// user picked; nil lets the model choose. `config.summaryDetail` sets how much it keeps.
+    /// With `progress`, the requests are streamed and it hears each step and the reply so far
+    /// (纪要实时预览); without, they are plain requests, as for 录完自动整理.
     public func summarize(transcript: String, durationMs: Int, config: ServiceConfig,
-                          fixedScene: RecordingScene? = nil) async throws -> SummaryDraft {
+                          fixedScene: RecordingScene? = nil,
+                          progress: (@Sendable (SummaryProgress) -> Void)? = nil) async throws -> SummaryDraft {
         guard config.isComplete else { throw AssistantError.notConfigured }
         let depth = config.summaryDetail.depth(durationMs: durationMs, characters: transcript.count)
         var material = transcript
         if transcript.count > Self.longTranscriptThreshold {
             var notes: [String] = []
-            for (i, chunk) in Self.split(transcript, size: Self.chunkSize).enumerated() {
+            let chunks = Self.split(transcript, size: Self.chunkSize)
+            for (i, chunk) in chunks.enumerated() {
                 try Task.checkCancellation()
-                let note = try await client.complete(config, system: Self.chunkPrompt(index: i + 1),
-                                                     user: chunk, json: false)
+                let note = try await ask(config, system: Self.chunkPrompt(index: i + 1), user: chunk, json: false,
+                                         step: .chunk(index: i + 1, of: chunks.count), progress: progress)
                 notes.append(note)
             }
             material = Self.chunkNotes(notes)
         }
         let user = Self.userMessage(material: material, durationMs: durationMs)
         let system = Self.systemPrompt(fixedScene: fixedScene, profession: config.profession, depth: depth)
-        let reply = try await client.complete(config, system: system, user: user, json: true)
+        let reply = try await ask(config, system: system, user: user, json: true, step: .writing, progress: progress)
         return try Self.parse(reply, fixedScene: fixedScene, model: config.model)
+    }
+
+    /// One request of a summary: streamed and reported when someone watches, plain otherwise.
+    private func ask(_ config: ServiceConfig, system: String, user: String, json: Bool,
+                     step: SummaryProgress.Step, progress: (@Sendable (SummaryProgress) -> Void)?) async throws -> String {
+        guard let progress else { return try await client.complete(config, system: system, user: user, json: json) }
+        progress(SummaryProgress(step: step))
+        let clock = ContinuousClock()
+        var last = clock.now
+        let reply = try await client.complete(config, system: system, user: user, json: json) { raw in
+            let now = clock.now
+            guard now - last >= Self.progressInterval else { return }
+            last = now
+            progress(.of(step, raw: raw, json: json))
+        }
+        progress(.of(step, raw: reply, json: json))
+        return reply
     }
 
     /// A new title from another angle (features.md G1 "换一个角度重起"): one request, answered
@@ -196,7 +220,7 @@ public struct Summarizer: Sendable {
           "scene": "场景的英文代号",
           "title": "一句话标题，不超过 18 个字，说清这段录音是什么事",
           "summary": "摘要，先说结论，长短见下面的详略要求",
-          "sections": [{"heading": "所选场景的栏目名", "items": ["这一栏下的要点，写成完整的话"]}],
+          "sections": [{"heading": "所选场景的栏目名", "items": ["这一栏下的要点，写成完整的话"], "subsections": [{"heading": "这一栏下的子主题", "items": ["子主题下的要点"], "subsections": []}]}],
           "todos": ["后续要做的事，写清谁、做什么、什么时候；没有就给空数组"],
           "tags": ["2 到 5 个主题标签，名词，不带 #"],
           "people": ["出现的人名或称呼；没有就给空数组"],
@@ -209,6 +233,7 @@ public struct Summarizer: Sendable {
 
         要求：
         - sections 必须使用所选场景的栏目名，某一栏没有内容就不要输出这一栏。
+        - subsections 可以省略；要分时最多三级（栏目 → 子主题 → 细分要点），子主题的 heading 写成简短的名词短语，同一条要点只写在一处。
         - outline 同时用作思维导图：按议题归并重复讨论，按首次提及的顺序排列，只列原文要点。
         - quotes 最多 8 句，必须是文字稿里的原话。
         - 只写录音里真有的内容。数字、金额、日期、人名照原样写，听不清的不要猜。
@@ -231,7 +256,7 @@ public struct Summarizer: Sendable {
     /// Reads the model's JSON tolerantly: the text from the first `{` to the last `}`, trimmed
     /// fields, empty entries dropped, title at most 30 characters, at most 8 tags and 24 people,
     /// at most 20 outline topics (titles of 60 characters) of 12 points and 8 quotes (quote marks
-    /// dropped): room for a detailed summary of a long meeting, not for a runaway reply. An unknown scene
+    /// dropped), sections of at most three levels (deeper sub-topics folded into the third): room for a detailed summary of a long meeting, not for a runaway reply. An unknown scene
     /// read as `other`. A reply without a summary is `badReply`; one without outline or quotes
     /// (an older prompt, a terse model) still parses.
     public static func parse(_ reply: String, fixedScene: RecordingScene?, model: String) throws -> SummaryDraft {
@@ -249,13 +274,7 @@ public struct Summarizer: Sendable {
             ?? RecordingScene(rawValue: sceneText)
             ?? RecordingScene.allCases.first { $0.name == sceneText }
             ?? .other
-        let sections = (object["sections"] as? [Any] ?? []).compactMap { entry -> SummarySection? in
-            guard let section = entry as? [String: Any] else { return nil }
-            let heading = trimmed(section["heading"])
-            let items = strings(section["items"])
-            guard !heading.isEmpty, !items.isEmpty else { return nil }
-            return SummarySection(heading: heading, items: items)
-        }
+        let sections = (object["sections"] as? [Any] ?? []).compactMap { section($0)?.limited() }
         let tags = strings(object["tags"])
             .map { $0.replacingOccurrences(of: "#", with: "").trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
@@ -272,6 +291,21 @@ public struct Summarizer: Sendable {
                             sections: sections, todos: strings(object["todos"]), tags: Array(tags.prefix(8)),
                             people: Array(strings(object["people"]).prefix(24)),
                             outline: Array(outline.prefix(20)), quotes: Array(quotes.prefix(8)), model: model)
+    }
+
+    /// Nesting read from a reply at all, before `SummarySection.limited` folds what is deeper
+    /// than `SummarySection.maxDepth` into the third level.
+    static let maxSectionNesting = 16
+
+    /// One section of a reply with its sub-topics; nil when it has no heading, or no point at
+    /// any level. The backend's `summaries._section`.
+    static func section(_ entry: Any, level: Int = 1) -> SummarySection? {
+        guard level <= maxSectionNesting, let section = entry as? [String: Any] else { return nil }
+        let heading = trimmed(section["heading"])
+        let items = strings(section["items"])
+        let children = (section["subsections"] as? [Any] ?? []).compactMap { Self.section($0, level: level + 1) }
+        guard !heading.isEmpty, !items.isEmpty || !children.isEmpty else { return nil }
+        return SummarySection(heading: heading, items: items, subsections: children)
     }
 
     private static func trimmed(_ value: Any?) -> String {

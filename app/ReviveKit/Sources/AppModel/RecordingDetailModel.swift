@@ -34,6 +34,14 @@ public final class RecordingDetailModel {
     public private(set) var summary: Summary?
     /// A summary of this recording is being made, from this page or by 录完自动整理.
     public var isSummarizing: Bool { jobs.summarizing.contains(recordingId) }
+    /// The summary this page started, while it is written (纪要实时预览): the step, characters so
+    /// far and what can be read of it. Nil otherwise, and for a summary made by the 闻笺 account,
+    /// which does not stream; `summaryStartedAt` still times it.
+    public private(set) var summaryProgress: SummaryProgress?
+    /// When the summary this page started was asked for; nil when none is running from here.
+    public private(set) var summaryStartedAt: Date?
+    /// Tells this run's late progress apart from a later run's.
+    @ObservationIgnored private var summaryRun = 0
     /// Result of the last rewrite or question (features.md X15, G3); shown in a sheet while it
     /// is still arriving. Closing the sheet (setting nil) stops the request.
     public var assistantOutput: AssistantOutput? {
@@ -561,11 +569,21 @@ public final class RecordingDetailModel {
         let material = Summarizer.material(from: transcript)
         let asked = summaryAsked ?? (try? library.summary(recordingId: recording.id))
         summaryAsked = nil
+        let run = beginSummaryProgress()
         Task { [jobs] in
-            defer { jobs.endSummary(recording.id) }
+            defer {
+                jobs.endSummary(recording.id)
+                endSummaryProgress(run)
+            }
             do {
-                let draft = try await summarizer.summarize(transcript: material, durationMs: recording.durationMs,
-                                                           config: config, fixedScene: scene)
+                let draft = try await summarizer.summarize(
+                    transcript: material, durationMs: recording.durationMs, config: config, fixedScene: scene,
+                    progress: { [weak self] progress in
+                        Task { @MainActor in
+                            guard let self, self.summaryRun == run, self.summaryStartedAt != nil else { return }
+                            self.summaryProgress = progress
+                        }
+                    })
                 // What was stored, with the user's tag rules applied (a deleted tag stays gone).
                 guard let stored = try library.saveSummary(draft.record(recordingId: recording.id), ifStill: asked) else {
                     keptChangedSummary()
@@ -589,8 +607,12 @@ public final class RecordingDetailModel {
               jobs.beginSummary(recording.id) else { return }
         let asked = summaryAsked ?? (try? library.summary(recordingId: recording.id))
         summaryAsked = nil
+        let run = beginSummaryProgress()
         Task { [jobs] in
-            defer { jobs.endSummary(recording.id) }
+            defer {
+                jobs.endSummary(recording.id)
+                endSummaryProgress(run)
+            }
             do {
                 guard let stored = try library.saveSummary(try await make(recording, transcript, scene), ifStill: asked) else {
                     keptChangedSummary()
@@ -604,6 +626,19 @@ public final class RecordingDetailModel {
                 toast = Toast((error as? AccountError)?.userText ?? "生成纪要失败，请重试")
             }
         }
+    }
+
+    private func beginSummaryProgress() -> Int {
+        summaryRun += 1
+        summaryProgress = nil
+        summaryStartedAt = Date()
+        return summaryRun
+    }
+
+    private func endSummaryProgress(_ run: Int) {
+        guard summaryRun == run else { return }
+        summaryProgress = nil
+        summaryStartedAt = nil
     }
 
     /// The summary's title becomes the recording's (G1): unless the user renamed it, or turned

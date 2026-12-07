@@ -16433,6 +16433,176 @@
           }
         }
       }
+    },
+    "正在生成纪要 · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Writing notes · %@"
+          }
+        }
+      }
+    },
+    "正在分块整理 %lld/%lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Summarizing part %lld/%lld"
+          }
+        }
+      }
+    },
+    "正在生成纪要": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Writing notes"
+          }
+        }
+      }
+    },
+    "已输出 %@ 字": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ characters written"
+          }
+        }
+      }
+    },
+    "分块整理 %lld/%lld · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Part %lld/%lld · %@"
+          }
+        }
+      }
+    },
+    "整理纪要 · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Writing notes · %@"
+          }
+        }
+      }
+    },
+    "润色 %lld/%lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Polishing %lld/%lld"
+          }
+        }
+      }
+    },
+    "模型思考中…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The model is thinking…"
+          }
+        }
+      }
+    },
+    "已写 %lld 条要点": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld points so far"
+          }
+        }
+      }
+    },
+    "纪要已生成 · 正在润色文字稿 %lld/%lld，不影响阅读、编辑和导出": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notes ready · Polishing transcript %lld/%lld — you can read, edit and export meanwhile"
+          }
+        }
+      }
+    },
+    "展开": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expand"
+          }
+        }
+      }
+    },
+    "已展开": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expanded"
+          }
+        }
+      }
+    },
+    "已收起": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collapsed"
+          }
+        }
+      }
+    },
+    "纪要已生成 · 润色文字稿 %lld/%lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notes ready · Polishing transcript %lld/%lld"
+          }
+        }
+      }
+    },
+    "还要%@，不影响看纪要": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ left — notes are ready to read"
+          }
+        }
+      }
+    },
+    "纪要写好了，正在顺一顺文字稿。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notes are ready. Tidying up the transcript."
+          }
+        }
+      }
+    },
+    "回答在中途断开了": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The reply was cut off"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

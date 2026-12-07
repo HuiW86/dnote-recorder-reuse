@@ -27,9 +27,12 @@ extension MeetingDOCX {
             if !summary.tags.isEmpty { who.append("标签：" + summary.tags.joined(separator: "、")) }
             if !who.isEmpty { body.append(paragraph(who.joined(separator: "　"), .muted)) }
             body.append(paragraph(summary.summary, .body))
-            for section in summary.sections where !section.items.isEmpty {
-                body.append(paragraph(section.heading, .heading))
-                body += section.items.map { paragraph("• " + $0, .body) }
+            for section in summary.sections where !section.isEmpty {
+                section.walk { part, level in
+                    let indent = String(repeating: "　", count: level - 1)
+                    body.append(paragraph(indent + part.heading, level == 1 ? .heading : .subheading))
+                    body += part.items.map { paragraph(indent + "• " + $0, .body) }
+                }
             }
             if !summary.todos.isEmpty {
                 body.append(paragraph("待办", .heading))
