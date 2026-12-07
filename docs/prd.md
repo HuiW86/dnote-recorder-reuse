@@ -388,7 +388,7 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
 
 改一句时，去掉前后相同的部分得到改动的那段；不足 2 字时向后（没有就向前）补上未改的字，避免把单个字全局替换；纯插入、纯删除和整句改写不记。已有的文字稿不回头改。
 
-计划由 §5.15 `glossary_term` 与 `glossary_alias` 取代（X23，ADR-015）：迁移后原有的词保留强制替换，原样写法和替换顺序不变；新学到的词默认不强制替换。
+已由 §5.15 `glossary_term` 与 `glossary_alias` 取代（迁移 `v19`，X23，ADR-015），本表不再写入，保留一个版本：迁移后原有的词保留强制替换，原样写法和替换顺序不变；新学到的词默认不强制替换。
 
 ### 5.11 `tag_rule`（标签管理，迁移 `v14`，D1c）
 
@@ -453,7 +453,7 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
 
 ### 5.15 `glossary_term` 与 `glossary_alias`（术语与人名词库，X23，ADR-015）
 
-**状态**：下面的字段和规则已在 `Glossary` 模块实现（ReviveKit，只用 Foundation，`Glossary` 值类型上的方法）；存进 `Library` 的表和从 `correction` 迁移的迁移脚本是下一个 PR。
+**状态**：下面的字段和规则已在 `Glossary` 模块实现（ReviveKit，只用 Foundation，`Glossary` 值类型上的方法）；iPhone 和 ReviveMac 的表与从 `correction` 迁移已在 `Library` 实现（迁移 `v19`，`GlossaryStorage.swift`：整份读出、用 `Glossary` 的方法改、在一个事务里写回）。mac-beanpod 的 JSON 存储和 `vocabulary` 迁移还没做。
 
 取代 §5.10 的 `correction`。只在本机；mac-beanpod 用同样的字段，存在它自己的 JSON 库里。「ASR 热词提示」管整个词条；「强制替换」管每一个错写，所以旧数据和新学到的错写可以挂在同一个词条下，各自保持各自的行为。
 
@@ -498,6 +498,7 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
 - **从 `correction` 迁移**：
   - 每一行生成一个错写：`text = wrong`，`source = legacy`，`force_replace = true`；
   - 它挂到 `canonical = right`（按原样）的词条下，词条没有就新建（`source = legacy`，`asr_hint = true`，`kind = term`）；
+  - `wrong` 与 `right` 相同的行也照样生成；`wrong` 或 `right` 为空的行跳过、只留在 `correction` 里（标准写法和错写都不能为空，`Correction.between` 也从不产生这种行）；`created_at` 读不成日期的行用迁移时间，不因一行脏数据打不开资料库；
   - `correction` 表保留一个版本，不立即删除。mac-beanpod 同理。
 - **改一句时**：仍用 `Correction.between` 找出改动的那段，写进 `source = learned`、`force_replace = false` 的错写。这个错写已经指向同一个标准写法时什么都不变（来源和开关都保留）：重新学到一条已有的映射，不能把旧错写的强制替换悄悄关掉（ADR-015 第 4 条）。
 - **「按原样」**：标准写法和错写都按 Unicode 标量逐个比较，不做规范等价。组合好的「é」和「e + 组合重音」是两个不同的写法，和旧 `correction` 表的文本主键一致，Python 版也这样比。

@@ -466,8 +466,10 @@ public struct Summary: Codable, Equatable, Sendable, FetchableRecord, Persistabl
     public static let databaseColumnEncodingStrategy = DatabaseColumnEncodingStrategy.convertToSnakeCase
 }
 
-/// A word the user corrected in a transcript (纠错词库, #75): `wrong` is replaced by `right` in
-/// transcripts made afterwards.
+/// A row of the old 纠错词库 (`correction`, v11, #75): `wrong` was replaced by `right` in
+/// transcripts made afterwards. Migration v19 moved the rows into the glossary (prd.md §5.15) and
+/// nothing writes the table any more; it is kept for one version. `between` is still how a
+/// sentence fix is turned into a learned form.
 public struct Correction: Codable, Equatable, Hashable, Sendable, Identifiable, FetchableRecord, PersistableRecord {
     public var wrong: String
     public var right: String

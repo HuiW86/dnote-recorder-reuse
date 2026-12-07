@@ -2,7 +2,8 @@ import AppModel
 import Library
 import SwiftUI
 
-/// 纠错词库 (#75): words corrected in transcripts, replaced in later ones. Swipe to delete.
+/// 纠错词库 (#75) on the glossary (X23): misheard forms and their terms. Migrated rows are still
+/// replaced in later transcripts, learned ones are not (prd.md §5.15). Swipe to delete.
 struct CorrectionsView: View {
     let env: AppEnvironment
     @State private var model: CorrectionsModel?
@@ -49,7 +50,7 @@ private struct CorrectionsList: View {
                         }
                     }
                 } footer: {
-                    Text("只影响以后的转写；已经有的文字稿不变。")
+                    Text("更新前记下的词，以后转写时仍会自动改正；更新后新记下的词只记在这里，不会自动替换。已经有的文字稿不变。")
                 }
                 .surfaceRows()
             }

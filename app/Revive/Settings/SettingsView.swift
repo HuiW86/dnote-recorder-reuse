@@ -71,7 +71,7 @@ struct SettingsView: View {
             Section {
                 NavigationLink("纠错词库", value: Route.corrections)
             } footer: {
-                Text("在文字稿里长按一句改正听错的词，以后转写会自动改正。")
+                Text("在文字稿里长按一句改正听错的词，会记在这里。")
             }
             .surfaceRows()
             // §7.3b: replaces 本机转写（试验）. Lists only the ways this phone has; a choice of one is

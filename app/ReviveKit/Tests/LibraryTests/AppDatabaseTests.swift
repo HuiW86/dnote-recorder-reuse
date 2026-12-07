@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Glossary
 import GRDB
 import Testing
 @testable import Library
@@ -527,15 +528,19 @@ struct RecordingLibraryTests {
         #expect(edited.editedAt != nil && edited.hasUserWork)
         #expect(try lib.transcript(recordingId: id)?.hasUserWork == true)
         #expect(edited.segments[0].startMs == 0)
-        #expect(try lib.corrections().map(\.wrong) == ["汇款"])
+        // Learned into the glossary (X23, prd.md §5.15): a hint, not force-replaced.
+        let learned = try lib.glossary()
+        #expect(learned.terms.map(\.canonical) == ["回款"])
+        #expect(learned.terms[0].source == .learned && learned.terms[0].kind == .term)
+        #expect(learned.terms[0].aliases.map(\.text) == ["汇款"])
+        #expect(learned.terms[0].aliases[0].source == .learned && !learned.terms[0].aliases[0].forceReplace)
         try lib.editTranscriptLine(recordingId: id, index: 1, to: "好的。")  // not a swap: nothing learned
-        #expect(try lib.corrections().count == 1)
+        #expect(try lib.glossary() == learned)
 
-        let fresh = lib.corrected([TranscriptSegment(startMs: 5, text: "汇款要加快")])
-        #expect(fresh == [TranscriptSegment(startMs: 5, text: "回款要加快")])
-        try lib.deleteCorrection(wrong: "汇款")
-        #expect(try lib.corrections().isEmpty)
+        let fresh = [TranscriptSegment(startMs: 5, text: "汇款要加快")]
         #expect(lib.corrected(fresh) == fresh)
+        try lib.updateGlossary { try $0.setForceReplace(true, alias: "汇款", now: Date()) }
+        #expect(lib.corrected(fresh) == [TranscriptSegment(startMs: 5, text: "回款要加快")])
     }
 
     /// 逐句润色 (#75): polished text replaces each line's and keeps its time; the first
