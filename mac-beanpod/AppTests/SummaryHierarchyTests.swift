@@ -63,6 +63,8 @@ struct SummaryHierarchyTests {
         let short = Analyzer.systemPrompt(profession: .general, fixedScene: nil, depth: .concise)
         #expect(short.contains("- sections 使用所选场景的栏目名") && !short.contains("分章："))
         #expect(short.contains("详略要求（精简）"))
+        // 中文界面不加英文纪要那一条
+        if !NotesLanguage.isEnglish { #expect(!short.contains(NotesLanguage.styleNote)) }
     }
 
     @Test func streamReaderTakesDeltasAndPlainReplies() throws {

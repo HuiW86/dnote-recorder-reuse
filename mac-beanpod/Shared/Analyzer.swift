@@ -221,7 +221,7 @@ nonisolated enum Analyzer {
         - outline 最多 20 个话题，每个最多 12 条要点。
         - \(NotesLanguage.rule)
 
-        \(Summarizer.styleRules)
+        \(Summarizer.styleRules)\(NotesLanguage.isEnglish ? "\n" + NotesLanguage.styleNote : "")
         """
     }
 
@@ -457,6 +457,9 @@ nonisolated enum NotesLanguage {
     }
 
     static var promptName: String { isEnglish ? "英文（English）" : "简体中文" }
+
+    /// 英文纪要时接在写法要求（中文示范）后面：示范只说明格式，纪要照样用英文写
+    static let styleNote = "- 上面的示范只说明写法。这次的纪要用英文（English）写，要点同样写成「**Key concept**: full sentence」。"
 
     /// 写进整理提示词的那一条要求
     static var rule: String {
