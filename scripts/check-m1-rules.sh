@@ -58,8 +58,10 @@ done
 # it imports Foundation and nothing else.
 glossary="$app/ReviveKit/Sources/Glossary"
 if [[ -d "$glossary" ]]; then
-  uses=$(grep -rnE '^[[:space:]]*(@testable[[:space:]]+)?import[[:space:]]+' "$glossary" --include='*.swift' \
-    | grep -vE 'import[[:space:]]+Foundation[[:space:]]*$' || true)
+  # Any import: attributes (@testable, @preconcurrency), access levels (internal import) and kinds
+  # (import struct X.Y) included; only a plain Foundation passes.
+  uses=$(grep -rnE '^[[:space:]]*(@[A-Za-z_]+[[:space:]]+)*((public|package|internal|fileprivate|private)[[:space:]]+)?import[[:space:]]' \
+    "$glossary" --include='*.swift' | grep -vE ':[[:space:]]*import[[:space:]]+Foundation[[:space:]]*$' || true)
   if [[ -n "$uses" ]]; then
     echo "FAIL: Glossary imports something other than Foundation (ADR-015 item 6; keep it Foundation-only):"
     echo "$uses"

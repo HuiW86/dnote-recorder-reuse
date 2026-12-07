@@ -3,9 +3,10 @@
 GB 2312 (levels 1 and 2), every reading of a polyphonic character included (ADR-015 item 7).
 
 The data comes from pypinyin's character dictionary (MIT licence), which this script needs only
-when it runs: `pip install pypinyin`. The app and the tests read the generated file, never
-pypinyin. client/glossary_recall.py reads the same generated file, so Swift and Python use one
-table.
+when it runs: `pip install pypinyin==0.55.0` (the version the table was made with; another
+version is refused, so a check never fails just because the header changed). The app and the
+tests read the generated file, never pypinyin. client/glossary_recall.py reads the same
+generated file, so Swift and Python use one table.
 
     python3 app/ReviveKit/scripts/make_pinyin.py           # rewrite the table
     python3 app/ReviveKit/scripts/make_pinyin.py --check   # exit 1 if it is out of date
@@ -21,6 +22,7 @@ import unicodedata
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parent.parent / "Sources" / "Glossary" / "PinyinTable.swift"
+PYPINYIN = "0.55.0"
 
 
 def gb2312_hanzi() -> list[str]:
@@ -51,6 +53,9 @@ def table() -> tuple[str, dict[str, list[str]]]:
     import pypinyin
     from pypinyin.pinyin_dict import pinyin_dict
 
+    if pypinyin.__version__ != PYPINYIN:
+        raise SystemExit(f"make_pinyin: needs pypinyin {PYPINYIN}, found {pypinyin.__version__}; "
+                         f"pip install pypinyin=={PYPINYIN}, or change PYPINYIN on purpose and review the diff")
     rows: dict[str, list[str]] = {}
     for ch in gb2312_hanzi():
         raw = pinyin_dict.get(ord(ch))

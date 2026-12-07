@@ -50,8 +50,11 @@ public struct GlossaryPack: Equatable, Sendable {
         guard let root = object as? [String: Any], root["format"] as? String == format else {
             throw GlossaryPackError(line: nil, message: "不是闻笺词包（format 应为 \(format)）")
         }
-        if let version = root["version"], (version as? Int) != Self.version {
-            throw GlossaryPackError(line: nil, message: "不支持的词包版本 \(version)")
+        // A missing version reads as 1. JSONDecoder, unlike JSONSerialization, tells true from 1.
+        struct Version: Decodable { let version: Int? }
+        let version = try? JSONDecoder().decode(Version.self, from: data)
+        if root["version"] != nil, version?.version != Self.version {
+            throw GlossaryPackError(line: nil, message: "不支持的词包版本 \(root["version"]!)")
         }
         guard let items = root["terms"] as? [Any] else {
             throw GlossaryPackError(line: nil, message: "缺少 terms 数组")
@@ -154,15 +157,16 @@ public struct GlossaryPack: Equatable, Sendable {
         }
     }
 
-    /// Same term: misheard forms added, kind and note kept from the first that has them.
+    /// Same term (as written): misheard forms added, kind and note kept from the first that has them.
     private static func merge(_ entry: Entry, into entries: inout [Entry]) {
-        guard let i = entries.firstIndex(where: { $0.term == entry.term }) else {
+        guard let i = entries.firstIndex(where: { same($0.term, entry.term) }) else {
             var entry = entry
-            entry.misheardAs = entry.misheardAs.filter { !$0.isEmpty }.uniqued()
+            var seen = Set<Exact>()
+            entry.misheardAs = entry.misheardAs.filter { !$0.isEmpty && seen.insert(Exact($0)).inserted }
             entries.append(entry)
             return
         }
-        for alias in entry.misheardAs where !alias.isEmpty && !entries[i].misheardAs.contains(alias) {
+        for alias in entry.misheardAs where !alias.isEmpty && !entries[i].misheardAs.contains(where: { same($0, alias) }) {
             entries[i].misheardAs.append(alias)
         }
         if entries[i].note == nil { entries[i].note = entry.note }
@@ -200,28 +204,34 @@ public struct PackImport: Equatable, Sendable {
 extension Glossary {
     /// Merges a pack: the same canonical form (as written) gains the new misheard forms; nothing
     /// that exists changes, its switches included; new terms and forms are `imported`, with the
-    /// ASR hint on and force-replacement off.
+    /// ASR hint on and force-replacement off. A misheard form this phone points at another term
+    /// is a conflict, even when the pack lists the term's own spelling as one. A form equal to its
+    /// own term is not added: replacing a word by itself does nothing. All or nothing: if one
+    /// entry fails, the glossary is unchanged.
     @discardableResult
     public mutating func importPack(_ pack: GlossaryPack, now: Date, makeID: () -> UUID = UUID.init) throws -> PackImport {
+        var copy = self
         var report = PackImport()
         for entry in pack.entries {
             guard !entry.term.isEmpty else { throw GlossaryError.emptyText }
-            if term(canonical: entry.term) == nil {
-                try addTerm(canonical: entry.term, kind: entry.kind, note: entry.note, source: .imported,
-                            pack: pack.name, now: now, id: makeID())
+            if copy.termIndex(entry.term) == nil {
+                try copy.addTerm(canonical: entry.term, kind: entry.kind, note: entry.note, source: .imported,
+                                 pack: pack.name, now: now, id: makeID())
                 report.addedTerms += 1
             }
-            for alias in entry.misheardAs where !alias.isEmpty && alias != entry.term {
-                if let owner = owner(ofAlias: alias) {
-                    if owner.canonical != entry.term {
+            for alias in entry.misheardAs where !alias.isEmpty {
+                if let owner = copy.owner(ofAlias: alias) {
+                    if !same(owner.canonical, entry.term) {
                         report.conflicts.append(.init(alias: alias, local: owner.canonical, pack: entry.term))
                     }
                     continue
                 }
-                try addAlias(alias, to: entry.term, source: .imported, forceReplace: false, now: now)
+                if same(alias, entry.term) { continue }
+                try copy.addAlias(alias, to: entry.term, source: .imported, forceReplace: false, now: now)
                 report.addedAliases += 1
             }
         }
+        self = copy
         return report
     }
 }
@@ -292,16 +302,18 @@ enum CSV {
         return records
     }
 
+    /// Quoted when it holds a comma, quote, CR or LF, looked for scalar by scalar as `records`
+    /// reads them (a comma followed by a combining mark is still a comma).
     static func field(_ value: String) -> String {
-        guard value.contains(where: { $0 == "," || $0 == "\"" || $0 == "\n" || $0 == "\r" || $0 == "\r\n" })
-        else { return value }
-        return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
-    }
-}
-
-extension Array where Element: Hashable {
-    func uniqued() -> [Element] {
-        var seen = Set<Element>()
-        return filter { seen.insert($0).inserted }
+        let special: Set<Unicode.Scalar> = [",", "\"", "\n", "\r"]
+        guard value.unicodeScalars.contains(where: special.contains) else { return value }
+        var out = String.UnicodeScalarView()
+        out.append("\"")
+        for scalar in value.unicodeScalars {
+            if scalar == "\"" { out.append("\"") }
+            out.append(scalar)
+        }
+        out.append("\"")
+        return String(out)
     }
 }

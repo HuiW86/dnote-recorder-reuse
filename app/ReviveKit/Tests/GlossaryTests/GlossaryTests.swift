@@ -68,6 +68,20 @@ struct GlossaryModelTests {
         #expect(expected == "RR和回款")
     }
 
+    @Test func formsThatDifferOnlyInUnicodeEncodingStayApartAndReplaceByteForByteAsBefore() throws {
+        // x → é (composed), y → e + U+0301 (decomposed): Swift calls the two right sides equal.
+        let rows: [(wrong: String, right: String)] = [("x", "\u{E9}"), ("y", "e\u{301}"), ("\u{E9}t", "a"),
+                                                      ("e\u{301}t", "b")]
+        let glossary = try Glossary.migrating(corrections: rows.map { ($0.wrong, $0.right, t0) }, now: t0)
+        #expect(glossary.terms.count == 4)
+        for text in ["xy", "\u{E9}t e\u{301}t", "yt"] {
+            #expect(Array(glossary.applyForced(to: text).utf8) == Array(legacyApply(rows, to: text).utf8))
+        }
+        let vocab = try Glossary.migrating(vocabulary: rows, now: t0)
+        let expected = rows.reduce("xy") { $0.replacingOccurrences(of: $1.wrong, with: $1.right) }
+        #expect(Array(vocab.applyForced(to: "xy").utf8) == Array(expected.utf8))
+    }
+
     @Test func duplicateMisheardFormsInOldDataAreRefused() {
         #expect(throws: GlossaryError.duplicateAlias("a")) {
             try Glossary.migrating(vocabulary: [("a", "b"), ("a", "c")], now: t0)
@@ -176,6 +190,49 @@ struct GlossaryModelTests {
         #expect(term.confirmedCount == 1 && term.kind == .person && term.note == "产品经理" && !term.asrHint)
     }
 
+    @Test func idsAndForcedPositionsAreUnique() throws {
+        let id = UUID()
+        var glossary = Glossary()
+        try glossary.addTerm(canonical: "A", kind: .term, now: t0, id: id)
+        #expect(throws: GlossaryError.duplicateID(id)) { try glossary.addTerm(canonical: "B", kind: .term, now: t0, id: id) }
+        let a = GlossaryTerm(id: id, canonical: "A", kind: .term, source: .manual, createdAt: t0)
+        let b = GlossaryTerm(id: id, canonical: "B", kind: .term, source: .manual, createdAt: t0)
+        #expect(throws: GlossaryError.duplicateID(id)) { try Glossary(terms: [a, b]) }
+        // Two forced forms at the same position would make the order depend on load order.
+        let ab = GlossaryTerm(canonical: "B", kind: .term, source: .manual, createdAt: t0,
+                              aliases: [GlossaryAlias(text: "A", source: .manual, forceReplace: true, createdAt: t0)])
+        let bc = GlossaryTerm(canonical: "C", kind: .term, source: .manual, createdAt: t0,
+                              aliases: [GlossaryAlias(text: "B", source: .manual, forceReplace: true, createdAt: t0)])
+        #expect(throws: GlossaryError.duplicatePosition(0)) { try Glossary(terms: [ab, bc]) }
+    }
+
+    @Test func positionsAndCountsNeverOverflow() throws {
+        let x = GlossaryTerm(canonical: "X", kind: .term, source: .manual, confirmedCount: .max, createdAt: t0,
+                             aliases: [GlossaryAlias(text: "x", source: .manual, forceReplace: true, position: .max,
+                                                     rejectedCount: .max, createdAt: t0)])
+        var glossary = try Glossary(terms: [x])
+        try glossary.addTerm(canonical: "Y", kind: .term, aliases: [("y", true), ("yyy", true)], now: t0)
+        #expect(glossary.forcedAliases.map(\.alias.text) == ["yyy", "x", "y"])
+        #expect(glossary.forcedAliases.map(\.alias.position) == [0, 1, 2])
+        try glossary.recordRejection(alias: "x", now: t0)
+        try glossary.recordConfirmation(canonical: "X", now: t0)
+        #expect(glossary.term(canonical: "X")?.aliases.first?.rejectedCount == .max)
+        #expect(glossary.term(canonical: "X")?.confirmedCount == .max)
+    }
+
+    @Test func aFailedChangeLeavesTheGlossaryAsItWas() throws {
+        var glossary = Glossary()
+        try glossary.addTerm(canonical: "A", kind: .term, now: t0)
+        let before = glossary
+        #expect(throws: GlossaryError.emptyText) {
+            try glossary.addTerm(canonical: "X", kind: .term, aliases: [("ab", true), ("", false)], now: t0)
+        }
+        #expect(glossary == before)
+        let pack = GlossaryPack(entries: [.init(term: "B", kind: .term, misheardAs: ["b"]), .init(term: "", kind: .term)])
+        #expect(throws: GlossaryError.emptyText) { try glossary.importPack(pack, now: t0) }
+        #expect(glossary == before)
+    }
+
     @Test func emptyTextIsRefused() {
         var glossary = Glossary()
         #expect(throws: GlossaryError.emptyText) { try glossary.addTerm(canonical: "", kind: .term, now: t0) }
@@ -269,6 +326,32 @@ struct GlossaryPackTests {
         #expect(lingying.aliases.map(\.text) == ["李斌"])
         #expect(glossary.owner(ofAlias: "供电")?.canonical == "供应链")
         #expect(glossary.applyForced(to: "供电和汇款和会款和李斌") == "供应链和回款和会款和李斌")
+    }
+
+    @Test func aPackListingATermAsItsOwnFormStillReportsTheLocalOwner() throws {
+        // B → A exists here (B → B can come from an old Mac list); the pack says B is a term
+        // misheard as B.
+        var glossary = try Glossary.migrating(corrections: [("B", "A", t0)], now: t0)
+        let report = try glossary.importPack(GlossaryPack(entries: [.init(term: "B", kind: .term, misheardAs: ["B"])]),
+                                             now: t0)
+        #expect(report.conflicts == [.init(alias: "B", local: "A", pack: "B")])
+        #expect(glossary.applyForced(to: "B") == "A")
+        var empty = Glossary()
+        let added = try empty.importPack(GlossaryPack(entries: [.init(term: "B", kind: .term, misheardAs: ["B"])]),
+                                         now: t0)
+        #expect(added.addedTerms == 1 && added.addedAliases == 0 && added.conflicts.isEmpty)
+    }
+
+    @Test func csvQuotesACommaFollowedByACombiningMark() throws {
+        let pack = GlossaryPack(entries: [.init(term: "A", kind: .term, misheardAs: [",\u{301}x", "\"\u{301}"])])
+        #expect(try GlossaryPack.parseCSV(pack.csv()) == pack)
+    }
+
+    @Test func versionMustBeTheNumberOne() throws {
+        #expect(throws: GlossaryPackError.self) {
+            try GlossaryPack.parseJSON(Data(#"{"format":"wenjian-glossary","version":true,"terms":[]}"#.utf8))
+        }
+        #expect(try GlossaryPack.parseJSON(Data(#"{"format":"wenjian-glossary","terms":[]}"#.utf8)).entries.isEmpty)
     }
 
     @Test func anExportedGlossaryImportsIntoAnEmptyOneUnchanged() throws {

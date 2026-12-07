@@ -49,7 +49,8 @@ public struct RecallCandidate: Codable, Equatable, Hashable, Sendable {
 public enum Recall {
     public static func candidates(in line: String, terms: [GlossaryTerm]) -> [RecallCandidate] {
         let text = Array(line.unicodeScalars)
-        let canonicals = Set(terms.map(\.canonical))
+        // As written (`Exact`), like the Python twin: no canonical equivalence (K and U+212A differ).
+        let canonicals = Set(terms.map { Exact($0.canonical) })
         let words = asciiWords(text)
         var best: [Key: RecallCandidate] = [:]
 
@@ -63,9 +64,9 @@ public enum Recall {
 
         for (index, term) in terms.enumerated() where term.asrHint && !term.canonical.isEmpty {
             let canonical = Array(term.canonical.unicodeScalars)
-            var seen = Set<String>()
-            for alias in term.aliases where !alias.text.isEmpty && alias.text != term.canonical
-                && seen.insert(alias.text).inserted {
+            var seen = Set<Exact>()
+            for alias in term.aliases where !alias.text.isEmpty && !same(alias.text, term.canonical)
+                && seen.insert(Exact(alias.text)).inserted {
                 let a = Array(alias.text.unicodeScalars)
                 for start in occurrences(of: a, in: text) {
                     let end = start + a.count
@@ -80,7 +81,7 @@ public enum Recall {
                 for start in 0...(text.count - n) {
                     let window = Array(text[start..<start + n])
                     guard window.allSatisfy({ Pinyin.readings[$0] != nil }),
-                          !canonicals.contains(string(window[...])) else { continue }
+                          !canonicals.contains(Exact(window[...])) else { continue }
                     var cost = 0
                     for (a, b) in zip(window, canonical) {
                         cost += Pinyin.characterCost(a, b)
@@ -91,7 +92,7 @@ public enum Recall {
             }
             if !canonical.isEmpty, canonical.allSatisfy(isASCIIAlnum) {
                 let lower = asciiLower(canonical)
-                for (start, word) in words where !canonicals.contains(string(word[...])) {
+                for (start, word) in words where !canonicals.contains(Exact(word[...])) {
                     let wordLower = asciiLower(word)
                     if wordLower == lower {
                         add(index, start, word.count, term, .letterCase, 1)

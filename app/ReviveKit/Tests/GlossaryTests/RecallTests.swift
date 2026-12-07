@@ -19,34 +19,51 @@ private struct Fixture: Decodable {
         let candidates: [RecallCandidate]
     }
 
-    let terms: [Term]
-    let cases: [Case]
+    /// Terms built straight from the fixture (no `Glossary` checks): recall must take any list.
+    struct Group: Decodable {
+        let terms: [Term]
+        let cases: [Case]
+
+        var glossaryTerms: [GlossaryTerm] {
+            terms.map { t in
+                GlossaryTerm(canonical: t.canonical, kind: .term, source: .imported, asrHint: t.asrHint, createdAt: t0,
+                             aliases: t.aliases.map { GlossaryAlias(text: $0, source: .imported, createdAt: t0) })
+            }
+        }
+    }
+
+    let groups: [Group]
 
     static let shared: Fixture = {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("Fixtures/recall.json")
         return try! JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
     }()
-
-    var glossaryTerms: [GlossaryTerm] {
-        terms.map { t in
-            GlossaryTerm(canonical: t.canonical, kind: .term, source: .imported, asrHint: t.asrHint, createdAt: t0,
-                         aliases: t.aliases.map { GlossaryAlias(text: $0, source: .imported, createdAt: t0) })
-        }
-    }
 }
 
 struct RecallTests {
     @Test func swiftAndPythonFindTheSameCandidates() {
-        let fixture = Fixture.shared
-        let terms = fixture.glossaryTerms
-        #expect(fixture.cases.count > 150)
-        #expect(fixture.cases.contains { $0.candidates.contains { $0.reason == .pinyin } })
-        #expect(fixture.cases.contains { $0.candidates.contains { $0.reason == .letterCase } })
-        #expect(fixture.cases.contains { $0.candidates.contains { $0.reason == .spelling } })
-        for c in fixture.cases {
-            #expect(Recall.candidates(in: c.line, terms: terms) == c.candidates, "\(c.line)")
+        let groups = Fixture.shared.groups
+        let cases = groups.flatMap(\.cases)
+        #expect(groups.count >= 3 && groups[0].cases.count > 150)
+        for reason in RecallCandidate.Reason.allCases {
+            #expect(cases.contains { $0.candidates.contains { $0.reason == reason } }, "\(reason)")
         }
+        for group in groups {
+            let terms = group.glossaryTerms
+            for c in group.cases {
+                #expect(Recall.candidates(in: c.line, terms: terms) == c.candidates, "\(c.line.debugDescription)")
+            }
+        }
+    }
+
+    @Test func textIsComparedAsWrittenNotByCanonicalEquivalence() {
+        // k and the Kelvin sign are canonically equivalent in Swift, different terms here.
+        let terms = [GlossaryTerm(canonical: "k", kind: .term, source: .manual, createdAt: t0),
+                     GlossaryTerm(canonical: "\u{212A}", kind: .term, source: .manual, createdAt: t0)]
+        let found = Recall.candidates(in: "😀K", terms: terms)
+        #expect(found == [RecallCandidate(start: 1, length: 1, original: "K", canonical: "k", reason: .letterCase,
+                                          cost: 1)])
     }
 
     @Test func homophonesFuzzySoundsAndNearSpellingsAreFound() {

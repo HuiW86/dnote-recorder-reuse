@@ -1,6 +1,7 @@
 """glossary_recall: the Python twin of Swift's Glossary.Recall (test-spec.md T-M2-54). The
 Swift tests read the fixture this module writes, so both sides find the same candidates."""
 
+import difflib
 import json
 
 import glossary_recall as G
@@ -44,12 +45,20 @@ def test_aliases_hints_and_boundaries():
     assert [c.start for c in G.recall("👍🏽 token", [G.Term("Token")])] == [3]
 
 
-def test_every_misrecognised_synthetic_case_has_a_candidate():
+def test_every_misrecognised_synthetic_case_has_a_candidate_where_it_is_wrong():
     data = json.loads(G.CASES.read_text(encoding="utf-8"))
     terms = G.fixture_terms(data)
     wrong = [c for c in data["cases"] if c["asr"] != c["ref"]]
     assert len(wrong) >= 50
-    assert [c["id"] for c in wrong if not G.recall(c["asr"], terms)] == []
+    missed = []
+    for case in wrong:
+        opcodes = difflib.SequenceMatcher(None, case["asr"], case["ref"], autojunk=False).get_opcodes()
+        spans = [(i1, i2) for tag, i1, i2, _j1, _j2 in opcodes if tag != "equal"]
+        candidates = G.recall(case["asr"], terms)
+        # Every place that differs from the reference is covered by a candidate.
+        if not all(any(c.start <= i1 and i2 <= c.start + c.length for c in candidates) for i1, i2 in spans):
+            missed.append(case["id"])
+    assert missed == []
 
 
 def test_recall_changes_nothing_and_ordinary_words_may_be_candidates():
