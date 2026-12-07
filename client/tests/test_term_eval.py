@@ -72,6 +72,25 @@ def test_glossary_csv_reports_the_bad_line():
         T.parse_glossary_csv("term,type,alias\n")
     with pytest.raises(ValueError, match="line 3"):
         T.parse_glossary_csv("标准词,类型,常听错成\nClaude,术语,cloud\nX,组织,y\n")
+    # A quoted note across two lines: the error names the physical line.
+    with pytest.raises(ValueError, match="line 4"):
+        T.parse_glossary_csv('标准词,类型,常听错成,说明\nClaude,术语,cloud,"两行\n说明"\nX,组织,y\n')
+    with pytest.raises(ValueError, match="fewer than 3"):
+        T.parse_glossary_csv("标准词,类型,常听错成\nClaude,术语\n")
+    with pytest.raises(ValueError, match="line"):
+        T.parse_glossary_csv('标准词,类型,常听错成\n"Claude,术语,cloud\n')
+
+
+@pytest.mark.parametrize("pack", [
+    {"format": "wenjian-glossary", "terms": [{"term": "Claude", "type": "term", "misheardAs": "cloud"}]},
+    {"format": "wenjian-glossary", "terms": ["Claude"]},
+    {"format": "wenjian-glossary", "terms": {"term": "Claude"}},
+    {"format": "wenjian-glossary", "version": 2, "terms": []},
+    ["not", "an", "object"],
+])
+def test_glossary_json_checks_shapes(pack):
+    with pytest.raises(ValueError):
+        T.parse_glossary_json(pack)
 
 
 def test_names_file_skips_comments(tmp_path):
@@ -83,11 +102,23 @@ def test_names_file_skips_comments(tmp_path):
 # MARK: edits
 
 
-def test_changed_spans_merge_nearby_changes_and_judge_deletions():
+def test_changed_spans_merge_nearby_changes_and_keep_deletions_as_empty_spans():
     assert T.changed_spans("用cloud写", "用Claude写") == [(1, 7)]
     assert T.changed_spans("ab cd ef", "ab XY ef") == [(3, 5)]
-    assert T.changed_spans("abcdef", "abdef") == [(1, 3)]  # deleted c: judge b and d
+    assert T.changed_spans("abcdef", "abdef") == [(2, 2)]  # c deleted between b and d
     assert T.changed_spans("same", "same") == []
+
+
+def test_missing_characters_at_the_edges_make_an_edit_false():
+    r = score("请用C++开发。", [("raw", "请用西开发。"), ("recall", "请用C开发。")])
+    assert (r["recall"].forced.edits, r["recall"].forced.false) == (1, 1)
+    r = score("按 Token 计费。", [("raw", "按 Token 计费。"), ("recall", "按 Tok 计费。")])
+    assert (r["recall"].forced.edits, r["recall"].forced.false) == (1, 1)
+
+
+def test_a_right_edit_next_to_a_punctuation_error_stays_right():
+    r = score("请用 Claude，发布。", [("raw", "请用 cloud。发布。"), ("recall", "请用 Claude。发布。")])
+    assert (r["recall"].forced.edits, r["recall"].forced.false) == (1, 0)
 
 
 @pytest.mark.parametrize("raw,recall,false", [
@@ -175,14 +206,63 @@ def test_fabrication_verdict_needs_thirty_names():
     assert r.fabrication_verdict() == T.INSUFFICIENT
     r.names_in_reference = 30
     assert r.fabrication_verdict() == T.PASS
-    r.fabricated = 1
+    r.name_errors = 1
     assert r.fabrication_verdict() == T.FAIL
 
 
-def test_summary_names_missing_from_the_transcript_are_fabrications():
+def test_a_name_fixed_and_brought_back_counts():
+    # raw misheard it, hotword fixed it, recall wrote the wrong name again.
+    names = ["闻舟", "闻州"]
+    r = score("由闻舟负责。", [("raw", "由闻州负责。"), ("hotword", "由闻舟负责。"), ("recall", "由闻州负责。")],
+              names=names)
+    assert r["raw"].name_errors == 1          # a recognition error, reported apart
+    assert r["raw"].fabricated is None
+    assert r["hotword"].fabricated == 0
+    assert r["recall"].fabricated == 1
+
+
+def test_a_name_turned_into_a_glossary_term_is_a_false_edit_not_a_fabrication():
+    r = score("由陶星野负责。", [("raw", "由陶星野负责。"), ("recall", "由供应链负责。")])
+    assert r["recall"].forced.false == 1
+    assert r["recall"].fabricated == 0
+
+
+def test_one_place_is_counted_once():
+    names = ["闻舟", "柏青岚"]
+    r = score("由闻舟负责。", [("raw", "由闻舟负责。"), ("recall", "由柏青岚同学负责。")], names=names)
+    assert r["recall"].fabricated == 1
+
+
+def test_latin_names_are_not_found_inside_words():
+    assert T.occurrences("正在Planning，Plan B 已批", ["Plan"]) == [(11, 15, "Plan")]
+    r = score("正在planning。", [("raw", "正在planning。"), ("recall", "正在Planning。")], names=["Plan"])
+    assert r["recall"].fabricated == 0
+    assert r["recall"].names_in_reference == 0
+
+
+def _summary(tmp_path, name, text):
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8")
+    return T.parse_summary(path)
+
+
+def test_summary_people_and_names_missing_from_the_transcript_are_fabrications(tmp_path):
     names = ["陶星野", "柏青岚", "戚远山"]
-    assert T.summary_fabrications("陶星野说要改版。", "陶星野和戚远山决定改版。", names) == ["戚远山"]
-    assert T.summary_fabrications("陶星野说要改版。", "陶星野决定改版。", names) == []
+    s = _summary(tmp_path, "a.txt", "陶星野和戚远山决定改版。")
+    assert T.summary_fabrications("陶星野说要改版。", s, names) == ["戚远山"]
+    # Every people entry is a name, listed in names or not.
+    summary = {"people": ["初雾"], "summary": "陶星野决定改版。"}
+    s = _summary(tmp_path, "b.json", json.dumps(summary, ensure_ascii=False))
+    assert T.summary_fabrications("陶星野说要改版。", s, names) == ["初雾"]
+
+
+def test_markdown_summary_reads_front_matter_people_and_skips_the_transcript(tmp_path):
+    text = ('---\ndate: 2026-12-07 10:00\npeople: [陶星野, "柏青岚"]\n---\n\n# 周会\n\n陶星野决定改版。\n\n'
+            '## 待办\n\n- [ ] 陶星野出稿\n\n## 文字稿\n\n**00:00:01** 柏青岚和戚远山都在。\n')
+    s = _summary(tmp_path, "m.md", text)
+    assert s.people == ["陶星野", "柏青岚"]
+    assert "待办" in s.body and "戚远山" not in s.body and "文字稿" not in s.body
+    assert T.summary_fabrications("陶星野和柏青岚开会。", s, ["陶星野", "柏青岚", "戚远山"]) == []
 
 
 # MARK: term recall and tiers
@@ -247,12 +327,16 @@ def test_a_perfect_recall_tier_passes_the_gate():
 
 
 def test_cases_file_is_validated(tmp_path):
+    glossary = {"format": "wenjian-glossary", "terms": []}
     p = tmp_path / "cases.json"
-    p.write_text(json.dumps({"format": "wenjian-term-cases", "cases": [
-        {"id": "a", "kind": "positive", "asr": "x", "ref": "y"},
-        {"id": "a", "kind": "positive", "asr": "x", "ref": "y"}]}), encoding="utf-8")
-    with pytest.raises(ValueError, match="duplicate"):
-        T.load_cases(p)
+    for cases, message in (([{"id": "a", "kind": "positive", "asr": "x", "ref": "y"},
+                             {"id": "a", "kind": "positive", "asr": "x", "ref": "y"}], "duplicate"),
+                           ([], "non-empty"),
+                           ([{"kind": "positive", "asr": "x", "ref": "y"}], "string id")):
+        p.write_text(json.dumps({"format": "wenjian-term-cases", "glossary": glossary, "cases": cases}),
+                     encoding="utf-8")
+        with pytest.raises(ValueError, match=message):
+            T.load_cases(p)
 
 
 # MARK: command line
@@ -277,7 +361,7 @@ def test_score_command_reads_tier_directories(tmp_path, capsys):
     out = json.loads(capsys.readouterr().out)
     recall = out["tiers"][1]
     assert (recall["tier"], recall["forced"]["edits"], recall["forced"]["false"]) == ("recall", 1, 0)
-    assert recall["verdict"] == T.INSUFFICIENT
+    assert recall["verdict"] == T.FAIL  # 戚远山 is in the summary but not in the transcript
     assert out["summary_fabricated"] == 1
     assert "examples" not in recall
 
@@ -291,6 +375,32 @@ def test_score_command_errors(tmp_path, capsys):
     assert "no output in tier raw" in capsys.readouterr().err
     assert T.main(["score", str(tmp_path / "refs"), "--glossary", str(tmp_path / "g.csv"),
                    "--tier", f"recall={tmp_path / 't1'}"]) == 2
+
+
+def test_summary_fabrications_fail_the_gate_and_summaries_must_cover_every_reference(tmp_path, capsys):
+    refs, t1, t3, sums = (tmp_path / d for d in ("refs", "t1", "t3", "sums"))
+    for i in range(50):
+        _write(refs, f"m{i}.txt", "闻舟用 Claude 算 Token。")
+        _write(t1, f"m{i}.txt", "闻舟用 cloud 算 Token。")
+        _write(t3, f"m{i}.txt", "闻舟用 Claude 算 Token。")
+        _write(sums, f"m{i}.json", json.dumps({"people": ["闻舟", "柏青岚"]}, ensure_ascii=False))
+    (tmp_path / "g.csv").write_text("标准词,类型,常听错成\nClaude,术语,cloud\n闻舟,人名,\n", encoding="utf-8")
+    args = ["score", str(refs), "--glossary", str(tmp_path / "g.csv"), "--tier", f"raw={t1}",
+            "--tier", f"recall={t3}", "--summaries", str(sums), "--gate"]
+    assert T.main(args) == 1
+    assert T.FAIL in capsys.readouterr().out
+    (sums / "m0.json").unlink()
+    assert T.main(args) == 2
+    assert "no summary for m0" in capsys.readouterr().err
+
+
+def test_gate_fails_without_a_gated_tier(tmp_path, capsys):
+    _write(tmp_path / "refs", "m1.txt", "x")
+    _write(tmp_path / "t1", "m1.txt", "x")
+    (tmp_path / "g.csv").write_text("标准词,类型,常听错成\n", encoding="utf-8")
+    assert T.main(["score", str(tmp_path / "refs"), "--glossary", str(tmp_path / "g.csv"),
+                   "--tier", f"raw={tmp_path / 't1'}", "--gate"]) == 1
+    assert "no gate" in capsys.readouterr().err
 
 
 def test_synthetic_command_and_gate(capsys):
