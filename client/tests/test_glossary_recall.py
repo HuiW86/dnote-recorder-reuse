@@ -45,6 +45,16 @@ def test_aliases_hints_and_boundaries():
     assert [c.start for c in G.recall("👍🏽 token", [G.Term("Token")])] == [3]
 
 
+def _in_reference_over(reference, term, j1, j2):
+    """Whether `term` occurs in the reference over the span j1..j2 (a point when empty)."""
+    start = reference.find(term)
+    while start != -1:
+        if start <= j1 and j2 <= start + len(term):
+            return True
+        start = reference.find(term, start + 1)
+    return False
+
+
 def test_every_misrecognised_synthetic_case_has_a_candidate_where_it_is_wrong():
     data = json.loads(G.CASES.read_text(encoding="utf-8"))
     terms = G.fixture_terms(data)
@@ -53,11 +63,13 @@ def test_every_misrecognised_synthetic_case_has_a_candidate_where_it_is_wrong():
     missed = []
     for case in wrong:
         opcodes = difflib.SequenceMatcher(None, case["asr"], case["ref"], autojunk=False).get_opcodes()
-        spans = [(i1, i2) for tag, i1, i2, _j1, _j2 in opcodes if tag != "equal"]
         candidates = G.recall(case["asr"], terms)
-        # Every place that differs from the reference is covered by a candidate.
-        if not all(any(c.start <= i1 and i2 <= c.start + c.length for c in candidates) for i1, i2 in spans):
-            missed.append(case["id"])
+        # Every place that differs from the reference is covered by a candidate that proposes the
+        # term the reference has there.
+        for tag, i1, i2, j1, j2 in opcodes:
+            if tag != "equal" and not any(c.start <= i1 and i2 <= c.start + c.length
+                                          and _in_reference_over(case["ref"], c.canonical, j1, j2) for c in candidates):
+                missed.append((case["id"], case["asr"][i1:i2], case["ref"][j1:j2]))
     assert missed == []
 
 

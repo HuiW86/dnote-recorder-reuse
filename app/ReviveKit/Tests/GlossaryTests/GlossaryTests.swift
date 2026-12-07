@@ -82,6 +82,42 @@ struct GlossaryModelTests {
         #expect(Array(vocab.applyForced(to: "xy").utf8) == Array(expected.utf8))
     }
 
+    @Test func valuesThatDifferOnlyInUnicodeEncodingAreNotEqual() throws {
+        let id = UUID()
+        func glossary(_ canonical: String) throws -> Glossary {
+            try Glossary(terms: [GlossaryTerm(id: id, canonical: canonical, kind: .term, source: .manual, createdAt: t0,
+                                              aliases: [GlossaryAlias(text: "x", source: .manual, forceReplace: true,
+                                                                      createdAt: t0)])])
+        }
+        let composed = try glossary("\u{E9}"), decomposed = try glossary("e\u{301}")
+        #expect(composed != decomposed)
+        #expect(composed.terms[0] != decomposed.terms[0])
+        #expect(try glossary("\u{E9}") == composed)
+        #expect(GlossaryAlias(text: "\u{E9}", source: .manual, createdAt: t0)
+            != GlossaryAlias(text: "e\u{301}", source: .manual, createdAt: t0))
+        #expect(Set([GlossaryAlias(text: "\u{E9}", source: .manual, createdAt: t0),
+                     GlossaryAlias(text: "e\u{301}", source: .manual, createdAt: t0)]).count == 2)
+        #expect(GlossaryPack.Entry(term: "\u{E9}", kind: .term) != GlossaryPack.Entry(term: "e\u{301}", kind: .term))
+        #expect(GlossaryPack(name: "\u{E9}", entries: []) != GlossaryPack(name: "e\u{301}", entries: []))
+        let a = RecallCandidate(start: 0, length: 1, original: "\u{E9}", canonical: "k", reason: .alias, cost: 0)
+        var b = a
+        b.original = "e\u{301}"
+        #expect(a != b && Set([a, b]).count == 2)
+    }
+
+    /// The hand-written `==` (ExactEquality.swift) lists every stored property: a new one must be
+    /// added there, or two different values would compare equal. Change the counts with it.
+    @Test func handWrittenEqualityCoversEveryStoredProperty() {
+        let term = GlossaryTerm(canonical: "A", kind: .term, source: .manual, createdAt: t0)
+        #expect(Mirror(reflecting: term).children.count == 11)
+        #expect(Mirror(reflecting: GlossaryAlias(text: "a", source: .manual, createdAt: t0)).children.count == 6)
+        #expect(Mirror(reflecting: GlossaryPack(entries: [])).children.count == 2)
+        #expect(Mirror(reflecting: GlossaryPack.Entry(term: "A", kind: .term)).children.count == 4)
+        #expect(Mirror(reflecting: PackImport.Conflict(alias: "a", local: "A", pack: "B")).children.count == 3)
+        let candidate = RecallCandidate(start: 0, length: 1, original: "a", canonical: "A", reason: .alias, cost: 0)
+        #expect(Mirror(reflecting: candidate).children.count == 6)
+    }
+
     @Test func duplicateMisheardFormsInOldDataAreRefused() {
         #expect(throws: GlossaryError.duplicateAlias("a")) {
             try Glossary.migrating(vocabulary: [("a", "b"), ("a", "c")], now: t0)
