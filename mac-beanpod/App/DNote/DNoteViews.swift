@@ -11,35 +11,37 @@ struct DNotePanel: View {
     @State private var connecting = false
     @State private var busyLibrary = false
 
+    /// The same name and badge in every state (#199).
+    static var title: String { String(localized: "录音卡") }
+    static var badge: String { String(localized: "适用于 D·NOTE") }
+    static var hint: String {
+        String(localized: "按一下卡上的录音键唤醒它；若 iPhone 连着它，请先在 iPhone 的「录音卡」页点「断开连接」。")
+    }
+
     var body: some View {
         Card {
             VStack(alignment: .leading, spacing: 12) {
                 if let error = store.dnote.libraryError {
-                    headerRow(
-                        subtitle: String(localized: "同步库打不开"),
-                        statusColor: Theme.amber,
-                        syncing: false
-                    ) {
+                    DeviceCardHeader(icon: Recording.Source.dnote.icon, title: Self.title, badge: Self.badge,
+                                     status: .warning, statusText: String(localized: "同步库打不开")) {
                         EmptyView()
                     }
                     Label("录音卡的同步库打不开：\(error)", systemImage: "exclamationmark.triangle")
                         .font(.callout).foregroundStyle(.orange)
                 } else if let cards = store.dnote.cards, cards.card != nil {
                     DNoteBoundStatus(model: cards, connecting: $connecting)
+                    if !cards.isConnected, cards.linkState != .connecting { DeviceCardHint(text: Self.hint) }
                     DNoteCopyOnlyNote()
                 } else {
-                    // Unbound state (either before first connect or after cancelling the sheet):
-                    // show a single clean title and "连接录音卡…", never a duplicate title or "换一张卡…".
-                    headerRow(
-                        subtitle: String(localized: "未连接"),
-                        statusColor: .secondary.opacity(0.5),
-                        syncing: false
-                    ) {
-                        Button("连接录音卡…") {
+                    // Unbound (before the first connect, or after cancelling the sheet): one header and
+                    // 开始搜索, like the other hardware cards; the search itself runs in the sheet.
+                    DeviceCardHeader(icon: Recording.Source.dnote.icon, title: Self.title, badge: Self.badge,
+                                     status: .idle, statusText: String(localized: "未连接")) {
+                        Button("开始搜索") {
                             if store.dnote.startCards() != nil { connecting = true } else { busyLibrary = true }
                         }
-                        .buttonStyle(.glassProminent).tint(Theme.accent)
                     }
+                    DeviceCardHint(text: Self.hint)
                     DNoteCopyOnlyNote()
                     if busyLibrary {
                         Text("录音卡的同步库正被别的程序使用，稍后再点一次。")
@@ -52,43 +54,6 @@ struct DNotePanel: View {
             if let cards = store.dnote.cards { DNoteConnectSheet(model: cards) }
         }
     }
-
-    @ViewBuilder
-    private func headerRow<Actions: View>(
-        subtitle: String,
-        statusColor: Color,
-        syncing: Bool,
-        @ViewBuilder actions: () -> Actions
-    ) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            Image(systemName: Recording.Source.dnote.icon)
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(Theme.warm700)
-                .frame(width: 40, height: 40)
-                .background(Theme.warm100, in: .rect(cornerRadius: Theme.Radius.card))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text("录音卡").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.warm900)
-                    Text("适用于 D·NOTE")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Theme.warm100, in: .rect(cornerRadius: Theme.Radius.chip))
-                }
-                HStack(spacing: 6) {
-                    if syncing {
-                        ProgressView().controlSize(.mini)
-                    } else {
-                        Circle().fill(statusColor).frame(width: 7, height: 7).accessibilityHidden(true)
-                    }
-                    Text(subtitle).font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                }
-            }
-            Spacer(minLength: 12)
-            actions()
-        }
-    }
 }
 
 private struct DNoteBoundStatus: View {
@@ -97,49 +62,18 @@ private struct DNoteBoundStatus: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 12) {
-                Image(systemName: Recording.Source.dnote.icon)
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(model.isConnected ? Theme.amber : Theme.warm700)
-                    .frame(width: 40, height: 40)
-                    .background((model.isConnected ? Theme.amber.opacity(0.16) : Theme.warm100), in: .rect(cornerRadius: Theme.Radius.card))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(model.card?.name ?? String(localized: "录音卡"))
-                            .font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.warm900).lineLimit(1)
-                        Text("适用于 D·NOTE")
-                            .font(.caption).foregroundStyle(.secondary)
-                            .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(Theme.warm100, in: .rect(cornerRadius: Theme.Radius.chip))
-                    }
-                    HStack(spacing: 6) {
-                        if model.engine.isRunning {
-                            ProgressView().controlSize(.mini)
-                        } else {
-                            Circle()
-                                .fill(model.isConnected ? Theme.ok : Color.secondary.opacity(0.5))
-                                .frame(width: 7, height: 7)
-                                .accessibilityHidden(true)
-                        }
-                        Text(statusSummary)
-                            .font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                    }
+            DeviceCardHeader(icon: Recording.Source.dnote.icon, title: DNotePanel.title, badge: DNotePanel.badge,
+                             status: status, statusText: statusSummary) {
+                if model.isConnected {
+                    Button("立即同步") { model.syncNow() }
+                        .disabled(model.engine.isRunning)
                 }
-                Spacer(minLength: 12)
-                HStack(spacing: 8) {
-                    if model.isConnected {
-                        Button("立即同步") { model.syncNow() }
-                            .disabled(model.engine.isRunning)
-                    }
-                    if model.isConnected || model.linkState == .connecting {
-                        Button("断开") { model.disconnect() }
-                    } else {
-                        Button("连接") { model.connectRememberedCard(afterUserChoice: true) }
-                            .buttonStyle(.glassProminent).tint(Theme.accent)
-                    }
-                    Button("换一张卡…") { connecting = true }
+                if model.isConnected || model.linkState == .connecting {
+                    Button("断开") { model.disconnect() }
+                } else {
+                    Button("连接") { model.connectRememberedCard(afterUserChoice: true) }
                 }
+                Button("换一张卡…") { connecting = true }
             }
             // Firmware other than v1.50 is said, never blocked (CLAUDE.md rule 7).
             if model.unverifiedFirmware != nil {
@@ -149,11 +83,19 @@ private struct DNoteBoundStatus: View {
         }
     }
 
+    private var status: DeviceCardStatus {
+        if model.bluetoothProblem != nil { return .warning }
+        if model.engine.isRunning || (!model.isConnected && model.linkState == .connecting) { return .busy }
+        return model.isConnected ? .connected : .idle
+    }
+
+    /// The card's own name moves to the status line, so the title reads 录音卡 in every state.
     private var statusSummary: String {
-        if model.isConnected, let battery = model.info?.battery {
-            return "\(model.statusText) · \(battery)%"
-        }
-        return model.statusText
+        var parts: [String] = []
+        if let name = model.card?.name, !name.isEmpty { parts.append(name) }
+        parts.append(model.statusText)
+        if model.isConnected, let battery = model.info?.battery { parts.append("\(battery)%") }
+        return parts.joined(separator: " · ")
     }
 }
 
@@ -187,7 +129,7 @@ private struct DNoteConnectSheet: View {
             } else if model.candidates.isEmpty {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("正在找附近的录音卡…").foregroundStyle(.secondary)
+                    Text("正在搜索附近的录音卡…").foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, minHeight: 80)
             } else {

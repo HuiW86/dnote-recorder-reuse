@@ -1475,12 +1475,27 @@ struct RecordingRow: View {
 
 // MARK: - 录音详情
 
+/// The detail page's content tabs, in display order. The tab bar, the body and the Export menu all
+/// switch over this enum, so they cannot drift apart.
+nonisolated enum DetailTab: Int, CaseIterable, Identifiable {
+    case notes, mindMap, transcript, rewrite
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .notes: String(localized: "纪要")
+        case .mindMap: String(localized: "思维导图")
+        case .transcript: String(localized: "文字稿")
+        case .rewrite: String(localized: "改写")
+        }
+    }
+}
+
 struct RecordingDetail: View {
     @Environment(BeanStore.self) private var store
     @Environment(Navigator.self) private var nav
     let recording: Recording
     @State private var title = ""
-    @State private var tab = 0
+    @State private var tab: DetailTab = .notes
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1504,10 +1519,10 @@ struct RecordingDetail: View {
                         }
                         if recording.hasMeetingContent {
                             switch tab {
-                            case 0: NotesView(recording: recording)
-                            case 1: TranscriptView(recording: recording)
-                            case 2: RewriteView(recording: recording)
-                            default: MeetingMapPane(recording: recording)
+                            case .notes: NotesView(recording: recording)
+                            case .mindMap: MeetingMapPane(recording: recording)
+                            case .transcript: TranscriptView(recording: recording)
+                            case .rewrite: RewriteView(recording: recording)
                             }
                         } else if store.stages[recording.id] == nil, recording.systemSpeechDraft == nil {
                             notProcessed
@@ -1600,7 +1615,8 @@ struct RecordingDetail: View {
                 .onSubmit { store.rename(recording.id, to: title) }
                 .disabled(!recording.downloaded)
             if recording.downloaded, recording.hasMeetingContent {
-                PaneSwitch(selection: $tab, titles: [String(localized: "纪要"), String(localized: "文字稿"), String(localized: "改写"), String(localized: "思维导图")])
+                PaneSwitch(selection: Binding(get: { DetailTab.allCases.firstIndex(of: tab) ?? 0 }, set: { tab = DetailTab.allCases[$0] }),
+                           titles: DetailTab.allCases.map(\.title))
             }
             if recording.downloaded { TagBar(recording: recording) }
         }
@@ -1615,18 +1631,18 @@ struct RecordingDetail: View {
             if recording.downloaded {
                 IconMenu("square.and.arrow.up", help: String(localized: "导出")) {
                     switch tab {
-                    case 0:
+                    case .notes:
                         MeetingDocumentMenu(label: String(localized: "导出纪要"), title: recording.displayTitle + " - " + String(localized: "纪要"), text: recording.notesExportBody)
-                    case 1:
+                    case .mindMap:
+                        Button("导出思维导图 PNG…") { store.exportMeetingMap(recording) }.disabled(recording.meetingOutline.isEmpty)
+                    case .transcript:
                         MeetingDocumentMenu(label: String(localized: "导出文字稿"), title: recording.displayTitle + " - " + String(localized: "文字稿"), text: recording.transcriptExportBody)
-                    case 2:
+                    case .rewrite:
                         Menu("导出改写") {
                             ForEach(recording.rewrites) { item in
                                 MeetingDocumentMenu(label: item.name + " · " + item.date.formatted(), title: recording.displayTitle + " - " + item.name, text: item.text)
                             }
                         }.disabled(recording.rewrites.isEmpty)
-                    default:
-                        Button("导出思维导图 PNG…") { store.exportMeetingMap(recording) }.disabled(recording.meetingOutline.isEmpty)
                     }
                     Divider()
                     Button("导出为 Markdown…") { store.exportMarkdown([recording]) }.disabled(!recording.isAnalyzed)
@@ -1644,16 +1660,18 @@ struct RecordingDetail: View {
                     if recording.downloaded {
                         Menu("移到项目") { ProjectMenuItems(ids: [recording.id]) }
                         Divider()
-                        Button("让 AI 重新起标题") { store.retitle(recording.id) }
-                            .disabled(recording.transcript == nil || !store.analysisAvailable || store.retitling.contains(recording.id))
+                        // Order fixed by #199: local → cloud → notes → title.
+                        Button("重新本地转写") { store.process(recording.id, retranscribe: true, route: .local) }
+                            .disabled(recording.textOnly || store.stages[recording.id] != nil)
+                            .help("只用这台 Mac 转写，录音不会发出去")
+                        Button(store.settings.asrConfig == nil ? "重新云端转写（先在设置里配好云端转写）" : "重新云端转写") {
+                            store.process(recording.id, retranscribe: true, route: .cloud)
+                        }
+                        .disabled(recording.textOnly || store.settings.asrConfig == nil || store.stages[recording.id] != nil)
                         Button("重新整理纪要") { store.process(recording.id) }
                             .disabled(recording.transcript == nil || store.stages[recording.id] != nil)
-                        Button("重新转写") { store.process(recording.id, retranscribe: true) }
-                            .disabled(recording.textOnly || store.stages[recording.id] != nil)
-                        Button(store.settings.asrConfig == nil ? "交给云端重转（先在设置里配好云端转写）" : "交给云端重转") {
-                            store.process(recording.id, retranscribe: true, cloud: true)
-                        }
-                        .disabled(recording.textOnly || store.settings.asrConfig == nil || store.settings.engine == .cloud || store.stages[recording.id] != nil)
+                        Button("重新生成标题") { store.retitle(recording.id) }
+                            .disabled(recording.transcript == nil || !store.analysisAvailable || store.retitling.contains(recording.id))
                         if recording.isMaterial {
                             Divider()
                             if store.hasVideo(recording.id) {
@@ -2232,6 +2250,9 @@ struct TranscriptView: View {
     @AppStorage("sentenceLoop") private var loopOn = false
     @AppStorage("followPlayback") private var follow = true
     @State private var hovered: TimeInterval?
+    /// Whether the transcript is in another language than the translation target. Scanning the whole
+    /// transcript is costly, so it is worked out when the text or target changes, not on every playhead tick.
+    @State private var foreign = false
 
     enum Shown: String, CaseIterable {
         case original = "原文", both = "双语", translated = "译文"
@@ -2266,7 +2287,7 @@ struct TranscriptView: View {
                     ProgressView(value: p).frame(width: 140).tint(Theme.accent)
                     Text("正在翻译 \(Int(p * 100))%").font(.callout).foregroundStyle(Theme.warm500)
                 }
-            } else if translation == nil, store.needsTranslation(recording) {
+            } else if translation == nil, foreign {
                 // 外语的：主动问一句
                 HStack(spacing: 10) {
                     Image(systemName: "character.bubble").foregroundStyle(Theme.accent)
@@ -2286,18 +2307,26 @@ struct TranscriptView: View {
                 if let t = translated(0) { translationLine(t, solo: view == .translated) }
             }
             if canListen { listenBar }
+            let index = TranscriptIndex(starts: recording.segments.map(\.start), marks: recording.marks)
+            let current = mine ? index.current(at: store.playhead) : nil
             ScrollViewReader { proxy in
-                VStack(alignment: .leading, spacing: 14) {
-                    ForEach(Array(recording.segments.enumerated()), id: \.element.id) { i, seg in row(seg, index: i).id(seg.start) }
+                // Lazy: a long recording has hundreds of sentences; build only the ones on screen (#199).
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    ForEach(Array(recording.segments.enumerated()), id: \.element.id) { i, seg in
+                        row(seg, index: i, lookup: index, current: current).id(seg.start)
+                    }
                 }
                 // 跟着播放滚：当前句换了就把它滚到中间
-                .onChange(of: currentIndex) { _, i in
+                .onChange(of: current) { _, i in
                     guard follow, !editing, let i, store.isPlaying else { return }
                     withAnimation(.easeInOut(duration: 0.3)) { proxy.scrollTo(recording.segments[i].start, anchor: .center) }
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .task(id: ForeignKey(transcript: recording.transcript, target: store.settings.translateTo, translated: recording.translation?.language)) {
+            foreign = store.needsTranslation(recording)
+        }
         .alert("给这位说话人起个名字", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("名字", text: $newName)
             Button("好") { if let r = renaming { store.renameSpeaker(recording.id, r, to: newName) }; renaming = nil }
@@ -2319,10 +2348,17 @@ struct TranscriptView: View {
         return start...max(start + 0.3, end)
     }
 
-    /// 正在播的是第几句（没在播这条时为空）
+    /// What decides whether to offer a translation; `.task(id:)` reruns the check only when it changes.
+    nonisolated private struct ForeignKey: Equatable {
+        var transcript: String?
+        var target: String
+        var translated: String?
+    }
+
+    /// 正在播的是第几句（没在播这条时为空）。Used by the toolbar actions; rows get it precomputed.
     private var currentIndex: Int? {
         guard mine else { return nil }
-        return recording.segments.lastIndex { $0.start <= store.playhead + 0.05 }
+        return TranscriptIndex(starts: recording.segments.map(\.start), marks: []).current(at: store.playhead)
     }
 
     /// 这一句读到哪了（0…1），按时间在这句里的比例估
@@ -2487,11 +2523,14 @@ struct TranscriptView: View {
         .glassEffect(.regular, in: .rect(cornerRadius: Theme.Radius.panel))
     }
 
-    private func row(_ seg: Segment, index: Int) -> some View {
+    private func row(_ seg: Segment, index: Int, lookup: TranscriptIndex, current: Int?) -> some View {
         let useClean = showClean && seg.clean != nil
         let line = translated(index)
-        let marked = isMarked(seg)
-        let playingThis = canListen && currentIndex == index
+        let marks = lookup.marks[index] ?? []
+        let marked = !marks.isEmpty
+        let playingThis = canListen && current == index
+        // Dim the other sentences while this recording plays (same rule as before, O(1) per row)
+        let isCurrent = !mine || lookup.contains(index, time: store.playhead)
         let looping = playingThis && store.loopSpan != nil
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
             Button(clock(seg.start)) { store.play(recording.id, at: seg.start) }
@@ -2516,7 +2555,7 @@ struct TranscriptView: View {
                         } else {
                             // 能逐句听的时候单击是「从这句播」，可选中的文字会把单击吞掉；拷贝走右键「拷贝这句」
                             Text(shown).modifier(Selectable(on: !canListen)).lineSpacing(5)
-                                .foregroundStyle(isCurrent(seg) ? .primary : .secondary)
+                                .foregroundStyle(isCurrent ? .primary : .secondary)
                         }
                     }
                     if let line { translationLine(line, solo: view == .translated) }
@@ -2553,7 +2592,7 @@ struct TranscriptView: View {
         }
         .contextMenu {
             if marked {
-                Button("取消重点标记") { for m in marksIn(seg) { store.removeMark(recording.id, m) } }
+                Button("取消重点标记") { for m in marks { store.removeMark(recording.id, m) } }
             } else {
                 Button("标为重点") { store.addMark(recording.id, at: seg.start + 0.5) }
             }
@@ -2568,15 +2607,6 @@ struct TranscriptView: View {
             }
         }
     }
-
-    /// 落在这句话里的重点标记。
-    private func marksIn(_ seg: Segment) -> [TimeInterval] {
-        let next = recording.segments.first { $0.start > seg.start }?.start ?? .infinity
-        let first = recording.segments.first?.start == seg.start
-        return recording.marks.filter { ($0 >= seg.start || first) && $0 < next }
-    }
-
-    private func isMarked(_ seg: Segment) -> Bool { !recording.marks.isEmpty && !marksIn(seg).isEmpty }
 
     /// 每句前面的小标签：点一下选这句是谁说的。
     private func speakerMenu(_ seg: Segment) -> some View {
@@ -2602,12 +2632,6 @@ struct TranscriptView: View {
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
         .help("标记这句是谁说的")
-    }
-
-    private func isCurrent(_ seg: Segment) -> Bool {
-        guard store.playingID == recording.id else { return true }
-        let next = recording.segments.first { $0.start > seg.start }?.start ?? .infinity
-        return store.playhead >= seg.start && store.playhead < next
     }
 }
 
@@ -2699,28 +2723,12 @@ struct DeviceView: View {
 
     private var connecting: some View {
         Card {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .center, spacing: 12) {
-                    Image(systemName: Recording.Source.bean.icon)
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(Theme.amber)
-                        .frame(width: 40, height: 40)
-                        .background(Theme.amber.opacity(0.16), in: .rect(cornerRadius: Theme.Radius.card))
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("录音豆").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.warm900)
-                        HStack(spacing: 6) {
-                            ProgressView().controlSize(.mini)
-                            Text(store.waitingForKnownDevice ? "正在等「\(store.displayDeviceName)」出现" : "正在连接…")
-                                .font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                    }
-                    Spacer(minLength: 12)
+            VStack(alignment: .leading, spacing: 12) {
+                DeviceCardHeader(icon: Recording.Source.bean.icon, title: String(localized: "录音豆"), status: .busy,
+                                 statusText: store.waitingForKnownDevice ? String(localized: "正在等「\(store.displayDeviceName)」出现") : String(localized: "正在连接…")) {
                     Button("取消") { store.disconnect() }
                 }
-                Text("把录音豆从充电盒取出放在电脑旁；若手机连着它，请先关掉手机蓝牙。")
-                    .font(.caption).foregroundStyle(.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
+                DeviceCardHint(text: String(localized: "把录音豆从充电盒取出放在电脑旁；若手机连着它，请先关掉手机蓝牙。"))
             }
         }
     }
@@ -2729,37 +2737,17 @@ struct DeviceView: View {
         Card {
             let beans = store.found.filter(\.isBean)
             VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .center, spacing: 12) {
-                    Image(systemName: Recording.Source.bean.icon)
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(Theme.warm700)
-                        .frame(width: 40, height: 40)
-                        .background(Theme.warm100, in: .rect(cornerRadius: Theme.Radius.card))
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("录音豆").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.warm900)
-                        HStack(spacing: 6) {
-                            if store.link == .scanning {
-                                ProgressView().controlSize(.mini)
-                            } else {
-                                Circle().fill(.secondary.opacity(0.5)).frame(width: 7, height: 7).accessibilityHidden(true)
-                            }
-                            Text(beans.isEmpty
-                                 ? (store.link == .scanning ? String(localized: "正在找附近的录音豆…") : String(localized: "未连接"))
-                                 : (beans.count == 1 ? String(localized: "找到了，正在连接…") : String(localized: "找到 \(beans.count) 颗，选一颗")))
-                                .font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                                .contentTransition(.opacity)
-                        }
-                    }
-                    Spacer(minLength: 12)
+                DeviceCardHeader(icon: Recording.Source.bean.icon, title: String(localized: "录音豆"),
+                                 status: store.link == .scanning ? .busy : .idle,
+                                 statusText: beans.isEmpty
+                                     ? (store.link == .scanning ? String(localized: "正在搜索附近的录音豆…") : String(localized: "未连接"))
+                                     : (beans.count == 1 ? String(localized: "找到了，正在连接…") : String(localized: "找到 \(beans.count) 颗，选一颗"))) {
                     Button(store.link == .scanning ? "停止搜索" : "开始搜索") {
                         if store.link == .scanning { store.stopScan() } else { store.autoConnectAllowed = true; store.scan() }
                     }
                 }
                 if beans.isEmpty {
-                    Text("把录音豆从充电盒取出放在电脑旁；若手机连着它，请先关掉手机蓝牙。")
-                        .font(.caption).foregroundStyle(.tertiary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    DeviceCardHint(text: String(localized: "把录音豆从充电盒取出放在电脑旁；若手机连着它，请先关掉手机蓝牙。"))
                 } else {
                     VStack(spacing: 8) {
                         ForEach(beans) { device in
