@@ -451,7 +451,9 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
 - 只用文字生成纪要：有对应就用（有没有音频都行），没有就建一条不带音频的录音，`Idempotency-Key` 用 `text-<本机录音 id>`，回答丢了重发也不会建第二条；然后 `PUT /recordings/{id}/transcript` 放上本机的文字稿（每次都放，本机改过的字也带上），再生成纪要。服务器回答 `404 recording_not_found`（在别处删了）时忘掉这条对应、换一个新键重建一次。
 - 注销账号后删掉这个账号的全部对应；退出登录不删，同一个账号再登录还能用。
 
-### 5.15 `glossary_term` 与 `glossary_alias`（术语与人名词库，计划中，X23，ADR-015）
+### 5.15 `glossary_term` 与 `glossary_alias`（术语与人名词库，X23，ADR-015）
+
+**状态**：下面的字段和规则已在 `Glossary` 模块实现（ReviveKit，只用 Foundation，`Glossary` 值类型上的方法）；存进 `Library` 的表和从 `correction` 迁移的迁移脚本是下一个 PR。
 
 取代 §5.10 的 `correction`。只在本机；mac-beanpod 用同样的字段，存在它自己的 JSON 库里。「ASR 热词提示」管整个词条；「强制替换」管每一个错写，所以旧数据和新学到的错写可以挂在同一个词条下，各自保持各自的行为。
 
@@ -497,7 +499,8 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
   - 每一行生成一个错写：`text = wrong`，`source = legacy`，`force_replace = true`；
   - 它挂到 `canonical = right`（按原样）的词条下，词条没有就新建（`source = legacy`，`asr_hint = true`，`kind = term`）；
   - `correction` 表保留一个版本，不立即删除。mac-beanpod 同理。
-- **改一句时**：仍用 `Correction.between` 找出改动的那段，写进 `source = learned`、`force_replace = false` 的错写。
+- **改一句时**：仍用 `Correction.between` 找出改动的那段，写进 `source = learned`、`force_replace = false` 的错写。这个错写已经指向同一个标准写法时什么都不变（来源和开关都保留）：重新学到一条已有的映射，不能把旧错写的强制替换悄悄关掉（ADR-015 第 4 条）。
+- **「按原样」**：标准写法和错写都按 Unicode 标量逐个比较，不做规范等价。组合好的「é」和「e + 组合重音」是两个不同的写法，和旧 `correction` 表的文本主键一致，Python 版也这样比。
 - **热词**：取 `asr_hint = true` 的前 N 条，人名优先，其次按最近确认的时间；条数和长度按各引擎的上限截断（ADR-015 第 9 条）。
 
 ### 5.16 `review_flag`（待核对的项，计划中，X23）
@@ -527,7 +530,9 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
 - 核对确认的写法默认写回词库：人名为 `person`，原来的错写记为 `learned` 错写，`force_replace = false`。
 - 外发关卡：存在 `open` 的项时，分享、导出、复制前先弹出待核清单（ADR-015 第 2 条）。
 
-### 5.17 词包格式（计划中，X23）
+### 5.17 词包格式（X23）
+
+**状态**：读写和合并已在 `Glossary` 模块实现（`GlossaryPack`、`Glossary.importPack`）；导入导出的界面另做。CSV 导出带 BOM、行尾 CRLF，一个词条有多个错写时写多行，说明只写在第一行。
 
 团队之间用文件共享词库（AirDrop、聊天软件发文件），不经过后端。
 
