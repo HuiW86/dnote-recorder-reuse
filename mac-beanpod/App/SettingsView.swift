@@ -1,3 +1,4 @@
+import Glossary
 import SwiftUI
 
 /// 设置窗口。分成五个页签，每页一屏放完：以前是一条很长的表单，找一个选项要滚半天，
@@ -882,46 +883,58 @@ private struct VocabularyPane: View {
     @Environment(BeanStore.self) private var store
     @State private var wrong = ""
     @State private var right = ""
+    @State private var person = false
+    @State private var forced = true
+    @State private var failure: String?
     @FocusState private var focus: Field?
     private enum Field { case wrong, right }
 
-    private var canAdd: Bool {
-        !wrong.trimmingCharacters(in: .whitespaces).isEmpty && !right.trimmingCharacters(in: .whitespaces).isEmpty
+    private var trimmedWrong: String { wrong.trimmingCharacters(in: .whitespaces) }
+    private var trimmedRight: String { right.trimmingCharacters(in: .whitespaces) }
+    /// 只填「应该是」也能记：那样只作热词提示，不替换任何字。
+    private var canAdd: Bool { !trimmedRight.isEmpty && trimmedWrong != trimmedRight }
+    /// 「听成了」已经是词库里的听错写法：记住就是改指（`Glossary.addByHand`）。
+    private var wrongExists: Bool {
+        !trimmedWrong.isEmpty && store.settings.glossary.owner(ofAlias: trimmedWrong) != nil
     }
 
     var body: some View {
         @Bindable var settings = store.settings
+        let terms = settings.glossary.terms
         PaneFrame {
-            SettingsGroup(String(localized: "纠错词库"), footer: String(localized: "模型老是听错的人名、产品名、术语记在这里，以后转写出来会自动改成正确的写法。在文字稿里改一个词，也会记到这里。")) {
+            SettingsGroup(String(localized: "术语与人名词库"), footer: String(localized: "转写时会把这里的写法提示给识别引擎，人名优先。打开「自动替换」的听错写法，转写出来会直接改成正确写法；更新前记下的词都开着，照旧自动替换。在文字稿里改一个词时学到的只作提示，不自动替换，需要时在这里打开。")) {
                 HStack(spacing: 10) {
-                    TextField("听成了", text: $wrong, prompt: Text("听成了，比如：豆苍")).textFieldStyle(.roundedBorder)
+                    TextField("听成了", text: $wrong, prompt: Text("听成了（可不填），比如：豆苍")).textFieldStyle(.roundedBorder)
                         .focused($focus, equals: .wrong).onSubmit { focus = .right }
                     Image(systemName: "arrow.right").font(.callout).foregroundStyle(.tertiary).accessibilityHidden(true)
                     TextField("应该是", text: $right, prompt: Text("应该是，比如：闻笺")).textFieldStyle(.roundedBorder)
                         .focused($focus, equals: .right).onSubmit(add)
                     Button("记住", action: add).disabled(!canAdd)
                 }
-                if settings.vocabulary.isEmpty {
+                HStack(spacing: 16) {
+                    Toggle("是人名或称呼", isOn: $person)
+                    // 已有的听错写法再记一次是改指，它原来的「自动替换」开关跟着走，这个勾不管它。
+                    Toggle("自动替换", isOn: $forced).disabled(trimmedWrong.isEmpty || wrongExists)
+                        .help(wrongExists
+                            ? String(localized: "这个听错写法已经在词库里，记住时只改它指向的写法，「自动替换」保持它原来的设置。")
+                            : String(localized: "转写出来的「听成了」直接改成「应该是」。只在确定不会误伤别的词时打开。"))
+                    Spacer()
+                }
+                .toggleStyle(.checkbox).font(.callout)
+                if let failure { Text(failure).font(.callout).foregroundStyle(.red) }
+                if terms.isEmpty {
                     Text("还没有记住任何词。").foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, minHeight: 120, alignment: .center)
                 } else {
                     ScrollView {
                         VStack(spacing: 0) {
-                            ForEach(settings.vocabulary) { entry in
-                                HStack(spacing: 10) {
-                                    Text(entry.wrong).foregroundStyle(.secondary)
-                                    Image(systemName: "arrow.right").font(.caption).foregroundStyle(.tertiary).accessibilityHidden(true)
-                                    Text(entry.right)
-                                    Spacer()
-                                    Button("删除「\(entry.wrong)」", systemImage: "minus.circle") { settings.vocabulary.removeAll { $0 == entry } }
-                                        .labelStyle(.iconOnly).buttonStyle(.borderless)
-                                }
-                                .padding(.vertical, 7)
-                                if entry != settings.vocabulary.last { Divider() }
+                            ForEach(terms) { term in
+                                termRow(term)
+                                if term.id != terms.last?.id { Divider() }
                             }
                         }
                     }
-                    .frame(height: min(CGFloat(settings.vocabulary.count) * 36, 288))
+                    .frame(height: min(CGFloat(terms.reduce(0) { $0 + 1 + $1.aliases.count }) * 32 + 8, 320))
                 }
             }
             SettingsGroup(String(localized: "实验")) {
@@ -932,14 +945,69 @@ private struct VocabularyPane: View {
         }
     }
 
+    private func termRow(_ term: GlossaryTerm) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8) {
+                Text(term.canonical).fontWeight(.medium)
+                if term.kind == .person { Text("人名").font(.caption).foregroundStyle(.secondary) }
+                if !term.asrHint { Text("不提示").font(.caption).foregroundStyle(.secondary) }
+                Spacer()
+                Button("删除「\(term.canonical)」和它的听错写法", systemImage: "minus.circle") {
+                    change { $0.removeTerm(canonical: term.canonical) }
+                }
+                .labelStyle(.iconOnly).buttonStyle(.borderless)
+            }
+            .frame(minHeight: 28)
+            // 行 ID 按 Unicode 标量区分：预组的 é 和 e + 组合重音是两个听错写法，不能撞成一行。
+            ForEach(term.aliases, id: \.rowID) { alias in
+                HStack(spacing: 8) {
+                    Text("听成").font(.caption).foregroundStyle(.tertiary)
+                    Text(alias.text).foregroundStyle(.secondary)
+                    Spacer()
+                    Toggle("自动替换", isOn: Binding(
+                        get: { alias.forceReplace },
+                        set: { on in change { try $0.setForceReplace(on, alias: alias.text, now: .now) } }))
+                        .toggleStyle(.checkbox).font(.callout)
+                    Button("删除听错写法「\(alias.text)」", systemImage: "xmark.circle") {
+                        change { $0.removeAlias(alias.text, now: .now) }
+                    }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless)
+                }
+                .padding(.leading, 16)
+                .frame(minHeight: 28)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    /// 手动添加（prd.md §5.15 `source = manual`），规则在 `Glossary.addByHand`：新的听错写法用表单里
+    /// 选的「自动替换」；已有的是显式改指，保留它原来的开关。记成了把表单（含两个勾）恢复成默认。
     private func add() {
         guard canAdd else { return }
-        let w = wrong.trimmingCharacters(in: .whitespaces), r = right.trimmingCharacters(in: .whitespaces)
-        store.settings.vocabulary.removeAll { $0.wrong == w }
-        store.settings.vocabulary.insert(.init(wrong: w, right: r), at: 0)
-        wrong = ""; right = ""
+        let w = trimmedWrong, r = trimmedRight, p = person, f = forced, now = Date.now
+        guard change({ try $0.addByHand(wrong: w, right: r, person: p, forceReplace: f, now: now) }) else { return }
+        wrong = ""; right = ""; person = false; forced = true
         focus = .wrong
     }
+
+    @discardableResult
+    private func change(_ body: (inout Glossary) throws -> Void) -> Bool {
+        do {
+            try store.settings.changeGlossary(body)
+            failure = nil
+            return true
+        } catch GlossaryError.aliasIsCanonical(_) {
+            failure = String(localized: "听错写法和正确写法一样，不用记。")
+        } catch {
+            failure = String(localized: "没能保存词库：\(error.localizedDescription)")
+        }
+        return false
+    }
+}
+
+private extension GlossaryAlias {
+    /// SwiftUI 行 ID：听错写法按 Unicode 标量（和 `Glossary` 判重一样），不按 String 的 `==`。
+    nonisolated var rowID: [UInt32] { text.unicodeScalars.map(\.value) }
 }
 
 // MARK: 连接

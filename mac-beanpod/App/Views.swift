@@ -2490,13 +2490,22 @@ struct TranscriptView: View {
             Text("把听错的词全部改掉").font(.headline)
             TextField("听错成了", text: $wrong).frame(width: 240)
             TextField("应该是", text: $right).frame(width: 240)
-            Toggle("记住，以后转写时自动改", isOn: $remember)
+            // 「应该是」空着就是把词删掉，没有正确写法可记，不给勾「记住」。
+            Toggle("记进词库，以后转写时提示这个词", isOn: $remember)
+                .disabled(!BeanStore.canRemember(right: right))
             Toggle("所有录音都改，不只这一条", isOn: $everywhere)
             HStack {
                 Spacer()
                 Button("替换") {
-                    let n = store.replaceWord(wrong, with: right, in: recording.id, everywhere: everywhere, remember: remember)
-                    store.toast("checkmark.circle.fill", n > 0 ? String(localized: "改了 \(n) 处") : (remember ? String(localized: "这里没有这个词，已记进词库") : String(localized: "这里没有这个词")))
+                    let r = store.replaceWord(wrong, with: right, in: recording.id, everywhere: everywhere,
+                                              remember: remember && BeanStore.canRemember(right: right))
+                    if let error = r.glossaryError {
+                        store.toast("exclamationmark.triangle", r.count > 0
+                            ? String(localized: "改了 \(r.count) 处，但词库保存失败：\(error.localizedDescription)")
+                            : String(localized: "词库保存失败：\(error.localizedDescription)"))
+                    } else {
+                        store.toast("checkmark.circle.fill", r.count > 0 ? String(localized: "改了 \(r.count) 处") : (r.remembered ? String(localized: "这里没有这个词，已记进词库") : String(localized: "这里没有这个词")))
+                    }
                     wrong = ""; right = ""; replacing = false
                 }
                 .buttonStyle(.borderedProminent)
@@ -2512,8 +2521,12 @@ struct TranscriptView: View {
             Text("你把「\(fix.wrong)」改成了「\(fix.right)」。").lineLimit(1)
             Spacer()
             Button("全部替换并记住") {
-                let n = store.replaceWord(fix.wrong, with: fix.right, in: recording.id, everywhere: true, remember: true)
-                store.toast("checkmark.circle.fill", String(localized: "又改了 \(n) 处，以后会自动改"))
+                let r = store.replaceWord(fix.wrong, with: fix.right, in: recording.id, everywhere: true, remember: true)
+                if let error = r.glossaryError {
+                    store.toast("exclamationmark.triangle", String(localized: "又改了 \(r.count) 处，但词库保存失败：\(error.localizedDescription)"))
+                } else {
+                    store.toast("checkmark.circle.fill", r.remembered ? String(localized: "又改了 \(r.count) 处，已记进词库") : String(localized: "又改了 \(r.count) 处"))
+                }
                 store.pendingFix = nil
             }
             .buttonStyle(.borderedProminent)

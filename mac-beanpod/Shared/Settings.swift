@@ -78,12 +78,49 @@ final class AppSettings {
     var askKeep: Bool { didSet { save("askKeep", askKeep) } }
     /// 录音时边录边出字。
     var liveTranscribe: Bool { didSet { save("liveTranscribe", liveTranscribe) } }
-    /// 纠错词库：模型老是听错的词 → 正确的写法。转写出来之后自动替换。
-    var vocabulary: [VocabEntry] { didSet { UserDefaults.standard.set(vocabulary.map { ["wrong": $0.wrong, "right": $0.right] }, forKey: "vocabulary") } }
-    struct VocabEntry: Identifiable, Equatable { var wrong: String; var right: String; var id: String { wrong } }
-    /// 转写时提示给识别引擎的热词（ADR-015 第 9 条）：纠错词库里的正确写法，最近记住的在前。
-    /// mac-beanpod 还没有迁到结构化词库，先用这份；截断交给各引擎（`Hotwords.fit`）。
-    var hotwords: [String] { vocabulary.map(\.right) }
+    /// 术语与人名词库（X23，ADR-015，prd.md §5.15）：和 iPhone、ReviveMac 同一套 `Glossary` 规则，
+    /// 存在录音库旁边的 glossary.json（`GlossaryFile`），由 `BeanStore` 启动时 `openGlossary` 读进来。
+    /// 只能经 `changeGlossary` 改：先写盘，写成了才换掉内存里的这份。
+    private(set) var glossary = Glossary()
+    /// glossary.json 的位置；nil 时（还没打开，或文件读不了又挪不开）改动一律拒绝，不只改内存。
+    private(set) var glossaryURL: URL?
+
+    /// 启动时读 glossary.json：还没有这个文件、也从没迁移过时，把 `defaults` 里的旧纠错词库迁进来、
+    /// 马上写盘，并在 `defaults` 里记下已迁移（`GlossaryFile.migratedKey`），以后不再迁。
+    @discardableResult
+    func openGlossary(at url: URL, defaults: UserDefaults, now: Date = .now) -> GlossaryFile.Outcome {
+        use(GlossaryFile.load(at: url, defaults: defaults, now: now), at: url)
+    }
+
+    /// 同上，旧纠错词库和「迁移过没有」直接给出（测试用，不碰 UserDefaults）。
+    @discardableResult
+    func openGlossary(at url: URL, legacy: [(wrong: String, right: String)], alreadyMigrated: Bool = false,
+                      now: Date = .now) -> GlossaryFile.Outcome {
+        use(GlossaryFile.load(at: url, legacy: legacy, alreadyMigrated: alreadyMigrated, now: now), at: url)
+    }
+
+    private func use(_ loaded: (Glossary, GlossaryFile.Outcome), at url: URL) -> GlossaryFile.Outcome {
+        glossary = loaded.0
+        glossaryURL = loaded.1.writable ? url : nil
+        return loaded.1
+    }
+
+    /// 用 `Glossary` 自己的方法改词库，改完写盘。`body` 抛错、没有可写的文件
+    /// （`GlossaryFileError.notWritable`）或写盘失败时什么都不变，错误抛给调用方，由界面说「没保存」。
+    @discardableResult
+    func changeGlossary<T>(_ body: (inout Glossary) throws -> T) throws -> T {
+        guard let glossaryURL else { throw GlossaryFileError.notWritable }
+        var copy = glossary
+        let result = try body(&copy)
+        guard copy != glossary else { return result }
+        try GlossaryFile.save(copy, to: glossaryURL)
+        glossary = copy
+        return result
+    }
+
+    /// 转写时提示给识别引擎的热词（ADR-015 第 9 条）：只取「ASR 热词提示」开着的词条，人名在前、
+    /// 确认过的在前、最近改过的在前（`Glossary.hotwordTerms`）。截断交给各引擎（`Hotwords.fit`）。
+    var hotwords: [String] { glossary.hotwordTerms.map(\.canonical) }
     /// 实验：本机 Qwen3‑ASR 转写时把热词放进 system 上下文。默认关。
     var qwenHotwords: Bool { didSet { save("qwenHotwords", qwenHotwords) } }
     /// 给本机 Qwen3‑ASR 的热词上下文：开关关着或词库是空的时为 nil（请求和以前一样）。
@@ -165,10 +202,6 @@ final class AppSettings {
         askKeep = d.object(forKey: "askKeep") as? Bool ?? true
         liveFontSize = d.object(forKey: "liveFontSize") as? Double ?? 22
         liveTidy = d.object(forKey: "liveTidy") as? Bool ?? true
-        vocabulary = (d.array(forKey: "vocabulary") as? [[String: String]] ?? []).compactMap { e in
-            guard let w = e["wrong"], let r = e["right"], !w.isEmpty else { return nil }
-            return VocabEntry(wrong: w, right: r)
-        }
         qwenHotwords = d.object(forKey: "qwenHotwords") as? Bool ?? false
         dictationEnabled = d.object(forKey: "dictationEnabled") as? Bool ?? false
         dictationPolish = d.object(forKey: "dictationPolish") as? Bool ?? false
