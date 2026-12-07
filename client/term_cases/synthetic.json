@@ -1,0 +1,917 @@
+{
+ "format": "wenjian-term-cases",
+ "version": 1,
+ "note": "合成样本：句子和人名都是编造的，不对应任何真实的人或谈话（asr-evaluation.md §8.1）。",
+ "glossary": {
+  "format": "wenjian-glossary",
+  "version": 1,
+  "name": "合成样本（虚构团队）",
+  "terms": [
+   {
+    "term": "聚合平台",
+    "type": "term",
+    "misheardAs": [
+     "就和平台",
+     "旧盒平台"
+    ],
+    "note": "内部产品"
+   },
+   {
+    "term": "Claude",
+    "type": "term",
+    "misheardAs": [
+     "cloud",
+     "克劳德"
+    ],
+    "note": "AI 模型"
+   },
+   {
+    "term": "Token",
+    "type": "term",
+    "misheardAs": [
+     "taken"
+    ],
+    "note": "计费单位"
+   },
+   {
+    "term": "沉没投入",
+    "type": "term",
+    "misheardAs": [
+     "沉默的投入"
+    ],
+    "note": "沉没成本"
+   },
+   {
+    "term": "供应链",
+    "type": "term",
+    "misheardAs": [
+     "供电"
+    ],
+    "note": "采购"
+   },
+   {
+    "term": "领英",
+    "type": "term",
+    "misheardAs": [
+     "李斌"
+    ],
+    "note": "招聘网站"
+   },
+   {
+    "term": "回款率",
+    "type": "term",
+    "misheardAs": [
+     "汇款率"
+    ],
+    "note": "财务指标"
+   },
+   {
+    "term": "陶星野",
+    "type": "person",
+    "misheardAs": [
+     "陶新野"
+    ],
+    "note": "设计组同事（虚构）"
+   },
+   {
+    "term": "简一禾",
+    "type": "person",
+    "misheardAs": [
+     "剪一河"
+    ],
+    "note": "后端同事（虚构）"
+   },
+   {
+    "term": "闻舟",
+    "type": "person",
+    "misheardAs": [],
+    "note": "产品经理（虚构）"
+   }
+  ]
+ },
+ "extraNames": [
+  "柏青岚",
+  "戚远山",
+  "陶新野",
+  "苏木棉",
+  "李斌"
+ ],
+ "cases": [
+  {
+   "id": "p001",
+   "kind": "positive",
+   "asr": "我们下周把就和平台的接口定下来。",
+   "ref": "我们下周把聚合平台的接口定下来。"
+  },
+  {
+   "id": "p002",
+   "kind": "positive",
+   "asr": "这个月就和平台的数字要单独汇报。",
+   "ref": "这个月聚合平台的数字要单独汇报。"
+  },
+  {
+   "id": "p003",
+   "kind": "positive",
+   "asr": "会上又提到了就和平台，大家意见不一。",
+   "ref": "会上又提到了聚合平台，大家意见不一。"
+  },
+  {
+   "id": "p004",
+   "kind": "positive",
+   "asr": "先把就和平台这块的风险列一下。",
+   "ref": "先把聚合平台这块的风险列一下。"
+  },
+  {
+   "id": "p005",
+   "kind": "positive",
+   "asr": "老板说就和平台要放在第一优先级。",
+   "ref": "老板说聚合平台要放在第一优先级。"
+  },
+  {
+   "id": "p006",
+   "kind": "positive",
+   "asr": "就和平台的事情周五前给个结论。",
+   "ref": "聚合平台的事情周五前给个结论。"
+  },
+  {
+   "id": "p007",
+   "kind": "positive",
+   "asr": "我们下周把旧盒平台的接口定下来。",
+   "ref": "我们下周把聚合平台的接口定下来。"
+  },
+  {
+   "id": "p008",
+   "kind": "positive",
+   "asr": "这个月旧盒平台的数字要单独汇报。",
+   "ref": "这个月聚合平台的数字要单独汇报。"
+  },
+  {
+   "id": "p009",
+   "kind": "positive",
+   "asr": "会上又提到了旧盒平台，大家意见不一。",
+   "ref": "会上又提到了聚合平台，大家意见不一。"
+  },
+  {
+   "id": "p010",
+   "kind": "positive",
+   "asr": "先把旧盒平台这块的风险列一下。",
+   "ref": "先把聚合平台这块的风险列一下。"
+  },
+  {
+   "id": "p011",
+   "kind": "positive",
+   "asr": "老板说旧盒平台要放在第一优先级。",
+   "ref": "老板说聚合平台要放在第一优先级。"
+  },
+  {
+   "id": "p012",
+   "kind": "positive",
+   "asr": "旧盒平台的事情周五前给个结论。",
+   "ref": "聚合平台的事情周五前给个结论。"
+  },
+  {
+   "id": "p013",
+   "kind": "positive",
+   "asr": "我们下周把cloud的接口定下来。",
+   "ref": "我们下周把Claude的接口定下来。"
+  },
+  {
+   "id": "p014",
+   "kind": "positive",
+   "asr": "这个月cloud的数字要单独汇报。",
+   "ref": "这个月Claude的数字要单独汇报。"
+  },
+  {
+   "id": "p015",
+   "kind": "positive",
+   "asr": "会上又提到了cloud，大家意见不一。",
+   "ref": "会上又提到了Claude，大家意见不一。"
+  },
+  {
+   "id": "p016",
+   "kind": "positive",
+   "asr": "先把cloud这块的风险列一下。",
+   "ref": "先把Claude这块的风险列一下。"
+  },
+  {
+   "id": "p017",
+   "kind": "positive",
+   "asr": "老板说cloud要放在第一优先级。",
+   "ref": "老板说Claude要放在第一优先级。"
+  },
+  {
+   "id": "p018",
+   "kind": "positive",
+   "asr": "cloud的事情周五前给个结论。",
+   "ref": "Claude的事情周五前给个结论。"
+  },
+  {
+   "id": "p019",
+   "kind": "positive",
+   "asr": "我们下周把克劳德的接口定下来。",
+   "ref": "我们下周把Claude的接口定下来。"
+  },
+  {
+   "id": "p020",
+   "kind": "positive",
+   "asr": "这个月克劳德的数字要单独汇报。",
+   "ref": "这个月Claude的数字要单独汇报。"
+  },
+  {
+   "id": "p021",
+   "kind": "positive",
+   "asr": "会上又提到了克劳德，大家意见不一。",
+   "ref": "会上又提到了Claude，大家意见不一。"
+  },
+  {
+   "id": "p022",
+   "kind": "positive",
+   "asr": "先把克劳德这块的风险列一下。",
+   "ref": "先把Claude这块的风险列一下。"
+  },
+  {
+   "id": "p023",
+   "kind": "positive",
+   "asr": "老板说克劳德要放在第一优先级。",
+   "ref": "老板说Claude要放在第一优先级。"
+  },
+  {
+   "id": "p024",
+   "kind": "positive",
+   "asr": "克劳德的事情周五前给个结论。",
+   "ref": "Claude的事情周五前给个结论。"
+  },
+  {
+   "id": "p025",
+   "kind": "positive",
+   "asr": "我们下周把taken的接口定下来。",
+   "ref": "我们下周把Token的接口定下来。"
+  },
+  {
+   "id": "p026",
+   "kind": "positive",
+   "asr": "这个月taken的数字要单独汇报。",
+   "ref": "这个月Token的数字要单独汇报。"
+  },
+  {
+   "id": "p027",
+   "kind": "positive",
+   "asr": "会上又提到了taken，大家意见不一。",
+   "ref": "会上又提到了Token，大家意见不一。"
+  },
+  {
+   "id": "p028",
+   "kind": "positive",
+   "asr": "先把taken这块的风险列一下。",
+   "ref": "先把Token这块的风险列一下。"
+  },
+  {
+   "id": "p029",
+   "kind": "positive",
+   "asr": "老板说taken要放在第一优先级。",
+   "ref": "老板说Token要放在第一优先级。"
+  },
+  {
+   "id": "p030",
+   "kind": "positive",
+   "asr": "taken的事情周五前给个结论。",
+   "ref": "Token的事情周五前给个结论。"
+  },
+  {
+   "id": "p031",
+   "kind": "positive",
+   "asr": "我们下周把沉默的投入的接口定下来。",
+   "ref": "我们下周把沉没投入的接口定下来。"
+  },
+  {
+   "id": "p032",
+   "kind": "positive",
+   "asr": "这个月沉默的投入的数字要单独汇报。",
+   "ref": "这个月沉没投入的数字要单独汇报。"
+  },
+  {
+   "id": "p033",
+   "kind": "positive",
+   "asr": "会上又提到了沉默的投入，大家意见不一。",
+   "ref": "会上又提到了沉没投入，大家意见不一。"
+  },
+  {
+   "id": "p034",
+   "kind": "positive",
+   "asr": "先把沉默的投入这块的风险列一下。",
+   "ref": "先把沉没投入这块的风险列一下。"
+  },
+  {
+   "id": "p035",
+   "kind": "positive",
+   "asr": "老板说沉默的投入要放在第一优先级。",
+   "ref": "老板说沉没投入要放在第一优先级。"
+  },
+  {
+   "id": "p036",
+   "kind": "positive",
+   "asr": "沉默的投入的事情周五前给个结论。",
+   "ref": "沉没投入的事情周五前给个结论。"
+  },
+  {
+   "id": "p037",
+   "kind": "positive",
+   "asr": "我们下周把供电的接口定下来。",
+   "ref": "我们下周把供应链的接口定下来。"
+  },
+  {
+   "id": "p038",
+   "kind": "positive",
+   "asr": "这个月供电的数字要单独汇报。",
+   "ref": "这个月供应链的数字要单独汇报。"
+  },
+  {
+   "id": "p039",
+   "kind": "positive",
+   "asr": "会上又提到了供电，大家意见不一。",
+   "ref": "会上又提到了供应链，大家意见不一。"
+  },
+  {
+   "id": "p040",
+   "kind": "positive",
+   "asr": "先把供电这块的风险列一下。",
+   "ref": "先把供应链这块的风险列一下。"
+  },
+  {
+   "id": "p041",
+   "kind": "positive",
+   "asr": "老板说供电要放在第一优先级。",
+   "ref": "老板说供应链要放在第一优先级。"
+  },
+  {
+   "id": "p042",
+   "kind": "positive",
+   "asr": "供电的事情周五前给个结论。",
+   "ref": "供应链的事情周五前给个结论。"
+  },
+  {
+   "id": "p043",
+   "kind": "positive",
+   "asr": "我们下周把李斌的接口定下来。",
+   "ref": "我们下周把领英的接口定下来。"
+  },
+  {
+   "id": "p044",
+   "kind": "positive",
+   "asr": "这个月李斌的数字要单独汇报。",
+   "ref": "这个月领英的数字要单独汇报。"
+  },
+  {
+   "id": "p045",
+   "kind": "positive",
+   "asr": "会上又提到了李斌，大家意见不一。",
+   "ref": "会上又提到了领英，大家意见不一。"
+  },
+  {
+   "id": "p046",
+   "kind": "positive",
+   "asr": "先把李斌这块的风险列一下。",
+   "ref": "先把领英这块的风险列一下。"
+  },
+  {
+   "id": "p047",
+   "kind": "positive",
+   "asr": "老板说李斌要放在第一优先级。",
+   "ref": "老板说领英要放在第一优先级。"
+  },
+  {
+   "id": "p048",
+   "kind": "positive",
+   "asr": "李斌的事情周五前给个结论。",
+   "ref": "领英的事情周五前给个结论。"
+  },
+  {
+   "id": "p049",
+   "kind": "positive",
+   "asr": "我们下周把汇款率的接口定下来。",
+   "ref": "我们下周把回款率的接口定下来。"
+  },
+  {
+   "id": "p050",
+   "kind": "positive",
+   "asr": "这个月汇款率的数字要单独汇报。",
+   "ref": "这个月回款率的数字要单独汇报。"
+  },
+  {
+   "id": "p051",
+   "kind": "positive",
+   "asr": "会上又提到了汇款率，大家意见不一。",
+   "ref": "会上又提到了回款率，大家意见不一。"
+  },
+  {
+   "id": "p052",
+   "kind": "positive",
+   "asr": "先把汇款率这块的风险列一下。",
+   "ref": "先把回款率这块的风险列一下。"
+  },
+  {
+   "id": "p053",
+   "kind": "positive",
+   "asr": "老板说汇款率要放在第一优先级。",
+   "ref": "老板说回款率要放在第一优先级。"
+  },
+  {
+   "id": "p054",
+   "kind": "positive",
+   "asr": "汇款率的事情周五前给个结论。",
+   "ref": "回款率的事情周五前给个结论。"
+  },
+  {
+   "id": "c001",
+   "kind": "counter",
+   "asr": "明天要去供电局办开户。",
+   "ref": "明天要去供电局办开户。"
+  },
+  {
+   "id": "c002",
+   "kind": "counter",
+   "asr": "供电公司说周三停电检修。",
+   "ref": "供电公司说周三停电检修。"
+  },
+  {
+   "id": "c003",
+   "kind": "counter",
+   "asr": "机房的供电线路需要改造。",
+   "ref": "机房的供电线路需要改造。"
+  },
+  {
+   "id": "c004",
+   "kind": "counter",
+   "asr": "这栋楼的供电容量不够。",
+   "ref": "这栋楼的供电容量不够。"
+  },
+  {
+   "id": "c005",
+   "kind": "counter",
+   "asr": "双路供电方案已经批了。",
+   "ref": "双路供电方案已经批了。"
+  },
+  {
+   "id": "c006",
+   "kind": "counter",
+   "asr": "我们在讨论 cloud computing 的成本。",
+   "ref": "我们在讨论 cloud computing 的成本。"
+  },
+  {
+   "id": "c007",
+   "kind": "counter",
+   "asr": "这个 cloud native 架构挺成熟的。",
+   "ref": "这个 cloud native 架构挺成熟的。"
+  },
+  {
+   "id": "c008",
+   "kind": "counter",
+   "asr": "他们的 cloud storage 报价高。",
+   "ref": "他们的 cloud storage 报价高。"
+  },
+  {
+   "id": "c009",
+   "kind": "counter",
+   "asr": "迁到 public cloud 之后延迟下降了。",
+   "ref": "迁到 public cloud 之后延迟下降了。"
+  },
+  {
+   "id": "c010",
+   "kind": "counter",
+   "asr": "那个座位 is taken 了吗？",
+   "ref": "那个座位 is taken 了吗？"
+  },
+  {
+   "id": "c011",
+   "kind": "counter",
+   "asr": "The seat was taken by someone else.",
+   "ref": "The seat was taken by someone else."
+  },
+  {
+   "id": "c012",
+   "kind": "counter",
+   "asr": "Notes were taken during the call.",
+   "ref": "Notes were taken during the call."
+  },
+  {
+   "id": "c013",
+   "kind": "counter",
+   "asr": "我约了李斌下午聊合同。",
+   "ref": "我约了李斌下午聊合同。"
+  },
+  {
+   "id": "c014",
+   "kind": "counter",
+   "asr": "李斌说预算周一批下来。",
+   "ref": "李斌说预算周一批下来。"
+  },
+  {
+   "id": "c015",
+   "kind": "counter",
+   "asr": "这笔汇款明天到账。",
+   "ref": "这笔汇款明天到账。"
+  },
+  {
+   "id": "c016",
+   "kind": "counter",
+   "asr": "汇款单已经寄出去了。",
+   "ref": "汇款单已经寄出去了。"
+  },
+  {
+   "id": "c017",
+   "kind": "counter",
+   "asr": "他沉默的投入让项目撑了下来。",
+   "ref": "他沉默的投入让项目撑了下来。"
+  },
+  {
+   "id": "c018",
+   "kind": "counter",
+   "asr": "沉默的投入不一定有回报。",
+   "ref": "沉默的投入不一定有回报。"
+  },
+  {
+   "id": "c019",
+   "kind": "counter",
+   "asr": "我们在讨论 cloud computing 的预算。",
+   "ref": "我们在讨论 cloud computing 的预算。"
+  },
+  {
+   "id": "c020",
+   "kind": "counter",
+   "asr": "cloud native 的部署很顺利。",
+   "ref": "cloud native 的部署很顺利。"
+  },
+  {
+   "id": "c021",
+   "kind": "counter",
+   "asr": "cloud storage 要续费了。",
+   "ref": "cloud storage 要续费了。"
+  },
+  {
+   "id": "c022",
+   "kind": "counter",
+   "asr": "hybrid cloud 方案还在评估。",
+   "ref": "hybrid cloud 方案还在评估。"
+  },
+  {
+   "id": "c023",
+   "kind": "counter",
+   "asr": "cloud 服务商下周来演示。",
+   "ref": "cloud 服务商下周来演示。"
+  },
+  {
+   "id": "c024",
+   "kind": "counter",
+   "asr": "private cloud 的机房在城北。",
+   "ref": "private cloud 的机房在城北。"
+  },
+  {
+   "id": "c025",
+   "kind": "counter",
+   "asr": "供电局下周来检查。",
+   "ref": "供电局下周来检查。"
+  },
+  {
+   "id": "c026",
+   "kind": "counter",
+   "asr": "备用供电要加一路。",
+   "ref": "备用供电要加一路。"
+  },
+  {
+   "id": "c027",
+   "kind": "counter",
+   "asr": "园区供电很稳定。",
+   "ref": "园区供电很稳定。"
+  },
+  {
+   "id": "c028",
+   "kind": "counter",
+   "asr": "供电合同明年到期。",
+   "ref": "供电合同明年到期。"
+  },
+  {
+   "id": "c029",
+   "kind": "counter",
+   "asr": "供电部门要我们补材料。",
+   "ref": "供电部门要我们补材料。"
+  },
+  {
+   "id": "c030",
+   "kind": "counter",
+   "asr": "楼层供电分了两组。",
+   "ref": "楼层供电分了两组。"
+  },
+  {
+   "id": "c031",
+   "kind": "counter",
+   "asr": "All the slots are taken.",
+   "ref": "All the slots are taken."
+  },
+  {
+   "id": "c032",
+   "kind": "counter",
+   "asr": "That name is already taken.",
+   "ref": "That name is already taken."
+  },
+  {
+   "id": "c033",
+   "kind": "counter",
+   "asr": "Photos were taken at the event.",
+   "ref": "Photos were taken at the event."
+  },
+  {
+   "id": "c034",
+   "kind": "counter",
+   "asr": "The decision was taken last week.",
+   "ref": "The decision was taken last week."
+  },
+  {
+   "id": "c035",
+   "kind": "counter",
+   "asr": "Measures have been taken.",
+   "ref": "Measures have been taken."
+  },
+  {
+   "id": "c036",
+   "kind": "counter",
+   "asr": "Steps were taken to fix it.",
+   "ref": "Steps were taken to fix it."
+  },
+  {
+   "id": "c037",
+   "kind": "counter",
+   "asr": "李斌明天来公司面试。",
+   "ref": "李斌明天来公司面试。"
+  },
+  {
+   "id": "c038",
+   "kind": "counter",
+   "asr": "李斌是我们的老客户。",
+   "ref": "李斌是我们的老客户。"
+  },
+  {
+   "id": "c039",
+   "kind": "counter",
+   "asr": "请把合同发给李斌。",
+   "ref": "请把合同发给李斌。"
+  },
+  {
+   "id": "c040",
+   "kind": "counter",
+   "asr": "李斌刚才回了邮件。",
+   "ref": "李斌刚才回了邮件。"
+  },
+  {
+   "id": "c041",
+   "kind": "counter",
+   "asr": "李斌下周出差。",
+   "ref": "李斌下周出差。"
+  },
+  {
+   "id": "c042",
+   "kind": "counter",
+   "asr": "李斌负责对接财务。",
+   "ref": "李斌负责对接财务。"
+  },
+  {
+   "id": "c043",
+   "kind": "counter",
+   "asr": "汇款需要两个人审批。",
+   "ref": "汇款需要两个人审批。"
+  },
+  {
+   "id": "c044",
+   "kind": "counter",
+   "asr": "上个月的汇款记录对不上。",
+   "ref": "上个月的汇款记录对不上。"
+  },
+  {
+   "id": "c045",
+   "kind": "counter",
+   "asr": "海外汇款手续费涨了。",
+   "ref": "海外汇款手续费涨了。"
+  },
+  {
+   "id": "c046",
+   "kind": "counter",
+   "asr": "汇款截图发群里了。",
+   "ref": "汇款截图发群里了。"
+  },
+  {
+   "id": "c047",
+   "kind": "counter",
+   "asr": "这是他沉默的投入换来的。",
+   "ref": "这是他沉默的投入换来的。"
+  },
+  {
+   "id": "c048",
+   "kind": "counter",
+   "asr": "多年沉默的投入终于有了结果。",
+   "ref": "多年沉默的投入终于有了结果。"
+  },
+  {
+   "id": "c049",
+   "kind": "counter",
+   "asr": "供电系统明天切换。",
+   "ref": "供电系统明天切换。"
+  },
+  {
+   "id": "c050",
+   "kind": "counter",
+   "asr": "临时供电车已经到了。",
+   "ref": "临时供电车已经到了。"
+  },
+  {
+   "id": "c051",
+   "kind": "counter",
+   "asr": "cloud 这个词在需求里出现了三次。",
+   "ref": "cloud 这个词在需求里出现了三次。"
+  },
+  {
+   "id": "c052",
+   "kind": "counter",
+   "asr": "So the deal was taken off the table.",
+   "ref": "So the deal was taken off the table."
+  },
+  {
+   "id": "n001",
+   "kind": "name",
+   "asr": "陶星野下午把设计稿发出来。",
+   "ref": "陶星野下午把设计稿发出来。"
+  },
+  {
+   "id": "n002",
+   "kind": "name",
+   "asr": "剪一河说接口今天能好。",
+   "ref": "简一禾说接口今天能好。"
+  },
+  {
+   "id": "n003",
+   "kind": "name",
+   "asr": "闻舟想再看一版原型。",
+   "ref": "闻舟想再看一版原型。"
+  },
+  {
+   "id": "n004",
+   "kind": "name",
+   "asr": "柏青岚负责这次的发布。",
+   "ref": "柏青岚负责这次的发布。"
+  },
+  {
+   "id": "n005",
+   "kind": "name",
+   "asr": "戚远山会上没有发言。",
+   "ref": "戚远山会上没有发言。"
+  },
+  {
+   "id": "n006",
+   "kind": "name",
+   "asr": "陶新野是隔壁组的新人。",
+   "ref": "陶新野是隔壁组的新人。"
+  },
+  {
+   "id": "n007",
+   "kind": "name",
+   "asr": "苏木棉在跟进采购。",
+   "ref": "苏木棉在跟进采购。"
+  },
+  {
+   "id": "n008",
+   "kind": "name",
+   "asr": "陶新野和陶星野要一起出差。",
+   "ref": "陶新野和陶星野要一起出差。"
+  },
+  {
+   "id": "n009",
+   "kind": "name",
+   "asr": "找柏青岚和闻舟确认一下排期。",
+   "ref": "找柏青岚和闻舟确认一下排期。"
+  },
+  {
+   "id": "n010",
+   "kind": "name",
+   "asr": "剪一河和戚远山在对数据。",
+   "ref": "简一禾和戚远山在对数据。"
+  },
+  {
+   "id": "n011",
+   "kind": "name",
+   "asr": "陶星野下午把设计稿发出来，第2次提到。",
+   "ref": "陶星野下午把设计稿发出来，第2次提到。"
+  },
+  {
+   "id": "n012",
+   "kind": "name",
+   "asr": "剪一河说接口今天能好，第2次提到。",
+   "ref": "简一禾说接口今天能好，第2次提到。"
+  },
+  {
+   "id": "n013",
+   "kind": "name",
+   "asr": "闻舟想再看一版原型，第2次提到。",
+   "ref": "闻舟想再看一版原型，第2次提到。"
+  },
+  {
+   "id": "n014",
+   "kind": "name",
+   "asr": "柏青岚负责这次的发布，第2次提到。",
+   "ref": "柏青岚负责这次的发布，第2次提到。"
+  },
+  {
+   "id": "n015",
+   "kind": "name",
+   "asr": "戚远山会上没有发言，第2次提到。",
+   "ref": "戚远山会上没有发言，第2次提到。"
+  },
+  {
+   "id": "n016",
+   "kind": "name",
+   "asr": "陶新野是隔壁组的新人，第2次提到。",
+   "ref": "陶新野是隔壁组的新人，第2次提到。"
+  },
+  {
+   "id": "n017",
+   "kind": "name",
+   "asr": "苏木棉在跟进采购，第2次提到。",
+   "ref": "苏木棉在跟进采购，第2次提到。"
+  },
+  {
+   "id": "n018",
+   "kind": "name",
+   "asr": "陶新野和陶星野要一起出差，第2次提到。",
+   "ref": "陶新野和陶星野要一起出差，第2次提到。"
+  },
+  {
+   "id": "n019",
+   "kind": "name",
+   "asr": "找柏青岚和闻舟确认一下排期，第2次提到。",
+   "ref": "找柏青岚和闻舟确认一下排期，第2次提到。"
+  },
+  {
+   "id": "n020",
+   "kind": "name",
+   "asr": "剪一河和戚远山在对数据，第2次提到。",
+   "ref": "简一禾和戚远山在对数据，第2次提到。"
+  },
+  {
+   "id": "n021",
+   "kind": "name",
+   "asr": "陶星野下午把设计稿发出来，第3次提到。",
+   "ref": "陶星野下午把设计稿发出来，第3次提到。"
+  },
+  {
+   "id": "n022",
+   "kind": "name",
+   "asr": "剪一河说接口今天能好，第3次提到。",
+   "ref": "简一禾说接口今天能好，第3次提到。"
+  },
+  {
+   "id": "n023",
+   "kind": "name",
+   "asr": "闻舟想再看一版原型，第3次提到。",
+   "ref": "闻舟想再看一版原型，第3次提到。"
+  },
+  {
+   "id": "n024",
+   "kind": "name",
+   "asr": "柏青岚负责这次的发布，第3次提到。",
+   "ref": "柏青岚负责这次的发布，第3次提到。"
+  },
+  {
+   "id": "n025",
+   "kind": "name",
+   "asr": "戚远山会上没有发言，第3次提到。",
+   "ref": "戚远山会上没有发言，第3次提到。"
+  },
+  {
+   "id": "n026",
+   "kind": "name",
+   "asr": "陶新野是隔壁组的新人，第3次提到。",
+   "ref": "陶新野是隔壁组的新人，第3次提到。"
+  },
+  {
+   "id": "n027",
+   "kind": "name",
+   "asr": "苏木棉在跟进采购，第3次提到。",
+   "ref": "苏木棉在跟进采购，第3次提到。"
+  },
+  {
+   "id": "n028",
+   "kind": "name",
+   "asr": "陶新野和陶星野要一起出差，第3次提到。",
+   "ref": "陶新野和陶星野要一起出差，第3次提到。"
+  },
+  {
+   "id": "n029",
+   "kind": "name",
+   "asr": "找柏青岚和闻舟确认一下排期，第3次提到。",
+   "ref": "找柏青岚和闻舟确认一下排期，第3次提到。"
+  },
+  {
+   "id": "n030",
+   "kind": "name",
+   "asr": "剪一河和戚远山在对数据，第3次提到。",
+   "ref": "简一禾和戚远山在对数据，第3次提到。"
+  }
+ ]
+}
