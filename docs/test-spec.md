@@ -343,7 +343,7 @@ Mac 不绑卡、不删卡上的文件、不遥控录音，只把录音复制过�
 
 | 编号 | 对象 | 判据 |
 |---|---|---|
-| T-M2-53 | 词库与迁移（`Glossary`、`Library`） | 升级后 `correction` 的每一行都成为一个 `glossary_alias`：`source = legacy`、`force_replace = true`，挂在 `canonical = right` 的词条下，错写和标准写法按原样保存（大小写、全半角、长度都不变）；**同一组旧数据、同一组输入文字，迁移前用 `Correction.apply`、迁移后用新词库，替换结果逐字相同**（含一个错写包含另一个错写、一样长的情况）；mac-beanpod 的 `vocabulary` 同样逐字相同，顺序照列表原来的顺序；旧文字稿不变。新改一句学到的错写 `force_replace = false`，挂到已有的旧词条下时，旧错写照旧强制替换、新错写不替换，只进热词和候选；同一个错写只属于一个词条；只差大小写的标准写法不自动合并；撤销同一个错写的自动改动 2 次后它的 `force_replace` 关掉 |
+| T-M2-53 | 词库与迁移（`Glossary`、`Library`） | 升级后 `correction` 的每一行都成为一个 `glossary_alias`：`source = legacy`、`force_replace = true`，挂在 `canonical = right` 的词条下，错写和标准写法按原样保存（大小写、全半角、长度都不变）；**同一组旧数据、同一组输入文字，迁移前用 `Correction.apply`、迁移后用新词库，替换结果逐字相同**（含一个错写包含另一个错写、一样长的情况）；mac-beanpod 的 `vocabulary` 同样逐字相同，顺序照列表原来的顺序；旧文字稿不变。新改一句学到的错写 `force_replace = false`，挂到已有的旧词条下时，旧错写照旧强制替换、新错写不替换，只进热词和候选；同一个错写只属于一个词条；只差大小写的标准写法不自动合并；一条开着强制替换的旧错写（例：「汇款→回款」），因为用户改一句改指了另一个标准写法（「汇款→会款」）后，它的 `force_replace` 是关着的、`source = learned`，下一次转写不把「汇款」自动替换成任何写法；同一条旧错写在设置里显式改指另一个标准写法时，`force_replace` 保持开着；撤销同一个错写的自动改动 2 次后它的 `force_replace` 关掉 |
 | T-M2-54 | 离线召回（Swift 与 Python 同一组样本） | §8.1 合成集上：同音、模糊音、英文近音的候选都能召回；反例在**没有强制错写**的词库下不出候选、不被改（旧词库的强制错写照旧替换，由 T-M2-53 管，不算进这一条）；Swift 和 Python 的候选列表逐字一致；`Glossary` 模块不联网、不 import `Assistant` 和 `Account`（`check-m1-rules.sh`） |
 | T-M2-55 | 转写期热词 | 本机识别的请求带 `contextualStrings`；OpenAI 兼容接口的请求带 `prompt`，长度按上限截断，服务回 4xx 拒收时去掉 `prompt` 重试一次；MiMo 不带；只取 `asr_hint = true` 的词条；没有词库时请求与现在完全一样 |
 | T-M2-56 | AI 裁决（`TermCorrector`） | 只发命中候选的句子和上下文，不发整篇、不发音频；回复里 `original` 不在那一句的补丁丢掉；只有高置信、且建议的是已确认词条的才自动改，其余进 `review_flag`；未入库的名字不被改写；回复解析不了时不改任何字；设置里关掉自动跑后只有手动「检查术语」会发请求；提示词与后端逐字一致 |
