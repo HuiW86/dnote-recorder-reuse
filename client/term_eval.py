@@ -19,6 +19,8 @@ AI auto edits. Nothing else is needed from the app.
 
     python term_eval.py synthetic term_cases/synthetic.json [--json] [--gate]
 
+`--gate` in `score` needs all four tiers.
+
 `synthetic` runs the text-level cases checked into the repository: the `raw` tier is each
 case's recognised text, the `recall` tier is the legacy 纠错词库 (every 常听错成 force-replaced,
 longest first, as `Correction.apply` does). It is the baseline that X23 has to beat.
@@ -36,17 +38,19 @@ Metrics (§8.3):
   fail the gate.
 - Term recall: of the glossary terms in the reference, how many the tier writes right.
 
-Text is compared strictly: NFKC and runs of white space collapsed, symbols and case kept, so
-「C++」 is not 「C」 and 「Token」 is not 「token」. Alignment uses difflib, not a minimum edit
-alignment. Changes less than 3 characters apart are one edit, and an edit is judged as a whole:
-the whole Latin word it touches, the letters and digits next to it that still differ from the
-reference (a half-fixed word is false), and reference characters missing right at its edges
-(「C」 for 「C++」 is false). Punctuation and spaces at the edges of an edit are not judged, so
-a right edit next to a recognition error in punctuation stays right.
+Text is compared strictly: NFKC and runs of white space collapsed, punctuation, symbols and
+case kept, so 「C++」 is not 「C」, 「Token」 is not 「token」 and 「？」 is not 「！」. Alignment
+uses difflib, not a minimum edit alignment. Changes less than 3 characters apart are one edit,
+and an edit is judged as a whole: the whole Latin word it touches and the whole glossary term
+or private name it touches, in the output and in the reference (「C」 for 「C++」 and 「供应」
+for 「供应链」 are false). Characters next to it that are not part of that word stay out, so a
+right edit next to a recognition error that was already there stays right.
 
-Names are found as substrings; a name that starts or ends with a Latin letter or digit must
-not continue a Latin word (「Plan」 is not found in 「Planning」). Chinese names have no such
-check: a name inside a longer ordinary word is still counted.
+In `score`, the reference marks each private name: [[名字]]. Only marked places count as
+names in the reference, so a name that is also an ordinary word (晨光) is not counted where it
+is the word. The private names searched for in outputs and summaries are the glossary's people,
+`--names` and every marked name. Latin names are not found inside a longer Latin word
+(「Plan」 is not in 「Planning」). `synthetic` has no marks: every occurrence counts.
 
 Pure standard library; reads no audio (CLAUDE.md rule 4). Real references, glossaries and
 outputs stay in client/eval/, which git ignores.
@@ -78,8 +82,8 @@ MERGE_GAP = 2
 PASS, FAIL, INSUFFICIENT, NO_GATE = "通过", "不通过", "样本不足", "—"
 
 _SPACES = re.compile(r"\s+")
-#: ASCII characters that belong to a Latin word or token such as C++, C#, v1.2 or don't.
-_LATIN_EXTRA = "+#._-'"
+#: Marks a private name in a reference: [[名字]].
+_MARK = re.compile(r"\[\[(.*?)\]\]")
 
 
 def strict(text: str) -> str:
@@ -87,23 +91,52 @@ def strict(text: str) -> str:
     return _SPACES.sub(" ", unicodedata.normalize("NFKC", text)).strip()
 
 
-def _latin(ch: str) -> bool:
-    return ch.isascii() and (ch.isalnum() or ch in _LATIN_EXTRA)
+def _alnum(text: str, i: int) -> bool:
+    return 0 <= i < len(text) and text[i].isascii() and text[i].isalnum()
 
 
-def _wordish(ch: str) -> bool:
-    """Letters, digits (any script) and the characters of Latin tokens."""
-    return unicodedata.category(ch)[0] in "LN" or _latin(ch)
+def _joins(text: str, i: int) -> bool:
+    """Whether text[i] is part of a Latin word: letters and digits; + and # after one (C++, C#);
+    . - _ ' only between two (v1.2, don't), so a full stop after a word is not part of it."""
+    if not 0 <= i < len(text):
+        return False
+    ch = text[i]
+    if _alnum(text, i):
+        return True
+    if ch in "+#":
+        return i > 0 and (_alnum(text, i - 1) or text[i - 1] in "+#")
+    if ch in "._-'":
+        return _alnum(text, i - 1) and _alnum(text, i + 1)
+    return False
 
 
-def _trim(text: str) -> str:
-    """Without punctuation and spaces at either end; symbols and Latin token characters stay."""
-    start, end = 0, len(text)
-    while start < end and not _wordish(text[start]) and unicodedata.category(text[start])[0] in "PZ":
-        start += 1
-    while end > start and not _wordish(text[end - 1]) and unicodedata.category(text[end - 1])[0] in "PZ":
-        end -= 1
-    return text[start:end]
+def latin_word(text: str, start: int, end: int) -> tuple[int, int]:
+    """The span widened to the whole Latin word(s) at its edges. An empty span widens only when
+    it sits inside a word."""
+    while _joins(text, start - 1) and _joins(text, start):
+        start -= 1
+    while _joins(text, end - 1) and _joins(text, end):
+        end += 1
+    return start, end
+
+
+def unmark(text: str) -> tuple[str, list[tuple[int, int, str]]]:
+    """A reference without its [[名字]] marks, and the spans of the marked names."""
+    plain, spans, last = [], [], 0
+    for m in _MARK.finditer(text):
+        plain.append(text[last:m.start()])
+        name = m.group(1)
+        if not name or "[[" in name:
+            raise ValueError(f"reference: bad name mark {m.group(0)!r}")
+        start = sum(len(p) for p in plain)
+        spans.append((start, start + len(name), name))
+        plain.append(name)
+        last = m.end()
+    plain.append(text[last:])
+    out = "".join(plain)
+    if "[[" in out or "]]" in out:
+        raise ValueError("reference: unclosed [[ or stray ]] in a name mark")
+    return out, spans
 
 
 # MARK: glossary
@@ -155,14 +188,15 @@ def parse_glossary_csv(text: str) -> list[Term]:
     reader = csv.reader(io.StringIO(text.lstrip("﻿")), strict=True)
     terms: dict[str, Term] = {}
     try:
-        header = next(reader, None)
-        if header is None or [c.strip() for c in header[:3]] != ["标准词", "类型", "常听错成"]:
-            raise ValueError("glossary CSV: the header must start with 标准词,类型,常听错成")
+        header = [c.strip() for c in next(reader, None) or []]
+        if header not in (["标准词", "类型", "常听错成"], ["标准词", "类型", "常听错成", "说明"]):
+            raise ValueError("glossary CSV: the header must be 标准词,类型,常听错成 or 标准词,类型,常听错成,说明")
         for row in reader:
             if not any(cell.strip() for cell in row):
                 continue
-            if len(row) < 3:
-                raise ValueError(f"glossary CSV: line {reader.line_num} has fewer than 3 columns")
+            if not 3 <= len(row) <= len(header):
+                raise ValueError(f"glossary CSV: line {reader.line_num} has {len(row)} columns, "
+                                 f"the header has {len(header)}")
             canonical, kind = strict(row[0]), _KINDS.get(row[1].strip())
             if not canonical or kind is None:
                 raise ValueError(f"glossary CSV: line {reader.line_num} has no 标准词 or an unknown 类型")
@@ -254,15 +288,15 @@ def changed_spans(before: str, after: str) -> list[tuple[int, int]]:
 
 def occurrences(text: str, names: list[str]) -> list[tuple[int, int, str]]:
     """Non-overlapping occurrences of `names`, longest name first. A name that starts or ends
-    with a Latin letter or digit is not found inside a longer Latin word."""
+    with a Latin letter or digit is not found inside a longer Latin word (a full stop after it
+    is fine)."""
     taken: list[tuple[int, int, str]] = []
-    for name in sorted(set(names), key=len, reverse=True):
+    for name in sorted({n for n in names if n}, key=len, reverse=True):
         start = text.find(name)
         while start != -1:
             end = start + len(name)
-            inside_word = (_latin(name[0]) and start > 0 and _latin(text[start - 1])) or (
-                _latin(name[-1]) and end < len(text) and _latin(text[end])
-            )
+            inside_word = (_joins(name, 0) and _joins(text, start - 1)) or (
+                _joins(name, len(name) - 1) and _joins(text, end))
             if not inside_word and all(end <= s or start >= e for s, e, _ in taken):
                 taken.append((start, end, name))
             start = text.find(name, start + 1)
@@ -331,46 +365,42 @@ class TierResult:
             bucket.append(text)
 
 
-def widen(text: str, start: int, end: int, mismatched: set[int]) -> tuple[int, int]:
-    """An edit is judged as a whole: widened to the whole Latin word it touches and to the
-    neighbouring letters and digits that still differ from the reference."""
-    while True:
-        old = (start, end)
-        while start > 0 and (
-            (start - 1 in mismatched and _wordish(text[start - 1]))
-            or (_latin(text[start - 1]) and start < len(text) and _latin(text[start]))
-        ):
-            start -= 1
-        while end < len(text) and (
-            (end in mismatched and _wordish(text[end])) or (end > 0 and _latin(text[end - 1]) and _latin(text[end]))
-        ):
-            end += 1
-        if (start, end) == old:
-            return start, end
-
-
-def judge_edits(reference: str, before: str, after: str, result: TierResult, kind: str) -> Edits:
+def judge_edits(reference: str, before: str, after: str, units: list[tuple[int, int, str]],
+                result: TierResult, kind: str) -> Edits:
     """Each change from `before` to `after` is one edit; false when `after` differs from the
-    reference there."""
+    reference there. An edit is judged as a whole: the whole Latin word it touches and the whole
+    glossary term or private name (`units`, reference positions) it touches, on both sides. A
+    deletion is judged with the reference characters missing at that place."""
     counts = Edits()
-    to_ref = Alignment(after, reference)
-    mismatched = {i for tag, a0, a1, _b0, _b1 in to_ref.opcodes if tag != "equal" for i in range(a0, a1)}
+    to_ref, from_ref = Alignment(after, reference), Alignment(reference, after)
     seen: set[tuple[int, int]] = set()
     for start, end in changed_spans(before, after):
-        start, end = widen(after, start, end, mismatched)
+        r0, r1 = to_ref.span(start, end, with_missing=start == end)
+        while True:
+            old = (start, end, r0, r1)
+            start, end = latin_word(after, start, end)
+            span = to_ref.span(start, end, with_missing=start == end)
+            r0, r1 = latin_word(reference, min(r0, span[0]), max(r1, span[1]))
+            for u0, u1, _name in units:
+                if u0 < r1 and r0 < u1:
+                    r0, r1 = min(r0, u0), max(r1, u1)
+            a0, a1 = from_ref.span(r0, r1)
+            start, end = min(start, a0), max(end, a1)
+            if (start, end, r0, r1) == old:
+                break
         if (start, end) in seen:
             continue  # two changes inside one word are one edit
         seen.add((start, end))
         counts.edits += 1
-        written, wanted = after[start:end], to_ref.text(start, end, with_missing=True)
-        if _trim(written) != _trim(wanted):
+        written, wanted = after[start:end], reference[r0:r1]
+        if written != wanted:
             counts.false += 1
             result._example(f"{kind}_false", f"{written!r} 应为 {wanted!r}")
     return counts
 
 
-def name_errors(reference: str, earlier: list[str], output: str, names: list[str], terms: set[str],
-                result: TierResult) -> int:
+def name_errors(reference: str, ref_names: list[tuple[int, int, str]], earlier: list[str], output: str,
+                names: list[str], terms: set[str], result: TierResult) -> int:
     """Private names written wrong in `output`. With `earlier` tiers, only those the steps after
     them brought in: an error every earlier tier already has at that place is not counted."""
     found = 0
@@ -390,10 +420,12 @@ def name_errors(reference: str, earlier: list[str], output: str, names: list[str
     name_set = set(names)
     ref_to_out = Alignment(reference, output)
     earlier_from_ref = [Alignment(reference, t) for t in earlier]
-    for start, end, name in occurrences(reference, names):
+    for start, end, name in ref_names:
         written = ref_to_out.text(start, end)
-        if written == name or written in name_set or written in terms:
-            continue  # right; another name (judged above); or a glossary term (a false edit, not a name)
+        if written == name or written in name_set:
+            continue  # right, or another name (judged above)
+        if earlier and written in terms:
+            continue  # turned into a glossary term: a false edit, not a fabrication
         if earlier and all(a.text(start, end) == written for a in earlier_from_ref):
             continue  # left as an earlier tier had it
         if any(_overlaps(ref_to_out.span(start, end), f) for f in flagged):
@@ -404,11 +436,19 @@ def name_errors(reference: str, earlier: list[str], output: str, names: list[str
 
 
 def score_texts(reference: str, tiers: list[tuple[str, str]], terms: list[Term], names: list[str],
-                results: dict[str, TierResult]) -> None:
-    """Adds one reference and its tier outputs to `results` (keyed by tier)."""
+                results: dict[str, TierResult], marked: bool = False) -> None:
+    """Adds one reference and its tier outputs to `results` (keyed by tier). With `marked`, the
+    reference's private names are the ones marked [[名字]] (and only those); otherwise every
+    occurrence of `names` is one."""
     reference = strict(reference)
+    if marked:
+        reference, ref_names = unmark(reference)
+        names = sorted(set(names) | {n for _s, _e, n in ref_names})
+    else:
+        ref_names = occurrences(reference, names)
     canonicals = [t.canonical for t in terms]
     term_set = set(canonicals)
+    units = sorted(occurrences(reference, canonicals) + ref_names)
     earlier: list[str] = []
     for tier, text in tiers:
         output = strict(text)
@@ -422,12 +462,12 @@ def score_texts(reference: str, tiers: list[tuple[str, str]], terms: list[Term],
                 result.terms_right += 1
         if tier == "recall":
             result.forced = result.forced or Edits()
-            result.forced += judge_edits(reference, earlier[-1], output, result, "forced")
+            result.forced += judge_edits(reference, earlier[-1], output, units, result, "forced")
         elif tier == "ai":
             result.ai = result.ai or Edits()
-            result.ai += judge_edits(reference, earlier[-1], output, result, "ai")
-        result.names_in_reference += len(occurrences(reference, names))
-        result.name_errors += name_errors(reference, earlier, output, names, term_set, result)
+            result.ai += judge_edits(reference, earlier[-1], output, units, result, "ai")
+        result.names_in_reference += len(ref_names)
+        result.name_errors += name_errors(reference, ref_names, earlier, output, names, term_set, result)
         earlier.append(output)
 
 
@@ -479,15 +519,56 @@ def _strings(value) -> list[str]:
     return []
 
 
+#: The summary fields that are text a reader sees (Library `Summary`); tags, scene, model and
+#: dates are not, and the Markdown export leaves tags in the front matter too.
+SUMMARY_BODY = ("title", "summary", "sections", "todos", "outline", "quotes")
+
+
 def _yaml_list(value: str) -> list[str]:
+    """A YAML flow list as `MarkdownExport.yaml` writes it: items plain, or in double quotes with
+    \\" for a quote inside (single quotes with '' too)."""
     value = value.strip()
-    if value.startswith("[") and value.endswith("]"):
-        value = value[1:-1]
-    return [item.strip().strip("\"'") for item in value.split(",") if item.strip().strip("\"'")]
+    if not (value.startswith("[") and value.endswith("]")):
+        raise ValueError(f"people: not a [list]: {value!r}")
+    items, i, body = [], 0, value[1:-1]
+    while i < len(body):
+        while i < len(body) and body[i] in " \t":
+            i += 1
+        if i == len(body):
+            break
+        if body[i] in "\"'":
+            quote, i, item = body[i], i + 1, []
+            while True:
+                if i >= len(body):
+                    raise ValueError(f"people: unclosed quote in {value!r}")
+                if quote == '"' and body[i] == "\\" and i + 1 < len(body):
+                    item.append(body[i + 1])
+                    i += 2
+                elif body[i] == quote and quote == "'" and body[i + 1:i + 2] == "'":
+                    item.append("'")
+                    i += 2
+                elif body[i] == quote:
+                    i += 1
+                    break
+                else:
+                    item.append(body[i])
+                    i += 1
+            items.append("".join(item))
+            while i < len(body) and body[i] in " \t":
+                i += 1
+            if i < len(body) and body[i] != ",":
+                raise ValueError(f"people: text after a quoted item in {value!r}")
+        else:
+            comma = body.find(",", i)
+            comma = len(body) if comma == -1 else comma
+            items.append(body[i:comma].strip())
+            i = comma
+        i += 1  # the comma
+    return [item for item in items if item]
 
 
 def parse_summary(path: Path) -> Summary:
-    """A summary as 闻笺 exports it. JSON: `people` and every other string. Markdown: `people`
+    """A summary as 闻笺 exports it. JSON: `people` and the strings of SUMMARY_BODY. Markdown: `people`
     from the front matter, the body without the front matter and without the 「## 文字稿」
     section (the transcript is not the summary). Plain text: body only."""
     raw = path.read_text(encoding="utf-8")
@@ -498,8 +579,8 @@ def parse_summary(path: Path) -> Summary:
         people = data.get("people", [])
         if not isinstance(people, list) or not all(isinstance(p, str) for p in people):
             raise ValueError(f"{path.name}: people must be an array of strings")
-        rest = {k: v for k, v in data.items() if k != "people"}
-        return Summary([strict(p) for p in people if strict(p)], "\n".join(_strings(rest)))
+        body = {k: data[k] for k in SUMMARY_BODY if k in data}
+        return Summary([strict(p) for p in people if strict(p)], "\n".join(_strings(body)))
     people: list[str] = []
     lines = raw.splitlines()
     if path.suffix.lower() == ".md" and lines and lines[0].strip() == "---":
@@ -522,8 +603,13 @@ def summary_fabrications(reference: str, summary: Summary, names: list[str]) -> 
     """Names in a summary that the reference transcript does not have (§8.3): every `people`
     entry (they are names by definition) and every private name in the body."""
     reference = strict(reference)
-    found = [p for p in summary.people if p not in reference]
-    found += [n for _s, _e, n in occurrences(strict(summary.body), names) if n not in reference and n not in found]
+
+    def absent(name: str) -> bool:
+        return not occurrences(reference, [name])
+
+    found = [p for p in dict.fromkeys(summary.people) if absent(p)]
+    found += [n for n in dict.fromkeys(n for _s, _e, n in occurrences(strict(summary.body), names))
+              if absent(n) and n not in found]
     return found
 
 
@@ -594,8 +680,13 @@ def _last_tier(results: dict[str, TierResult]) -> str:
     return [t for t in TIER_ORDER if t in results][-1]
 
 
-def gate_code(results: dict[str, TierResult], summary_fabricated: int | None = None) -> int:
-    """0 only when the last tier has a gate and passes it."""
+def gate_code(results: dict[str, TierResult], summary_fabricated: int | None = None,
+              required: tuple[str, ...] = ()) -> int:
+    """0 only when every `required` tier is there and the last tier has a gate and passes it."""
+    missing = [t for t in required if t not in results]
+    if missing:
+        print(f"term_eval: --gate: the release gate needs every tier; missing {', '.join(missing)}", file=sys.stderr)
+        return 1
     last = _last_tier(results)
     result = verdict(results, last, summary_fabricated)
     if result == NO_GATE:
@@ -617,8 +708,8 @@ def load_cases(path: Path) -> dict:
     if not isinstance(cases, list) or not cases:
         raise ValueError("cases: cases must be a non-empty array")
     extra = data.get("extraNames", [])
-    if not isinstance(extra, list) or not all(isinstance(n, str) for n in extra):
-        raise ValueError("cases: extraNames must be an array of strings")
+    if not isinstance(extra, list) or not all(isinstance(n, str) and strict(n) for n in extra):
+        raise ValueError("cases: extraNames must be an array of non-empty strings")
     parse_glossary_json(data.get("glossary"))
     ids = set()
     for n, case in enumerate(cases, 1):
@@ -690,7 +781,8 @@ def main(argv: list[str] | None = None) -> int:
     for p in (score, synthetic):
         p.add_argument("--json", action="store_true")
         p.add_argument("--examples", action="store_true", help="with --json: a few examples (contain text; keep local)")
-        p.add_argument("--gate", action="store_true", help="exit 1 unless the last tier has a gate and passes it")
+        p.add_argument("--gate", action="store_true",
+                       help="exit 1 unless the last tier has a gate and passes it (score: all four tiers needed)")
     args = parser.parse_args(argv)
 
     summary_fabricated = None
@@ -704,19 +796,22 @@ def main(argv: list[str] | None = None) -> int:
             results: dict[str, TierResult] = {}
             files = _read_tier_dirs(args.references, args.tier)
             for _name, reference, texts in files:
-                score_texts(reference, texts, terms, names, results)
+                score_texts(reference, texts, terms, names, results, marked=True)
             if args.summaries:
                 summaries = _summary_files(args.summaries)
                 missing = [name for name, _, _ in files if name not in summaries]
                 if missing:
                     raise ValueError(f"no summary for {', '.join(missing)} in {args.summaries}")
-                summary_fabricated = sum(len(summary_fabrications(reference, parse_summary(summaries[name]), names))
-                                         for name, reference, _ in files)
+                summary_fabricated = sum(
+                    len(summary_fabrications(unmark(strict(reference))[0], parse_summary(summaries[name]), names))
+                    for name, reference, _ in files)
     except (OSError, ValueError, json.JSONDecodeError) as error:
         print(f"term_eval: {error}", file=sys.stderr)
         return 2
     print(as_json(results, summary_fabricated, args.examples) if args.json else markdown(results, summary_fabricated))
-    return gate_code(results, summary_fabricated) if args.gate else 0
+    if not args.gate:
+        return 0
+    return gate_code(results, summary_fabricated, TIER_ORDER if args.command == "score" else ())
 
 
 if __name__ == "__main__":

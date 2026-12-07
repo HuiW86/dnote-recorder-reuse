@@ -75,8 +75,10 @@ def test_glossary_csv_reports_the_bad_line():
     # A quoted note across two lines: the error names the physical line.
     with pytest.raises(ValueError, match="line 4"):
         T.parse_glossary_csv('标准词,类型,常听错成,说明\nClaude,术语,cloud,"两行\n说明"\nX,组织,y\n')
-    with pytest.raises(ValueError, match="fewer than 3"):
+    with pytest.raises(ValueError, match="2 columns"):
         T.parse_glossary_csv("标准词,类型,常听错成\nClaude,术语\n")
+    with pytest.raises(ValueError, match="5 columns"):
+        T.parse_glossary_csv("标准词,类型,常听错成,说明\nA,术语,B,note,extra\n")
     with pytest.raises(ValueError, match="line"):
         T.parse_glossary_csv('标准词,类型,常听错成\n"Claude,术语,cloud\n')
 
@@ -159,10 +161,32 @@ def test_force_replacements_do_not_dilute_ai_mistakes():
     assert T.verdict(results, "ai") == T.FAIL
 
 
-def test_a_half_fixed_word_is_a_false_edit():
-    r = score("用聚合平台。", [("raw", "用就和平台。"), ("recall", "用聚和平台。")])
+def test_a_half_fixed_term_is_a_false_edit():
+    terms = [*TERMS, T.Term("聚合平台", "term", ("就和平台",))]
+    r = score("用聚合平台。", [("raw", "用就和平台。"), ("recall", "用聚和平台。")], terms=terms)
     assert (r["recall"].forced.edits, r["recall"].forced.false) == (1, 1)
-    r = score("用聚合平台。", [("raw", "用就和平台。"), ("recall", "用聚合平台。")])
+    r = score("用聚合平台。", [("raw", "用就和平台。"), ("recall", "用聚合平台。")], terms=terms)
+    assert (r["recall"].forced.edits, r["recall"].forced.false) == (1, 0)
+    r = score("看供应链。", [("raw", "看供电。"), ("recall", "看供应。")])
+    assert (r["recall"].forced.edits, r["recall"].forced.false) == (1, 1)
+
+
+@pytest.mark.parametrize("reference,raw,recall", [
+    ("请用新Claude处理", "请用cloud处理", "请用Claude处理"),      # 新 was missed by the ASR
+    ("请用Claude发布", "请用cloud法布", "请用Claude法布"),        # 发 was misheard by the ASR
+    ("We use Claude, today", "We use cloud. today", "We use Claude. today"),
+])
+def test_errors_already_next_to_an_edit_are_not_its_fault(reference, raw, recall):
+    r = score(reference, [("raw", raw), ("recall", recall)])
+    assert (r["recall"].forced.edits, r["recall"].forced.false) == (1, 0)
+
+
+def test_changed_punctuation_and_deletions_are_judged_strictly():
+    r = score("闻舟同意？", [("raw", "闻舟同意？"), ("recall", "闻舟同意！")])
+    assert (r["recall"].forced.edits, r["recall"].forced.false) == (1, 1)
+    r = score("闻舟同意了", [("raw", "闻舟同意了"), ("recall", "闻舟同意")])
+    assert (r["recall"].forced.edits, r["recall"].forced.false) == (1, 1)
+    r = score("闻舟同意", [("raw", "闻舟同意了"), ("recall", "闻舟同意")])
     assert (r["recall"].forced.edits, r["recall"].forced.false) == (1, 0)
 
 
@@ -233,6 +257,34 @@ def test_one_place_is_counted_once():
     assert r["recall"].fabricated == 1
 
 
+def test_marked_references_count_only_marked_names():
+    assert T.unmark("[[晨光]]说晨光照进办公室。") == ("晨光说晨光照进办公室。", [(0, 2, "晨光")])
+    with pytest.raises(ValueError):
+        T.unmark("[[晨光说")
+    results = {}
+    T.score_texts("晨光照进办公室，[[柏青岚]]到了。", [("raw", "晨光照进办公室，柏青岚到了。"),
+                                                ("recall", "晨光照进办公室，柏青岚到了。")],
+                  TERMS, ["晨光"], results, marked=True)
+    assert results["raw"].names_in_reference == 1
+    # A marked name is searched for in outputs even when no list has it.
+    results = {}
+    T.score_texts("[[柏青岚]]到了。", [("raw", "柏青岚到了。"), ("recall", "白青蓝到了。")], TERMS, [], results,
+                  marked=True)
+    assert results["recall"].fabricated == 1
+
+
+def test_latin_names_before_a_full_stop_are_found():
+    assert T.occurrences("We met Mira.", ["Mira"]) == [(7, 11, "Mira")]
+    assert T.occurrences("Use C++.", ["C++"]) == [(4, 7, "C++")]
+    assert T.occurrences("v1.2 is out", ["v1"]) == []
+
+
+def test_a_raw_name_heard_as_a_glossary_term_is_a_recognition_error():
+    r = score("由陶星野负责。", [("raw", "由供应链负责。"), ("recall", "由供应链负责。")])
+    assert r["raw"].name_errors == 1
+    assert r["recall"].fabricated == 0
+
+
 def test_latin_names_are_not_found_inside_words():
     assert T.occurrences("正在Planning，Plan B 已批", ["Plan"]) == [(11, 15, "Plan")]
     r = score("正在planning。", [("raw", "正在planning。"), ("recall", "正在Planning。")], names=["Plan"])
@@ -254,6 +306,24 @@ def test_summary_people_and_names_missing_from_the_transcript_are_fabrications(t
     summary = {"people": ["初雾"], "summary": "陶星野决定改版。"}
     s = _summary(tmp_path, "b.json", json.dumps(summary, ensure_ascii=False))
     assert T.summary_fabrications("陶星野说要改版。", s, names) == ["初雾"]
+
+
+def test_json_summary_reads_only_the_summary_fields(tmp_path):
+    summary = {"people": [], "summary": "进展正常", "tags": ["柏青岚"], "model": "柏青岚"}
+    s = _summary(tmp_path, "c.json", json.dumps(summary, ensure_ascii=False))
+    assert T.summary_fabrications("闻舟主持。", s, ["柏青岚"]) == []
+    summary = {"people": [], "sections": [{"heading": "结论", "items": ["柏青岚负责"]}]}
+    s = _summary(tmp_path, "d.json", json.dumps(summary, ensure_ascii=False))
+    assert T.summary_fabrications("闻舟主持。", s, ["柏青岚"]) == ["柏青岚"]
+
+
+def test_summary_people_use_the_export_quoting_and_name_boundaries(tmp_path):
+    s = _summary(tmp_path, "q.md", '---\npeople: ["Lin, Jo", "say \\"hi\\"", 闻舟]\n---\n\n# t\n')
+    assert s.people == ["Lin, Jo", 'say "hi"', "闻舟"]
+    assert T.summary_fabrications("Lin 来了，Jo 没来，闻舟也在。", s, []) == ["Lin, Jo", 'say "hi"']
+    s = _summary(tmp_path, "p.json", json.dumps({"people": ["Plan"]}))
+    assert T.summary_fabrications("Planning 已完成", s, []) == ["Plan"]
+    assert T.summary_fabrications("Plan. 已完成", s, []) == []
 
 
 def test_markdown_summary_reads_front_matter_people_and_skips_the_transcript(tmp_path):
@@ -400,7 +470,27 @@ def test_gate_fails_without_a_gated_tier(tmp_path, capsys):
     (tmp_path / "g.csv").write_text("标准词,类型,常听错成\n", encoding="utf-8")
     assert T.main(["score", str(tmp_path / "refs"), "--glossary", str(tmp_path / "g.csv"),
                    "--tier", f"raw={tmp_path / 't1'}", "--gate"]) == 1
+    assert "missing hotword, recall, ai" in capsys.readouterr().err
+    assert T.gate_code({"raw": T.TierResult("raw")}) == 1
     assert "no gate" in capsys.readouterr().err
+
+
+def test_release_gate_needs_all_four_tiers(tmp_path, capsys):
+    dirs = {t: tmp_path / t for t in ("refs", "t1", "t2", "t3", "t4")}
+    for i in range(50):
+        _write(dirs["refs"], f"m{i}.txt", "[[闻舟]]用 Claude 算 Token。")
+        _write(dirs["t1"], f"m{i}.txt", "闻舟用 cloud 算 Token。")
+        for t in ("t2", "t3", "t4"):
+            _write(dirs[t], f"m{i}.txt", "闻舟用 cloud 算 Token。" if t == "t2" else "闻舟用 Claude 算 Token。")
+    (tmp_path / "g.csv").write_text("标准词,类型,常听错成\nClaude,术语,cloud\n", encoding="utf-8")
+    base = ["score", str(dirs["refs"]), "--glossary", str(tmp_path / "g.csv"), "--gate", "--tier", f"raw={dirs['t1']}"]
+    assert T.main([*base, "--tier", f"recall={dirs['t3']}", "--tier", f"ai={dirs['t4']}"]) == 1
+    assert "missing hotword" in capsys.readouterr().err
+    # All four tiers: forced passes; the ai tier changed nothing, so its rate is 样本不足.
+    assert T.main([*base, "--tier", f"hotword={dirs['t2']}", "--tier", f"recall={dirs['t3']}",
+                   "--tier", f"ai={dirs['t4']}"]) == 1
+    capsys.readouterr()
+    assert T.main([*base, "--tier", f"hotword={dirs['t2']}", "--tier", f"recall={dirs['t3']}"]) == 1
 
 
 def test_synthetic_command_and_gate(capsys):
@@ -408,3 +498,12 @@ def test_synthetic_command_and_gate(capsys):
     table = capsys.readouterr().out
     assert "| recall |" in table and T.FAIL in table
     assert T.main(["synthetic", str(CASES), "--gate"]) == 1
+
+
+def test_blank_extra_names_are_rejected(tmp_path):
+    p = tmp_path / "cases.json"
+    p.write_text(json.dumps({"format": "wenjian-term-cases", "glossary": {"format": "wenjian-glossary", "terms": []},
+                             "extraNames": [" "], "cases": [{"id": "a", "kind": "name", "asr": "x", "ref": "y"}]}),
+                 encoding="utf-8")
+    with pytest.raises(ValueError, match="extraNames"):
+        T.load_cases(p)
