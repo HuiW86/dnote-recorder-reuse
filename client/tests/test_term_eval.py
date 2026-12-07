@@ -542,3 +542,34 @@ def test_names_marked_in_one_reference_are_searched_for_in_all(tmp_path, capsys)
     out = json.loads(capsys.readouterr().out)
     assert out["tiers"][3]["fabricated"] == 1
     assert out["summary_fabricated"] == 2
+
+
+def test_ordinary_words_a_person_marked_in_a_summary_are_not_names(tmp_path):
+    names = ["晨光", "初雾"]
+    s = _summary(tmp_path, "o.json", json.dumps({"summary": "晨光照进办公室。初雾主持。"}, ensure_ascii=False))
+    assert T.summary_fabrications("早上的阳光照进办公室。", s, names, []) == ["晨光", "初雾"]
+    s = _summary(tmp_path, "o.json", json.dumps({"summary": "{{晨光}}照进办公室。初雾主持。"}, ensure_ascii=False))
+    assert T.summary_fabrications("早上的阳光照进办公室。", s, names, []) == ["初雾"]
+    s = _summary(tmp_path, "o.md", "# t\n\n{{晨光}}照进办公室。\n")
+    assert T.summary_fabrications("早上的阳光照进办公室。", s, names, []) == []
+    with pytest.raises(ValueError, match="ordinary-word"):
+        _summary(tmp_path, "o.txt", "{{晨光照进办公室。")
+
+
+def test_summary_hits_are_listed_for_a_person_to_check(tmp_path, capsys):
+    dirs = {t: tmp_path / t for t in ("refs", "t1", "t2", "t3", "t4", "sums")}
+    for t in ("refs", "t1", "t2", "t3", "t4"):
+        _write(dirs[t], "a.txt", "[[晨光]]项目按期交付。" if t == "refs" else "晨光项目按期交付。")
+        _write(dirs[t], "b.txt", "早上的阳光照进办公室。")
+    _write(dirs["sums"], "a.json", "{}")
+    _write(dirs["sums"], "b.json", json.dumps({"summary": "晨光照进办公室。"}, ensure_ascii=False))
+    (tmp_path / "g.csv").write_text("标准词,类型,常听错成\n", encoding="utf-8")
+    args = ["score", str(dirs["refs"]), "--glossary", str(tmp_path / "g.csv"), "--json", "--examples",
+            "--summaries", str(dirs["sums"])] + [f"--tier={t}={dirs[d]}" for t, d in
+                                                (("raw", "t1"), ("hotword", "t2"), ("recall", "t3"), ("ai", "t4"))]
+    T.main(args)
+    out = json.loads(capsys.readouterr().out)
+    assert (out["summary_fabricated"], out["summary_hits"]) == (1, ["b: 晨光"])
+    _write(dirs["sums"], "b.json", json.dumps({"summary": "{{晨光}}照进办公室。"}, ensure_ascii=False))
+    T.main(args)
+    assert json.loads(capsys.readouterr().out)["summary_fabricated"] == 0

@@ -52,6 +52,11 @@ is the word. The private names searched for in outputs and summaries are the glo
 `--names` and every marked name. Latin names are not found inside a longer Latin word
 (「Plan」 is not in 「Planning」). `synthetic` has no marks: every occurrence counts.
 
+A summary body is free text, so a name string there may be an ordinary word (晨光 for a
+morning, not the project). The tool counts every hit; `--json --examples` lists them as
+`summary_hits`. A person checks each one and, in the local copy of the summary, marks the ones
+that are no name as {{晨光}}; marked words are not counted. Machines find, people decide.
+
 Pure standard library; reads no audio (CLAUDE.md rule 4). Real references, glossaries and
 outputs stay in client/eval/, which git ignores.
 """
@@ -84,6 +89,10 @@ PASS, FAIL, INSUFFICIENT, NO_GATE = "通过", "不通过", "样本不足", "—"
 _SPACES = re.compile(r"\s+")
 #: Marks a private name in a reference: [[名字]].
 _MARK = re.compile(r"\[\[(.*?)\]\]")
+#: Marks, in a local copy of a summary, words a person checked are not names: {{晨光}}.
+_ORDINARY = re.compile(r"\{\{(.*?)\}\}")
+#: What an ordinary-word mark is replaced with, so no name matches there.
+_HIDDEN = "\ufffc"
 
 
 def strict(text: str) -> str:
@@ -570,7 +579,8 @@ def _yaml_list(value: str) -> list[str]:
 def parse_summary(path: Path) -> Summary:
     """A summary as 闻笺 exports it. JSON: `people` and the strings of SUMMARY_BODY. Markdown: `people`
     from the front matter, the body without the front matter and without the 「## 文字稿」
-    section (the transcript is not the summary). Plain text: body only."""
+    section (the transcript is not the summary). Plain text: body only. In the body, words
+    marked {{词}} are not searched for names (`hide_ordinary`)."""
     raw = path.read_text(encoding="utf-8")
     if path.suffix.lower() == ".json":
         data = json.loads(raw)
@@ -580,7 +590,7 @@ def parse_summary(path: Path) -> Summary:
         if not isinstance(people, list) or not all(isinstance(p, str) for p in people):
             raise ValueError(f"{path.name}: people must be an array of strings")
         body = {k: data[k] for k in SUMMARY_BODY if k in data}
-        return Summary([strict(p) for p in people if strict(p)], "\n".join(_strings(body)))
+        return Summary([strict(p) for p in people if strict(p)], hide_ordinary("\n".join(_strings(body))))
     people: list[str] = []
     lines = raw.splitlines()
     if path.suffix.lower() == ".md" and lines and lines[0].strip() == "---":
@@ -596,7 +606,15 @@ def parse_summary(path: Path) -> Summary:
             skipping = line.strip() == asr_eval._TRANSCRIPT_HEADING
         if not skipping:
             body.append(line)
-    return Summary(people, "\n".join(body))
+    return Summary(people, hide_ordinary("\n".join(body)))
+
+
+def hide_ordinary(text: str) -> str:
+    """A summary body with each {{词}} (a hit a person checked and found to be no name) hidden."""
+    out = _ORDINARY.sub(lambda m: _HIDDEN * max(1, len(m.group(1))), text)
+    if "{{" in out or "}}" in out:
+        raise ValueError("summary: unclosed {{ or stray }} in an ordinary-word mark")
+    return out
 
 
 def summary_fabrications(reference: str, summary: Summary, names: list[str],
@@ -660,7 +678,7 @@ def markdown(results: dict[str, TierResult], summary_fabricated: int | None = No
 
 
 def as_json(results: dict[str, TierResult], summary_fabricated: int | None = None,
-            with_examples: bool = False) -> str:
+            with_examples: bool = False, summary_hits: list[str] | None = None) -> str:
     out = []
     last = _last_tier(results)
     for tier in TIER_ORDER:
@@ -678,7 +696,10 @@ def as_json(results: dict[str, TierResult], summary_fabricated: int | None = Non
         if with_examples:
             item["examples"] = r.examples
         out.append(item)
-    return json.dumps({"tiers": out, "summary_fabricated": summary_fabricated}, ensure_ascii=False, indent=2)
+    report = {"tiers": out, "summary_fabricated": summary_fabricated}
+    if with_examples and summary_hits is not None:
+        report["summary_hits"] = summary_hits
+    return json.dumps(report, ensure_ascii=False, indent=2)
 
 
 def _last_tier(results: dict[str, TierResult]) -> str:
@@ -790,7 +811,7 @@ def main(argv: list[str] | None = None) -> int:
                        help="exit 1 unless the last tier has a gate and passes it (score: all four tiers needed)")
     args = parser.parse_args(argv)
 
-    summary_fabricated = None
+    summary_fabricated, summary_hits = None, None
     try:
         if args.command == "synthetic":
             results = score_synthetic(load_cases(args.cases))
@@ -810,14 +831,15 @@ def main(argv: list[str] | None = None) -> int:
                 missing = [name for name, _, _ in files if name not in summaries]
                 if missing:
                     raise ValueError(f"no summary for {', '.join(missing)} in {args.summaries}")
-                summary_fabricated = sum(
-                    len(summary_fabrications(marks[name][0], parse_summary(summaries[name]), names,
-                                             [n for _s, _e, n in marks[name][1]]))
-                    for name, _reference, _ in files)
+                summary_hits = [f"{name}: {hit}" for name, _reference, _ in files
+                                for hit in summary_fabrications(marks[name][0], parse_summary(summaries[name]),
+                                                                names, [n for _s, _e, n in marks[name][1]])]
+                summary_fabricated = len(summary_hits)
     except (OSError, ValueError, json.JSONDecodeError) as error:
         print(f"term_eval: {error}", file=sys.stderr)
         return 2
-    print(as_json(results, summary_fabricated, args.examples) if args.json else markdown(results, summary_fabricated))
+    print(as_json(results, summary_fabricated, args.examples, summary_hits) if args.json
+          else markdown(results, summary_fabricated))
     if not args.gate:
         return 0
     return gate_code(results, summary_fabricated, TIER_ORDER if args.command == "score" else ())
