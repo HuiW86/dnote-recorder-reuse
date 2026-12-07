@@ -22,7 +22,7 @@ let package = Package(
         .target(name: "DeviceSource"),
         .target(name: "CardService", dependencies: ["CardProtocol", "CardLink", "DeviceSource", "os"]),
         .target(name: "MeetingDocuments"),
-        .target(name: "Library", dependencies: ["MeetingDocuments", .product(name: "GRDB", package: "GRDB.swift"), crypto]),
+        .target(name: "Library", dependencies: ["MeetingDocuments", "Glossary", .product(name: "GRDB", package: "GRDB.swift"), crypto]),
         .target(name: "SyncEngine", dependencies: ["DeviceSource", "Library", "os", "ThreadingShim", crypto]),
         .target(name: "LinkImport"),
         .target(name: "Account"),
@@ -40,7 +40,7 @@ let package = Package(
         .testTarget(name: "CardServiceTests", dependencies: [
             "CardProtocol", "CardLink", "CardService", "CardTestSupport", "DeviceSource",
         ]),
-        .testTarget(name: "LibraryTests", dependencies: ["Library"]),
+        .testTarget(name: "LibraryTests", dependencies: ["Library", "Glossary"]),
         .testTarget(name: "LinkImportTests", dependencies: ["LinkImport"]),
         .testTarget(name: "AccountTests", dependencies: ["Account"]),
         .testTarget(name: "AIRouteTests", dependencies: ["AIRoute"]),

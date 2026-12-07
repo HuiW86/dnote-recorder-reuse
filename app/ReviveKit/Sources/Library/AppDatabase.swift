@@ -2,6 +2,7 @@
 // existing migrations are never edited, only appended.
 
 import Foundation
+import Glossary
 import GRDB
 
 public final class AppDatabase: Sendable {
@@ -240,6 +241,41 @@ public final class AppDatabase: Sendable {
                 t.add(column: "edited_at", .datetime)
             }
             try db.execute(sql: "UPDATE transcript SET edited_at = created_at")
+        }
+
+        // 术语与人名词库 (X23, prd.md §5.15, ADR-015): replaces `correction` (v11). Text is
+        // compared as written (SQLite's binary collation, like the Glossary module), so one
+        // canonical form per term and one term per misheard form. Force-replaced forms have
+        // distinct positions. The old rows become legacy force-replaced aliases; the
+        // `correction` table is kept for one version.
+        migrator.registerMigration("v19") { db in
+            try db.create(table: "glossary_term") { t in
+                t.primaryKey("id", .blob)
+                t.column("canonical", .text).notNull().unique().check { length($0) > 0 }
+                t.column("kind", .text).notNull()
+                t.column("note", .text)
+                t.column("source", .text).notNull()
+                t.column("pack", .text)
+                t.column("asr_hint", .boolean).notNull().defaults(to: true)
+                t.column("confirmed_count", .integer).notNull().defaults(to: 0)
+                t.column("created_at", .datetime).notNull()
+                t.column("updated_at", .datetime).notNull()
+            }
+            try db.create(table: "glossary_alias") { t in
+                t.column("term_id", .blob).notNull().references("glossary_term", onDelete: .cascade)
+                t.primaryKey("text", .text)
+                t.column("source", .text).notNull()
+                t.column("force_replace", .boolean).notNull().defaults(to: false)
+                t.column("position", .integer).notNull().defaults(to: 0)
+                t.column("rejected_count", .integer).notNull().defaults(to: 0)
+                t.column("created_at", .datetime).notNull()
+                t.check(sql: "length(text) > 0")
+            }
+            try db.create(index: "glossary_alias_term", on: "glossary_alias", columns: ["term_id"])
+            try db.execute(sql: """
+                CREATE UNIQUE INDEX glossary_alias_forced_position ON glossary_alias(position) WHERE force_replace
+                """)
+            try Glossary.migrateCorrections(db, now: Date())
         }
 
         return migrator

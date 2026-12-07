@@ -388,7 +388,7 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
 
 改一句时，去掉前后相同的部分得到改动的那段；不足 2 字时向后（没有就向前）补上未改的字，避免把单个字全局替换；纯插入、纯删除和整句改写不记。已有的文字稿不回头改。
 
-计划由 §5.15 `glossary_term` 与 `glossary_alias` 取代（X23，ADR-015）：迁移后原有的词保留强制替换，原样写法和替换顺序不变；新学到的词默认不强制替换。
+已由 §5.15 `glossary_term` 与 `glossary_alias` 取代（迁移 `v19`，X23，ADR-015），本表不再写入，保留一个版本：迁移后原有的词保留强制替换，原样写法和替换顺序不变；新学到的词默认不强制替换。
 
 ### 5.11 `tag_rule`（标签管理，迁移 `v14`，D1c）
 
@@ -453,7 +453,7 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
 
 ### 5.15 `glossary_term` 与 `glossary_alias`（术语与人名词库，X23，ADR-015）
 
-**状态**：下面的字段和规则已在 `Glossary` 模块实现（ReviveKit，只用 Foundation，`Glossary` 值类型上的方法）；存进 `Library` 的表和从 `correction` 迁移的迁移脚本是下一个 PR。
+**状态**：下面的字段和规则已在 `Glossary` 模块实现（ReviveKit，只用 Foundation，`Glossary` 值类型上的方法）；iPhone 和 ReviveMac 的表与从 `correction` 迁移已在 `Library` 实现（迁移 `v19`，`GlossaryStorage.swift`：整份读出、用 `Glossary` 的方法改、在一个事务里写回）。mac-beanpod 的 JSON 存储和 `vocabulary` 迁移还没做。
 
 取代 §5.10 的 `correction`。只在本机；mac-beanpod 用同样的字段，存在它自己的 JSON 库里。「ASR 热词提示」管整个词条；「强制替换」管每一个错写，所以旧数据和新学到的错写可以挂在同一个词条下，各自保持各自的行为。
 

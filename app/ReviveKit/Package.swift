@@ -31,7 +31,7 @@ let package = Package(
         .target(name: "CardService", dependencies: ["CardProtocol", "CardLink", "DeviceSource"]),
         // Local database and audio files.
         .target(name: "MeetingDocuments"),
-        .target(name: "Library", dependencies: ["MeetingDocuments", .product(name: "GRDB", package: "GRDB.swift")]),
+        .target(name: "Library", dependencies: ["MeetingDocuments", "Glossary", .product(name: "GRDB", package: "GRDB.swift")]),
         // Device files -> local library, per the sync state machine. Knows devices only through
         // DeviceSource, never the D·NOTE modules (ADR-010; scripts/check-m1-rules.sh).
         .target(name: "SyncEngine", dependencies: ["DeviceSource", "Library"]),
@@ -42,7 +42,7 @@ let package = Package(
         .target(name: "Transcription", dependencies: ["Library", "Player"]),
         // Screen state for the SwiftUI app (no views): one session over the device stack,
         // onboarding, pairing, home and recording detail (product-spec.md). Tested against the fake card.
-        .target(name: "AppModel", dependencies: ["MeetingDocuments", "CardLink", "CardService", "Library", "SyncEngine", "Player",
+        .target(name: "AppModel", dependencies: ["MeetingDocuments", "CardLink", "CardService", "Library", "SyncEngine", "Player", "Glossary",
                                                  "Transcription", "Assistant", "LinkImport", "Account", "AIRoute"]),
         // Summaries through a service the user configures (features.md X11, G1; ADR-009). The one
         // module allowed to use the network: no device module may depend on it (CLAUDE.md rule 3).
@@ -85,7 +85,7 @@ let package = Package(
         .testTarget(name: "CardServiceTests", dependencies: [
             "CardProtocol", "CardLink", "CardService", "CardTestSupport", "DeviceSource",
         ]),
-        .testTarget(name: "LibraryTests", dependencies: ["Library"]),
+        .testTarget(name: "LibraryTests", dependencies: ["Library", "Glossary"]),
         .testTarget(name: "TranscriptionTests", dependencies: ["Library", "Transcription"]),
         .testTarget(
             name: "AssistantTests",
@@ -104,7 +104,7 @@ let package = Package(
             "CardProtocol", "CardLink", "CardService", "DeviceSource", "Library", "SyncEngine", "CardTestSupport",
         ]),
         .testTarget(name: "AppModelTests", dependencies: [
-            "AppModel", "CardProtocol", "CardLink", "CardService", "Library", "SyncEngine", "Player", "CardTestSupport",
+            "AppModel", "Glossary", "CardProtocol", "CardLink", "CardService", "Library", "SyncEngine", "Player", "CardTestSupport",
             "Assistant", "LinkImport", "Account", "AIRoute",
         ]),
         .testTarget(name: "ArchitectureTests", dependencies: [

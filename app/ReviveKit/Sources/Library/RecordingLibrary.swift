@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Glossary
 import GRDB
 
 /// Database and audio files together; the only way SyncEngine and the UI touch the library.
@@ -674,7 +675,7 @@ public final class RecordingLibrary: Sendable {
     }
 
     /// Replaces the text of one transcript line (the user fixed a misheard word). A short word
-    /// swap is remembered in 纠错词库 (#75). Returns the stored transcript, nil when there is no
+    /// swap is learned into the glossary (X23). Returns the stored transcript, nil when there is no
     /// transcript or no line at `index`.
     @discardableResult
     public func editTranscriptLine(recordingId: UUID, index: Int, to text: String,
@@ -690,8 +691,9 @@ public final class RecordingLibrary: Sendable {
             // lines as transcribed marks them as the user's (#153).
             if !transcript.isPolished { transcript.editedAt = now }
             try transcript.update(db)
+            // Learned forms are hints and candidates only, never force-replaced (prd.md §5.15).
             if let pair = Correction.between(original, trimmed) {
-                try Correction(wrong: pair.wrong, right: pair.right, createdAt: now).save(db)
+                try Glossary.change(db) { try $0.learn(wrong: pair.wrong, right: pair.right, now: now) }
             }
             return transcript
         }
@@ -730,20 +732,12 @@ public final class RecordingLibrary: Sendable {
         }
     }
 
-    /// 纠错词库, newest first.
-    public func corrections() throws -> [Correction] {
-        try database.writer.read { try Correction.order(Column("created_at").desc).fetchAll($0) }
-    }
-
-    public func deleteCorrection(wrong: String) throws {
-        try database.writer.write { db in _ = try Correction.deleteOne(db, key: wrong) }
-    }
-
-    /// Segments with 纠错词库 applied, for a transcript about to be stored.
+    /// Segments with the glossary's force-replaced forms applied (prd.md §5.15), for a
+    /// transcript about to be stored. Migrated 纠错词库 rows are force-replaced, so they still
+    /// change the text exactly as they did; learned forms are not.
     public func corrected(_ segments: [TranscriptSegment]) -> [TranscriptSegment] {
-        let corrections = (try? corrections()) ?? []
-        guard !corrections.isEmpty else { return segments }
-        return segments.map { TranscriptSegment(startMs: $0.startMs, text: Correction.apply(corrections, to: $0.text)) }
+        guard let glossary = try? glossary(), !glossary.forcedAliases.isEmpty else { return segments }
+        return segments.map { TranscriptSegment(startMs: $0.startMs, text: glossary.applyForced(to: $0.text)) }
     }
 
     public func transcript(recordingId: UUID) throws -> Transcript? {

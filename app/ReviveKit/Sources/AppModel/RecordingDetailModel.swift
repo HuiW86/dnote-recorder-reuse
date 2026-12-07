@@ -2,6 +2,7 @@ import Account
 import AIRoute
 import Assistant
 import Foundation
+import Glossary
 import Library
 import Observation
 import os
@@ -830,17 +831,18 @@ public final class RecordingDetailModel {
         transcript = try? library.transcript(recordingId: recordingId)
     }
 
-    /// Fixes the text of one transcript line; a short word swap goes into 纠错词库 (#75) so later
-    /// transcripts get it right. Empty text changes nothing.
+    /// Fixes the text of one transcript line; a short word swap is learned into the glossary
+    /// (X23): a hint and a candidate for later transcripts, not replaced on its own (prd.md
+    /// §5.15). Empty text changes nothing.
     public func editLine(_ index: Int, to text: String) {
         do {
-            let before = try library.corrections().count
+            let before = try library.glossary()
             guard let updated = try library.editTranscriptLine(recordingId: recordingId, index: index, to: text) else {
                 return
             }
             transcript = updated
-            let learned = try library.corrections().count > before
-            toast = Toast(learned ? "已修改，以后转写会自动改正这个词" : "已修改")
+            let learned = try library.glossary() != before
+            toast = Toast(learned ? "已修改，已记进纠错词库" : "已修改")
         } catch {
             toast = Toast("保存失败，请重试")
         }

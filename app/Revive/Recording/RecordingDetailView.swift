@@ -130,7 +130,7 @@ private struct RecordingDetailContent: View {
             Button("保存") { if let index = editingLine { model.editLine(index, to: lineText) } }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("改正听错的词后，以后的转写会自动改正它。")
+            Text("改正听错的词后，会记进纠错词库。")
         }
         .alert("新建文件夹", isPresented: $newFolder) {
             TextField("文件夹名称", text: $folderName)

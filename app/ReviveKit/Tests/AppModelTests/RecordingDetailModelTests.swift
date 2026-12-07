@@ -2,6 +2,7 @@ import AppModel
 import CardProtocol
 import CardTestSupport
 import Foundation
+import Glossary
 import Library
 import Player
 import SyncEngine
@@ -287,9 +288,10 @@ struct RecordingDetailModelTests {
         #expect(model.toast?.text == "标题已经又改过，没有恢复")
     }
 
-    /// 纠错词库 (#75): fixing a word in a line is remembered, and the next transcript of any
-    /// recording comes out corrected; the settings list shows and deletes it.
-    @Test func correctedWordsFixLaterTranscripts() async throws {
+    /// 纠错词库 (#75) on the glossary (X23, prd.md §5.15): fixing a word in a line is learned and
+    /// listed, but only as a hint: the next transcript is not changed by it. A force-replaced form
+    /// (a migrated row, or one switched on) is; the settings list shows and deletes it.
+    @Test func correctedWordsAreLearnedAsHints() async throws {
         let f = try await DetailFixture()
         try f.library.saveTranscript(Transcript(recordingId: f.recording.id, engine: "t", language: "zh-CN",
                                                 segments: [TranscriptSegment(startMs: 0, text: "汇款率还在排查")],
@@ -299,15 +301,24 @@ struct RecordingDetailModelTests {
                                          transcriber: fake)
         model.editLine(0, to: "回款率还在排查")
         #expect(model.transcript?.segments.first?.text == "回款率还在排查")
-        #expect(model.toast?.text == "已修改，以后转写会自动改正这个词")
+        #expect(model.toast?.text == "已修改，已记进纠错词库")
 
         let corrections = CorrectionsModel(library: f.library)
         #expect(corrections.corrections.map(\.right) == ["回款"])
+        let alias = try #require(try f.library.glossary().term(canonical: "回款")?.aliases.first)
+        #expect(alias.source == .learned && !alias.forceReplace)
 
         model.transcribe()
-        await waitUntil("transcribed again") { model.transcript?.segments.first?.text == "回款要加快" }
+        await waitUntil("transcribed again") { model.transcript?.segments.first?.text == "汇款要加快" && !model.isTranscribing }
+
+        try f.library.updateGlossary { try $0.setForceReplace(true, alias: "汇款", now: Date()) }
+        model.transcribe()
+        await waitUntil("force-replaced") { model.transcript?.segments.first?.text == "回款要加快" && !model.isTranscribing }
+
+        corrections.reload()
         corrections.delete(try #require(corrections.corrections.first))
         #expect(corrections.corrections.isEmpty)
+        #expect(try f.library.glossary().terms.isEmpty)  // the learned term went with its only form
     }
 
     /// #153: doing it again asks first only when it would replace the user's own work.
@@ -327,8 +338,7 @@ struct RecordingDetailModelTests {
         // Fixed on another page (总览, another tab): this page still holds the old text, yet asks.
         let other = RecordingDetailModel(recordingId: f.recording.id, library: f.library, player: f.player)
         other.editLine(0, to: "我改过的")
-        // The fix taught 纠错词库 a swap that would turn the next 「新的」 back into it: forget it.
-        for correction in try f.library.corrections() { try f.library.deleteCorrection(wrong: correction.wrong) }
+        // The fix taught the glossary 「新的」→「我改过的」, only as a hint: the next 「新的」 stays.
         model.transcribeAgain()
         #expect(model.replacementToConfirm == .transcript(choosing: false))
         #expect(model.replacementText?.button == "重新转写")
