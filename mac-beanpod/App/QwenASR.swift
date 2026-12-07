@@ -75,21 +75,23 @@ actor QwenASR {
     /// 提前把模型装进内存。语音输入在按下按键时调用，松手时就不用等加载了。
     func warmUp(serverPath: String) async { _ = try? await ensureRunning(serverPath: serverPath) }
 
-    /// 转一小段已经在内存里的声音（16 kHz 单声道），用于语音输入。
-    func transcribe(samples: [Float], serverPath: String) async throws -> String {
+    /// 转一小段已经在内存里的声音（16 kHz 单声道），用于语音输入和实时字幕。
+    /// `context` 和整条录音转写一样，传 `AppSettings.qwenContext`；没有默认值，免得哪条路径漏传。
+    func transcribe(samples: [Float], serverPath: String, context: String?) async throws -> String {
         let port = try await ensureRunning(serverPath: serverPath)
         var parts: [String] = []
         for c in Self.chunk(samples) {
             let piece = Array(samples[c])
             guard Self.rms(piece) > 0.0015 else { continue }
-            let text = try await recognize(Self.wav(piece), port: port)
+            let text = try await recognize(Self.wav(piece), port: port, context: context)
             if !text.isEmpty { parts.append(text) }
         }
         return parts.joined()
     }
 
-    /// `context` 是放进 system 消息的热词（ADR-015 第 9 条，实验开关，默认不带）；nil 时请求和以前一样。
-    func transcribe(_ url: URL, serverPath: String, context: String? = nil,
+    /// `context` 是放进 system 消息的热词（ADR-015 第 9 条，实验开关，默认不带），传 `AppSettings.qwenContext`；
+    /// nil 时请求和以前一样。
+    func transcribe(_ url: URL, serverPath: String, context: String?,
                     progress: @Sendable @escaping (Double) -> Void) async throws -> [Segment] {
         let port = try await ensureRunning(serverPath: serverPath)
         let samples = try Self.loadMono16k(url)
@@ -109,7 +111,7 @@ actor QwenASR {
         return out
     }
 
-    private func recognize(_ wav: Data, port: Int, context: String? = nil) async throws -> String {
+    private func recognize(_ wav: Data, port: Int, context: String?) async throws -> String {
         var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")!, timeoutInterval: 180)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

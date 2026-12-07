@@ -41,6 +41,19 @@ struct TranscriptionUploadTests {
         #expect(!TranscriptionUpload.isMiMo("https://api.siliconflow.cn/v1"))
     }
 
+    /// A host written with the DNS root dot (`api.xiaomimimo.com.`) is the same host: still MiMo.
+    @Test(arguments: ["https://api.xiaomimimo.com./v1", "https://API.XIAOMIMIMO.COM../v1", "https://xiaomimimo.com./v1"])
+    func miMoWithATrailingDotGetsNoHotwords(url: String) {
+        #expect(TranscriptionUpload.isMiMo(url))
+        #expect(TranscriptionUpload.prompt(hotwords: ["林晓"], baseURL: url) == nil)
+    }
+
+    @Test func normalizedHostDropsCaseAndRootDots() {
+        #expect(TranscriptionUpload.normalizedHost("https://Api.Example.COM../v1") == "api.example.com")
+        #expect(TranscriptionUpload.normalizedHost("not a url") == "")
+        #expect(!TranscriptionUpload.isMiMo("https://notxiaomimimo.com./v1"))
+    }
+
     /// Without hotwords the fields and the body are byte for byte those of before X23.
     @Test func noHotwordsSendsTheRequestOfBefore() {
         let plain = TranscriptionUpload.fields(model: " whisper-1 ", language: "zh-CN",

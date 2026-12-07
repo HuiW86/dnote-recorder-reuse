@@ -1,4 +1,5 @@
 import Foundation
+import Glossary
 import Observation
 
 /// 用户可调的选项，存在 UserDefaults 里。
@@ -85,6 +86,13 @@ final class AppSettings {
     var hotwords: [String] { vocabulary.map(\.right) }
     /// 实验：本机 Qwen3‑ASR 转写时把热词放进 system 上下文。默认关。
     var qwenHotwords: Bool { didSet { save("qwenHotwords", qwenHotwords) } }
+    /// 给本机 Qwen3‑ASR 的热词上下文：开关关着或词库是空的时为 nil（请求和以前一样）。
+    /// 整条录音、按键听写、实时字幕三条路径都用它，开关对三条路径一起生效。
+    var qwenContext: String? { Self.qwenContext(enabled: qwenHotwords, hotwords: hotwords) }
+
+    nonisolated static func qwenContext(enabled: Bool, hotwords: [String]) -> String? {
+        enabled ? Hotwords.prompt(hotwords, .qwenContext) : nil
+    }
     /// 实时字幕里去掉语气词。
     var liveTidy: Bool { didSet { save("liveTidy", liveTidy) } }
     var liveFontSize: Double { didSet { save("liveFontSize", liveFontSize) } }

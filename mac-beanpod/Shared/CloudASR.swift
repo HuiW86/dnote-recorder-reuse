@@ -1,6 +1,6 @@
 @preconcurrency import AVFoundation
+import Assistant
 import Foundation
-import Glossary
 
 /// 云端转写要连的服务。
 nonisolated struct ASRConfig: Sendable, Equatable {
@@ -62,20 +62,8 @@ nonisolated enum CloudASR {
         for (n, range) in batches.enumerated() {
             let piece = Array(samples[range])
             let offset = Double(range.lowerBound) / 16000
-            var segments: [Segment]
-            do {
-                segments = try await request(piece, config: config, language: language, rich: !plain, prompt: prompt)
-            } catch CloudASRError.http(let code, _) where prompt != nil && rejects(code) {
-                prompt = nil
-                do {
-                    segments = try await request(piece, config: config, language: language, rich: !plain, prompt: nil)
-                } catch CloudASRError.http(let code, _) where !plain && rejects(code) {
-                    plain = true
-                    segments = try await request(piece, config: config, language: language, rich: false, prompt: nil)
-                }
-            } catch CloudASRError.http(let code, _) where !plain && rejects(code) {
-                plain = true
-                segments = try await request(piece, config: config, language: language, rich: false, prompt: nil)
+            let segments = try await send(prompt: &prompt, plain: &plain) { rich, prompt in
+                try await request(piece, config: config, language: language, rich: rich, prompt: prompt)
             }
             out += segments.map { Segment(start: $0.start + offset, text: $0.text) }
             progress(Double(n + 1) / Double(batches.count))
@@ -83,14 +71,30 @@ nonisolated enum CloudASR {
         return out.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
-    /// 这家不肯收请求里的某个字段（不是密钥、权限或限流的问题），换个写法再试一次就行。
-    static func rejects(_ code: Int) -> Bool {
-        (400..<500).contains(code) && ![401, 403, 429].contains(code)
+    /// 一批的上传和退路：先照现在的写法传；这家拒收字段（`rejects`）时，带着 `prompt` 就先去掉它再传一次，
+    /// 还不行、或者本来就没带，再退回最朴素的请求。`prompt`、`plain` 改了就留着，后面几批照用。
+    /// 密钥、权限、地址、超时、文件太大、限流和服务端错误直接报错，不重传。
+    static func send<T>(prompt: inout String?, plain: inout Bool,
+                        _ attempt: (_ rich: Bool, _ prompt: String?) async throws -> T) async throws -> T {
+        while true {
+            do {
+                return try await attempt(!plain, prompt)
+            } catch CloudASRError.http(let code, _) where prompt != nil && rejects(code) {
+                prompt = nil
+            } catch CloudASRError.http(let code, _) where !plain && rejects(code) {
+                plain = true
+            }
+        }
     }
+
+    /// 这家不肯收请求里的某个字段，换个写法再试一次就行。密钥、权限、地址、超时、文件太大、限流
+    /// （401、403、404、408、413、429）换写法也没用，不重传（prd.md §5.15）。
+    /// 规则和 iPhone 共用 `TranscriptionUpload`，两边不会再各写一份。
+    static func rejects(_ code: Int) -> Bool { TranscriptionUpload.rejectsFields(code) }
 
     /// 热词拼成的 `prompt`：小米 MiMo 不带，没有热词时为 nil（不发这个字段）。
     static func prompt(_ hotwords: [String], baseURL: String) -> String? {
-        isMiMo(baseURL) ? nil : Hotwords.prompt(hotwords, .transcriptionPrompt)
+        TranscriptionUpload.prompt(hotwords: hotwords, baseURL: baseURL)
     }
 
     /// 试一下这家能不能用：发两秒很轻的噪声过去，只看它肯不肯收。
@@ -104,9 +108,8 @@ nonisolated enum CloudASR {
     // MARK: 一次请求
 
     /// 小米 MiMo 没有「/audio/transcriptions」（会回 404），转写走对话接口：把音频放进 user 消息，模型用 mimo-v2.5-asr。
-    static func isMiMo(_ baseURL: String) -> Bool {
-        URL(string: baseURL.trimmingCharacters(in: .whitespaces))?.host?.hasSuffix("xiaomimimo.com") == true
-    }
+    /// 主机名不分大小写、去掉末尾的根点后比较，和 iPhone 同一个判断。
+    static func isMiMo(_ baseURL: String) -> Bool { TranscriptionUpload.isMiMo(baseURL) }
 
     /// MiMo 填成了对话模型（比如 mimo-v2.6-pro）时，转写还是用它的转写模型。
     static func mimoModel(_ model: String) -> String {

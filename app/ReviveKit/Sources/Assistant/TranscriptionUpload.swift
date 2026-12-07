@@ -37,10 +37,18 @@ public enum TranscriptionUpload {
         return Hotwords.prompt(hotwords, .transcriptionPrompt)
     }
 
-    /// Xiaomi MiMo: hotwords are not sent to it (ADR-015 item 9).
+    /// Xiaomi MiMo: hotwords are not sent to it (ADR-015 item 9). The host is compared without
+    /// case and without the trailing root dot (`api.xiaomimimo.com.` is the same host).
     public static func isMiMo(_ baseURL: String) -> Bool {
-        let host = URL(string: baseURL.trimmingCharacters(in: .whitespacesAndNewlines))?.host?.lowercased() ?? ""
+        let host = normalizedHost(baseURL)
         return host == "xiaomimimo.com" || host.hasSuffix(".xiaomimimo.com")
+    }
+
+    /// The URL's host in lower case with any trailing root dots removed; empty when there is none.
+    public static func normalizedHost(_ baseURL: String) -> String {
+        var host = URL(string: baseURL.trimmingCharacters(in: .whitespacesAndNewlines))?.host?.lowercased() ?? ""
+        while host.hasSuffix(".") { host.removeLast() }
+        return host
     }
 
     /// The service would not take a field of the request: anything 4xx but a wrong key, a wrong

@@ -6,7 +6,6 @@ import UIKit
 #endif
 import BeanKit
 import Foundation
-import Glossary
 import MeetingDocuments
 
 /// Which engine a (re)transcription asks for. `.automatic` follows the engine chosen in Settings;
@@ -232,10 +231,8 @@ extension BeanStore {
                     }
                     engine = "云端 · \(asr.model)"
                 } else if choice == .qwen {
-                    // 热词放进 Qwen3‑ASR 的上下文是实验，默认关（ADR-015 第 9 条）
-                    let context = settings.qwenHotwords ? Hotwords.prompt(settings.hotwords, .qwenContext) : nil
                     segments = try await QwenASR.shared.transcribe(wavURL(id), serverPath: settings.llamaServerPath,
-                                                                   context: context) { fraction in
+                                                                   context: settings.qwenContext) { fraction in
                         Task { @MainActor [weak self] in
                             if case .transcribing = self?.stages[id] { self?.stages[id] = .transcribing(fraction) }
                         }
@@ -803,7 +800,8 @@ extension BeanStore {
         }
         livePending = Double(Int(n) - cut) * 0.02
         guard Self.hasSpeech(piece) else { return }                         // 这一段没人说话，不送去识别
-        guard let text = try? await QwenASR.shared.transcribe(samples: piece, serverPath: settings.llamaServerPath),
+        guard let text = try? await QwenASR.shared.transcribe(samples: piece, serverPath: settings.llamaServerPath,
+                                                                  context: settings.qwenContext),
               !text.isEmpty, !Self.isFiller(text) else { return }
         liveSegments.append(Segment(start: Double(start - base) * 0.02, text: applyVocabulary(text)))
         addLog("实时转写 [\(clock(Double(start - base) * 0.02))] \(cut) 帧：\(text)")
