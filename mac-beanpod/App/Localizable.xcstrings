@@ -16603,6 +16603,176 @@
           }
         }
       }
+    },
+    "重新本地转写": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcribe Again on This Mac"
+          }
+        }
+      }
+    },
+    "重新云端转写": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcribe Again in the Cloud"
+          }
+        }
+      }
+    },
+    "重新云端转写（先在设置里配好云端转写）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcribe Again in the Cloud (set up cloud transcription in Settings first)"
+          }
+        }
+      }
+    },
+    "重新生成标题": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Generate Title Again"
+          }
+        }
+      }
+    },
+    "只用这台 Mac 转写，录音不会发出去": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcribes on this Mac only; the audio never leaves it"
+          }
+        }
+      }
+    },
+    "正在搜索附近的录音豆…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Searching for a nearby Bean…"
+          }
+        }
+      }
+    },
+    "得到 AI 录音卡": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DeDao AI Recording Card"
+          }
+        }
+      }
+    },
+    "正在搜索附近的得到 AI 录音卡…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Searching for a nearby DeDao AI Recording Card…"
+          }
+        }
+      }
+    },
+    "打开得到 AI 录音卡放在电脑旁；若手机连着它，请先关掉手机蓝牙。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on the DeDao AI Recording Card and keep it near the Mac. If your phone is connected to it, turn off Bluetooth on the phone first."
+          }
+        }
+      }
+    },
+    "把录音豆从充电盒取出放在电脑旁；若手机连着它，请先关掉手机蓝牙。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Take the Bean out of its charging case and keep it near the Mac. If your phone is connected to it, turn off Bluetooth on the phone first."
+          }
+        }
+      }
+    },
+    "按一下卡上的录音键唤醒它；若 iPhone 连着它，请先在 iPhone 的「录音卡」页点「断开连接」。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Press the record button on the card to wake it. If your iPhone is connected to it, tap “Disconnect” on the iPhone’s Recording Card page first."
+          }
+        }
+      }
+    },
+    "正在搜索附近的录音卡…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Searching for a nearby recording card…"
+          }
+        }
+      }
+    },
+    "同步库打不开": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync library can’t be opened"
+          }
+        }
+      }
+    },
+    "适用于 D·NOTE": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For D·NOTE"
+          }
+        }
+      }
+    },
+    "发现 %lld 张卡片": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Found %lld cards"
+          }
+        }
+      }
+    },
+    "立即同步": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync Now"
+          }
+        }
+      }
+    },
+    "换一张卡…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use Another Card…"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
