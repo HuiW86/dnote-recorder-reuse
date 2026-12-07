@@ -1,5 +1,6 @@
 import Foundation
 import Library
+import MeetingDocuments
 
 /// A recording's summary and transcript as one Markdown file (features.md J1), in the layout
 /// beanpod uses for Obsidian: YAML front matter, summary, sections, to-dos, then the transcript
@@ -27,7 +28,7 @@ public enum MarkdownExport {
                 // 栏目 ##, 子主题 ###, 细分要点 ####.
                 section.walk { part, level in
                     lines.append("")
-                    lines.append(String(repeating: "#", count: level + 1) + " \(part.heading)")
+                    lines.append(String(repeating: "#", count: level + 1) + " \(SummaryMarkup.plain(part.heading))")
                     guard !part.items.isEmpty else { return }
                     lines.append("")
                     lines += part.items.map { "- \($0)" }
@@ -37,7 +38,7 @@ public enum MarkdownExport {
                 lines.append("")
                 lines.append("## 待办")
                 lines.append("")
-                lines += summary.todos.map { "- [\($0.done ? "x" : " ")] \($0.text)" }
+                lines += summary.todos.map { "- [\($0.done ? "x" : " ")] \(SummaryMarkup.todoMarkdown($0.text))" }
             }
             if !summary.outline.isEmpty {
                 lines.append("")

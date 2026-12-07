@@ -23,23 +23,25 @@ extension MeetingPDF {
             if !summary.tags.isEmpty { who.append("标签：" + summary.tags.joined(separator: "、")) }
             if !who.isEmpty { text.append(paragraph(who.joined(separator: "　"), .muted)) }
 
-            text.append(paragraph(summary.summary, .body))
+            text.append(paragraph(markup: summary.summary, .body))
             for section in summary.sections where !section.isEmpty {
                 section.walk { part, level in
                     let indent = String(repeating: "　", count: level - 1)
-                    text.append(paragraph(indent + part.heading, level == 1 ? .heading : .subheading))
-                    for item in part.items { text.append(paragraph(indent + "• " + item, .body)) }
+                    text.append(paragraph(indent + SummaryMarkup.plain(part.heading), level == 1 ? .heading : .subheading))
+                    for item in part.items { text.append(paragraph(markup: indent + "• " + item, .body)) }
                 }
             }
             if !summary.todos.isEmpty {
                 text.append(paragraph("待办", .heading))
-                for todo in summary.todos { text.append(paragraph((todo.done ? "☑ " : "☐ ") + todo.text, .body)) }
+                for todo in summary.todos {
+                    text.append(paragraph(markup: (todo.done ? "☑ " : "☐ ") + SummaryMarkup.todoMarkdown(todo.text), .body))
+                }
             }
             if !summary.outline.isEmpty {
                 text.append(paragraph("大纲", .heading))
                 for (i, item) in summary.outline.enumerated() {
-                    text.append(paragraph("\(i + 1). \(item.title)", .body))
-                    for point in item.points { text.append(paragraph("    – " + point, .body)) }
+                    text.append(paragraph("\(i + 1). \(SummaryMarkup.plain(item.title))", .body))
+                    for point in item.points { text.append(paragraph(markup: "    – " + point, .body)) }
                 }
             }
             if !summary.quotes.isEmpty {

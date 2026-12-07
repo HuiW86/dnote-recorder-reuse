@@ -57,6 +57,11 @@ public enum MeetingDOCX {
         "<w:p>\(spacing(style))\(run(text, style))</w:p>"
     }
 
+    /// A paragraph with its `**bold**` runs set bold (`SummaryMarkup.runs`).
+    package static func paragraph(markup text: String, _ style: Style) -> String {
+        "<w:p>\(spacing(style))\(SummaryMarkup.runs(text).map { run($0.text, style, bold: $0.bold) }.joined())</w:p>"
+    }
+
     package static func spacing(_ style: Style) -> String {
         let before = switch style {
         case .heading: 240
@@ -67,15 +72,15 @@ public enum MeetingDOCX {
     }
 
     /// One run; line breaks inside the text become `<w:br/>`.
-    package static func run(_ text: String, _ style: Style) -> String {
-        let (halfPoints, bold, color): (Int, Bool, String) = switch style {
+    package static func run(_ text: String, _ style: Style, bold strong: Bool = false) -> String {
+        let (halfPoints, emphasized, color): (Int, Bool, String) = switch style {
         case .title: (40, true, "1A1A1A")
         case .heading: (28, true, "1A1A1A")
         case .subheading: (24, true, "1A1A1A")
         case .body: (22, false, "1A1A1A")
         case .muted: (20, false, "737373")
         }
-        let boldTag = bold ? "<w:b/>" : ""
+        let boldTag = emphasized || strong ? "<w:b/>" : ""
         let properties = #"<w:rPr>\#(boldTag)<w:color w:val="\#(color)"/><w:sz w:val="\#(halfPoints)"/><w:szCs w:val="\#(halfPoints)"/></w:rPr>"#
         let lines: [String] = text.split(separator: "\n", omittingEmptySubsequences: false)
             .map { #"<w:t xml:space="preserve">\#(escape(String($0)))</w:t>"# }

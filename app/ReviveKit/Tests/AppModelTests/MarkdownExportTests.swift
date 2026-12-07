@@ -5,6 +5,29 @@ import Testing
 
 // J1: summary and transcript as one Markdown file.
 struct MarkdownExportTests {
+    /// Points keep their bold lead; a structured to-do gets its task in bold; no `**` in headings.
+    @Test func boldLeadsAndStructuredTodos() throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let id = UUID()
+        let recording = Recording(id: id, deviceId: nil, source: .card, cardFileName: "a.opus", cardFileSize: 1,
+                                  startedAt: start, durationMs: 6_600_000, audioPath: "a", audioSha256: "",
+                                  title: "t", createdAt: start, updatedAt: start)
+        let summary = Summary(recordingId: id, scene: "meeting", title: "合作", summary: "S",
+                              sections: [SummarySection(heading: "**市场定位**", items: ["**渠道节奏**：先跑通华东。"])],
+                              todos: [SummaryTodo(text: "整理试点名单 — 市场部：周一前提交"), SummaryTodo(text: "老王测完")],
+                              tags: [], people: [], model: "m", createdAt: start)
+        let md = MarkdownExport.markdown(title: "t", recording: recording, sceneName: nil, summary: summary,
+                                         transcript: nil)
+        #expect(md.contains("## 市场定位\n\n- **渠道节奏**：先跑通华东。\n"))
+        #expect(md.contains("- [ ] **整理试点名单** — 市场部：周一前提交\n- [ ] 老王测完\n"))
+
+        let xml = DOCXExport.document(title: "t", recording: recording, sceneName: nil, summary: summary, transcript: nil)
+        #expect(!xml.contains("**"))
+        #expect(xml.contains(#"<w:r><w:rPr><w:b/><w:color w:val="1A1A1A"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr><w:t xml:space="preserve">渠道节奏</w:t></w:r>"#))
+        #expect(xml.contains(#"<w:t xml:space="preserve">：先跑通华东。</w:t>"#))
+        #expect(xml.contains(#"<w:t xml:space="preserve">整理试点名单</w:t>"#))
+    }
+
     @Test func layoutFollowsFrontMatterSummaryTodosTranscript() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try #require(TimeZone(identifier: "Asia/Shanghai"))

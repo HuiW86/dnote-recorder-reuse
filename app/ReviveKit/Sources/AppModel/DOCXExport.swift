@@ -26,23 +26,23 @@ extension MeetingDOCX {
             if !summary.people.isEmpty { who.append("人物：" + summary.people.joined(separator: "、")) }
             if !summary.tags.isEmpty { who.append("标签：" + summary.tags.joined(separator: "、")) }
             if !who.isEmpty { body.append(paragraph(who.joined(separator: "　"), .muted)) }
-            body.append(paragraph(summary.summary, .body))
+            body.append(paragraph(markup: summary.summary, .body))
             for section in summary.sections where !section.isEmpty {
                 section.walk { part, level in
                     let indent = String(repeating: "　", count: level - 1)
-                    body.append(paragraph(indent + part.heading, level == 1 ? .heading : .subheading))
-                    body += part.items.map { paragraph(indent + "• " + $0, .body) }
+                    body.append(paragraph(indent + SummaryMarkup.plain(part.heading), level == 1 ? .heading : .subheading))
+                    body += part.items.map { paragraph(markup: indent + "• " + $0, .body) }
                 }
             }
             if !summary.todos.isEmpty {
                 body.append(paragraph("待办", .heading))
-                body += summary.todos.map { paragraph(($0.done ? "☑ " : "☐ ") + $0.text, .body) }
+                body += summary.todos.map { paragraph(markup: ($0.done ? "☑ " : "☐ ") + SummaryMarkup.todoMarkdown($0.text), .body) }
             }
             if !summary.outline.isEmpty {
                 body.append(paragraph("大纲", .heading))
                 for (i, item) in summary.outline.enumerated() {
-                    body.append(paragraph("\(i + 1). \(item.title)", .body))
-                    body += item.points.map { paragraph("    – " + $0, .body) }
+                    body.append(paragraph("\(i + 1). \(SummaryMarkup.plain(item.title))", .body))
+                    body += item.points.map { paragraph(markup: "    – " + $0, .body) }
                 }
             }
             if !summary.quotes.isEmpty {

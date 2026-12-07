@@ -215,6 +215,47 @@ struct SummaryTextTests {
         #expect(Summarizer.systemPrompt(fixedScene: .sales).contains("场景已经确定是 sales"))
     }
 
+    /// Long meetings are split into chapters by topic, not torn into 结论 / 讨论 / 风险; short
+    /// ones keep the scene's headings. The outline is left out once chapters carry the map.
+    @Test func longSummariesAreSplitByTopic() {
+        let concise = Summarizer.systemPrompt(fixedScene: .meeting, depth: .concise)
+        #expect(concise.contains("- sections 使用所选场景的栏目名"))
+        #expect(!concise.contains("分章：") && !concise.contains("outline 给空数组"))
+        for depth in [SummaryDepth.standard, .detailed] {
+            let prompt = Summarizer.systemPrompt(fixedScene: .meeting, depth: depth)
+            #expect(prompt.contains("分章：场景是 meeting、talk、interview、conference、lesson、sales 时，sections 不用场景栏目名"))
+            #expect(prompt.contains("不要按「结论 / 讨论 / 风险」拆散"))
+            #expect(prompt.contains("场景是其他代号时，sections 使用所选场景的栏目名"))
+            #expect(prompt.contains("outline 给空数组 []"))
+            #expect(!prompt.contains("sections 必须使用所选场景的栏目名"))
+        }
+        for code in Summarizer.topicChapterScenes {
+            #expect(RecordingScene(rawValue: code) != nil)
+        }
+    }
+
+    /// Written business prose with a bold lead per point; to-dos with task, owner and purpose.
+    @Test func promptAsksForWrittenProseAndStructuredTodos() {
+        for depth in SummaryDepth.allCases {
+            let prompt = Summarizer.systemPrompt(fixedScene: nil, depth: depth)
+            #expect(prompt.contains("「**核心概念**：完整阐述」"))
+            #expect(prompt.contains("去掉口语填充词") && prompt.contains("「对方提到……」"))
+            #expect(prompt.contains("书面：**价格与账期**"))
+            #expect(prompt.contains(#""todos": ["事项 — 责任方或涉及方：目标与说明"#))
+            #expect(prompt.hasSuffix("再评估扩张。\n  口语：价格的话对方说能接受，但是那个账期他们想要九十天。\n  书面：**价格与账期**：对方接受现有报价，但希望账期延长至 90 天。"))
+        }
+    }
+
+    @Test func boldLeadsAndStructuredTodosAreKeptAsWritten() throws {
+        let reply = #"{"scene": "meeting", "summary": "S", "sections": [{"heading": "市场定位与商业合作模式", "items": ["**渠道节奏**：先在华东跑通。"]}], "todos": ["整理试点名单 — 市场部：周一前提交"], "outline": []}"#
+        let draft = try Summarizer.parse(reply, fixedScene: nil, model: "m")
+        #expect(draft.sections == [SummarySection(heading: "市场定位与商业合作模式", items: ["**渠道节奏**：先在华东跑通。"])])
+        #expect(draft.todos == ["整理试点名单 — 市场部：周一前提交"])
+        #expect(draft.outline.isEmpty)
+        #expect(draft.record(recordingId: UUID()).mindMapTopics
+            == [OutlineItem(title: "市场定位与商业合作模式", points: ["渠道节奏"])])
+    }
+
     /// 纪要详略: the setting, or the length for 按时长自动 (an imported text file by its characters).
     @Test func detailFollowsTheSettingOrTheLength() {
         let minute = 60_000
@@ -257,7 +298,9 @@ struct SummaryTextTests {
         // v105 device acceptance: the job reorders and rewords only; no inferred stances.
         #expect(lawyer.contains("职业不改变内容"))
         #expect(lawyer.contains("不要写「没有异议」"))
-        #expect(lawyer.contains("每一条都必须能在文字稿里找到对应的原话"))
+        #expect(lawyer.contains("每一条都必须能在文字稿里找到出处"))
+        // ...in written prose: "对应的原话" had models copy the spoken sentences.
+        #expect(!lawyer.contains("对应的原话") && lawyer.contains("可以改写成书面语"))
         let long = Summarizer.systemPrompt(fixedScene: nil, profession: String(repeating: "长", count: 60))
         let capped = String(repeating: "长", count: ServiceConfig.professionLimit)
         #expect(long.contains("「\(capped)」"))

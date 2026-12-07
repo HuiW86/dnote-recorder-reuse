@@ -5,6 +5,7 @@
 
 import Foundation
 import Library
+import MeetingDocuments
 
 /// A file converted for the library, from `AudioImporter.prepare` (Player, Apple platforms only).
 public struct ImportedAudio: Sendable {
@@ -94,12 +95,12 @@ public final class LibraryTools {
             if !summary.summary.isEmpty { out += ["", "## 摘要", "", summary.summary] }
             for section in summary.sections where !section.isEmpty {
                 section.walk { part, level in
-                    out += ["", String(repeating: "#", count: level + 1) + " \(part.heading)"]
+                    out += ["", String(repeating: "#", count: level + 1) + " \(SummaryMarkup.plain(part.heading))"]
                     if !part.items.isEmpty { out += [""] + part.items.map { "- \($0)" } }
                 }
             }
             if !summary.todos.isEmpty {
-                out += ["", "## 待办", ""] + summary.todos.map { "- [\($0.done ? "x" : " ")] \($0.text)" }
+                out += ["", "## 待办", ""] + summary.todos.map { "- [\($0.done ? "x" : " ")] \(SummaryMarkup.todoMarkdown($0.text))" }
             }
             if !summary.outline.isEmpty {
                 out += ["", "## 大纲", ""]
@@ -136,7 +137,7 @@ public final class LibraryTools {
                 current = todo.recording.id
                 lines += ["", "\(todo.recording.title)（\(Self.shortId(todo.recording.id))，\(formatter.string(from: todo.recording.startedAt))）"]
             }
-            lines.append("- [ ] \(todo.text)")
+            lines.append("- [ ] \(SummaryMarkup.todoMarkdown(todo.text))")
         }
         return lines.joined(separator: "\n")
     }

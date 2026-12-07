@@ -17,20 +17,21 @@ nonisolated enum MeetingDocumentFormat: String, CaseIterable, Sendable {
 }
 
 extension Recording {
+    /// 纪要导出成 PDF、Word、图片用的纯文本：** 标记去掉，PDF、Word 里不会出现星号。
     var notesExportBody: String {
-        var blocks = [summary ?? ""]
+        var blocks = [SummaryMarkup.plain(summary ?? "")]
         for section in sections {
             // 子主题、细分要点逐级缩进
             var lines: [String] = []
             section.walk { part, level in
                 let indent = String(repeating: "　", count: level - 1)
-                lines.append(indent + part.heading)
-                lines += part.items.map { indent + "• " + $0 }
+                lines.append(indent + SummaryMarkup.plain(part.heading))
+                lines += part.items.map { indent + "• " + SummaryMarkup.plain($0) }
             }
             blocks.append(lines.joined(separator: "\n"))
         }
         if !todos.isEmpty {
-            blocks.append(([String(localized: "待办")] + todos.map { ($0.done ? "☑ " : "☐ ") + $0.text }).joined(separator: "\n"))
+            blocks.append(([String(localized: "待办")] + todos.map { ($0.done ? "☑ " : "☐ ") + SummaryMarkup.plain($0.text) }).joined(separator: "\n"))
         }
         if !people.isEmpty { blocks.append(people.joined(separator: "、")) }
         if !tags.isEmpty { blocks.append(tags.map { "#" + $0 }.joined(separator: " ")) }
