@@ -1495,11 +1495,12 @@ struct RecordingDetail: View {
                                 Button("继续转写") { store.process(recording.id, retranscribe: true) }
                             }
                         }
-                        if recording.transcript != nil {
+                        if recording.hasMeetingContent {
                             switch tab {
                             case 0: NotesView(recording: recording)
                             case 1: TranscriptView(recording: recording)
-                            default: RewriteView(recording: recording)
+                            case 2: RewriteView(recording: recording)
+                            default: MeetingMapPane(recording: recording)
                             }
                         } else if store.stages[recording.id] == nil, recording.systemSpeechDraft == nil {
                             notProcessed
@@ -1549,7 +1550,7 @@ struct RecordingDetail: View {
         }
     }
 
-    /// 顶上一块：场景、时间、一排工具；下面是标题和三个页签。
+    /// 顶上一块：场景、时间、一排工具；下面是标题和内容页签。
     private var header: some View {
         VStack(alignment: .leading, spacing: 14) {
             // Keep metadata pills and concise toolbar actions uncrowded; place time/duration on a
@@ -1586,16 +1587,13 @@ struct RecordingDetail: View {
                         .lineLimit(1)
                 }
             }
-            HStack(alignment: .center, spacing: 16) {
-                // 标题长的时候折成两行，不被右边的页签挤掉
-                TextField("标题", text: $title, prompt: Text(recording.displayTitle), axis: .vertical)
-                    .lineLimit(1...2)
-                    .textFieldStyle(.plain).font(.system(size: 24, weight: .bold)).foregroundStyle(Theme.warm900)
-                    .onSubmit { store.rename(recording.id, to: title) }
-                    .disabled(!recording.downloaded)
-                if recording.downloaded, recording.transcript != nil {
-                    PaneSwitch(selection: $tab, titles: [String(localized: "纪要"), String(localized: "文字稿"), String(localized: "改写")])
-                }
+            TextField("标题", text: $title, prompt: Text(recording.displayTitle), axis: .vertical)
+                .lineLimit(1...2)
+                .textFieldStyle(.plain).font(.system(size: 24, weight: .bold)).foregroundStyle(Theme.warm900)
+                .onSubmit { store.rename(recording.id, to: title) }
+                .disabled(!recording.downloaded)
+            if recording.downloaded, recording.hasMeetingContent {
+                PaneSwitch(selection: $tab, titles: [String(localized: "纪要"), String(localized: "文字稿"), String(localized: "改写"), String(localized: "思维导图")])
             }
             if recording.downloaded { TagBar(recording: recording) }
         }
@@ -1609,6 +1607,21 @@ struct RecordingDetail: View {
         HStack(spacing: 4) {
             if recording.downloaded {
                 IconMenu("square.and.arrow.up", help: String(localized: "导出")) {
+                    switch tab {
+                    case 0:
+                        MeetingDocumentMenu(label: String(localized: "导出纪要"), title: recording.displayTitle + " - " + String(localized: "纪要"), text: recording.notesExportBody)
+                    case 1:
+                        MeetingDocumentMenu(label: String(localized: "导出文字稿"), title: recording.displayTitle + " - " + String(localized: "文字稿"), text: recording.transcriptExportBody)
+                    case 2:
+                        Menu("导出改写") {
+                            ForEach(recording.rewrites) { item in
+                                MeetingDocumentMenu(label: item.name + " · " + item.date.formatted(), title: recording.displayTitle + " - " + item.name, text: item.text)
+                            }
+                        }.disabled(recording.rewrites.isEmpty)
+                    default:
+                        Button("导出思维导图 PNG…") { store.exportMeetingMap(recording) }.disabled(recording.meetingOutline.isEmpty)
+                    }
+                    Divider()
                     Button("导出为 Markdown…") { store.exportMarkdown([recording]) }.disabled(!recording.isAnalyzed)
                     if !recording.textOnly {
                         Button("导出音频（M4A，体积小）…") { store.exportAudio(recording.id, m4a: true) }
@@ -1785,7 +1798,7 @@ struct IconMenu<Content: View>: View {
     }
 }
 
-/// 「纪要 / 文字稿 / 改写」：浅灰底，选中的那格是白的。
+/// 「纪要 / 文字稿 / 改写 / 思维导图」：浅灰底，选中的那格是白的。
 struct PaneSwitch: View {
     @Binding var selection: Int
     let titles: [String]
@@ -2080,6 +2093,8 @@ struct RewriteView: View {
                             .buttonStyle(.glass).tint(Theme.accent)
                             .disabled(maker.busy && maker.recording != recording.id)
                             .help("交给 Claude 桌面版，用 Renoise 的数字人和口播剪辑 skill 做成带包装的成片。会先报价，确认了才开始")
+                        MeetingDocumentMenu(label: String(localized: "导出"), title: recording.displayTitle + " - " + item.name, text: item.text)
+                            .fixedSize()
                         Button("拷贝", systemImage: "doc.on.doc") { copy(item.text); store.toast("doc.on.doc", String(localized: "已拷贝")) }
                             .labelStyle(.iconOnly).buttonStyle(.borderless)
                         Button("删除", systemImage: "trash") { store.deleteRewrite(recording.id, item.id) }
