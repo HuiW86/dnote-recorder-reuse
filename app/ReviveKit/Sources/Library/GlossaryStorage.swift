@@ -100,14 +100,25 @@ extension Glossary {
     /// v19: the old 纠错词库 rows (`correction`, prd.md §5.10) as legacy force-replaced aliases,
     /// in the order `Correction.apply` used them: it was given `corrections()` (newest first),
     /// so the rows are read with that same query. The `correction` table itself is kept.
+    ///
+    /// The rows are read as plain values, not as `Correction`, so one bad stored value cannot keep
+    /// the library from opening: a `created_at` that is not a date gets `now`, and a `wrong` or
+    /// `right` that is not text (which `corrections()` could not have read either) is left out.
     static func migrateCorrections(_ db: Database, now: Date) throws {
-        let rows = try Correction.order(Column("created_at").desc).fetchAll(db)
-            // An empty `wrong` replaced nothing, and a `wrong` equal to `right` changed nothing:
-            // leaving them out keeps the result the same. An empty `right` has no term to hang
-            // on; `Correction.between` never made one, and the row stays in `correction`.
-            .filter { !$0.wrong.isEmpty && !$0.right.isEmpty && !$0.wrong.unicodeScalars.elementsEqual($0.right.unicodeScalars) }
+        let rows = try Row.fetchAll(db, sql: "SELECT wrong, right, created_at FROM correction ORDER BY created_at DESC")
+            .compactMap { row -> (wrong: String, right: String, createdAt: Date)? in
+                guard let wrong = String.fromDatabaseValue(row["wrong"]),
+                      let right = String.fromDatabaseValue(row["right"]) else { return nil }
+                return (wrong, right, Date.fromDatabaseValue(row["created_at"]) ?? now)
+            }
+            // prd.md §5.15: every row becomes one misheard form, a `wrong` equal to its `right`
+            // included. Only an empty side is left out: `glossary_term.canonical` and
+            // `glossary_alias.text` cannot be empty, and `Glossary.migrating` throws
+            // `GlossaryError.emptyText` for it. `Correction.between` never made such a row, an
+            // empty `wrong` replaced nothing, and the row stays in `correction`.
+            .filter { !$0.wrong.isEmpty && !$0.right.isEmpty }
         guard !rows.isEmpty else { return }
-        let glossary = try Glossary.migrating(corrections: rows.map { ($0.wrong, $0.right, $0.createdAt) }, now: now)
+        let glossary = try Glossary.migrating(corrections: rows, now: now)
         try glossary.save(db)
     }
 }

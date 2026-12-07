@@ -90,14 +90,68 @@ struct GlossaryStorageTests {
         #expect(try queue.read { try Glossary.fetch($0) }.terms.isEmpty)
     }
 
-    /// A row that changed nothing (an empty or identical `wrong`) is left out; one the glossary
-    /// cannot hold (an empty `right`) stays only in `correction`. Opening the library never fails on them.
-    @Test func v19SkipsRowsTheGlossaryCannotHoldWithoutFailing() throws {
-        let (queue, _) = try v18Library([("", "空", 1), ("一样", "一样", 2), ("删掉", "", 3), ("汇款", "回款", 4)])
+    /// prd.md §5.15: every row becomes one misheard form, a `wrong` equal to its `right` included
+    /// (it replaced the text with itself, and still does). An empty `wrong` or `right` has no place
+    /// in the glossary: `glossary_term.canonical` and `glossary_alias.text` cannot be empty, and
+    /// `Glossary.migrating` throws `GlossaryError.emptyText` for them. `Correction.between` never
+    /// made either, and an empty `wrong` replaced nothing; such a row stays only in `correction`.
+    /// Opening the library never fails on them.
+    @Test func v19KeepsIdenticalRowsAndSkipsEmptyOnesWithoutFailing() throws {
+        let (queue, old) = try v18Library([("", "空", 1), ("一样", "一样", 2), ("删掉", "", 3), ("汇款", "回款", 4)])
         _ = try AppDatabase(queue)
         let glossary = try queue.read { try Glossary.fetch($0) }
-        #expect(glossary.forcedAliases.map(\.alias.text) == ["汇款"])
+        #expect(glossary.forcedAliases.map(\.alias.text) == ["汇款", "一样"])
+        #expect(glossary.owner(ofAlias: "一样")?.canonical == "一样")
         #expect(try queue.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM correction") } == 4)
+        // The `删掉` row (only a hand edit could make it) no longer deletes the word.
+        #expect(glossary.applyForced(to: "删掉") == "删掉")
+        for text in ["一样的汇款", ""] {
+            #expect(glossary.applyForced(to: text) == Correction.apply(old, to: text), "\(text)")
+        }
+    }
+
+    /// SQLite's `length()` stops at a NUL character: a text starting with U+0000 is not empty
+    /// for Swift and must not be refused, neither by the migration nor by a later write.
+    @Test func textStartingWithNulMigratesAndRoundTrips() throws {
+        let (queue, _) = try v18Library([("\u{0000}甲", "乙丙", 1), ("丁", "\u{0000}戊", 2)])
+        _ = try AppDatabase(queue)
+        let glossary = try queue.read { try Glossary.fetch($0) }
+        #expect(glossary.owner(ofAlias: "\u{0000}甲")?.canonical == "乙丙")
+        #expect(glossary.owner(ofAlias: "丁")?.canonical == "\u{0000}戊")
+
+        let (lib, root) = try makeLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try lib.updateGlossary { try $0.addTerm(canonical: "\u{0000}己", kind: .term, aliases: [("\u{0000}庚", true)],
+                                                now: time(1)) }
+        #expect(try lib.glossary().owner(ofAlias: "\u{0000}庚")?.canonical == "\u{0000}己")
+    }
+
+    /// A `created_at` that is not a date (the column is plain TEXT) must not keep the library from
+    /// opening: the form gets the migration time instead.
+    @Test func v19ToleratesACreatedAtThatIsNotADate() throws {
+        let (queue, _) = try v18Library([("汇款", "回款", 1)])
+        try queue.write { db in
+            try db.execute(sql: "INSERT INTO correction (wrong, right, created_at) VALUES ('张经', '章经', 'bad-date')")
+        }
+        let start = Date().addingTimeInterval(-1)  // the database keeps milliseconds
+        _ = try AppDatabase(queue)
+        let glossary = try queue.read { try Glossary.fetch($0) }
+        #expect(glossary.owner(ofAlias: "张经")?.canonical == "章经")
+        #expect(glossary.owner(ofAlias: "汇款")?.aliases.first?.createdAt == time(1))
+        #expect(try #require(glossary.owner(ofAlias: "张经")?.aliases.first).createdAt >= start)  // the migration time
+        // Ordered by the stored `created_at` text (newest first), then longest first.
+        #expect(glossary.forcedAliases.map(\.alias.text) == ["张经", "汇款"])
+    }
+
+    /// Guards every table, not just these two: SQLite's `length()` counts characters only up to
+    /// a NUL, so a constraint like `length(x) > 0` refuses text Swift sees as not empty. Write
+    /// "not empty" as `x <> ''` instead.
+    @Test func noTableConstraintUsesLength() throws {
+        let schema = try AppDatabase.inMemory().writer.read { db in
+            try String.fetchAll(db, sql: "SELECT sql FROM sqlite_master WHERE sql IS NOT NULL")
+        }
+        let offenders = schema.filter { $0.range(of: "length(", options: .caseInsensitive) != nil }
+        #expect(offenders.isEmpty, "use `<> ''` instead of length() in a constraint: \(offenders)")
     }
 
     // MARK: storage

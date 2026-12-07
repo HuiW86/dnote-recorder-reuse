@@ -498,6 +498,7 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
 - **从 `correction` 迁移**：
   - 每一行生成一个错写：`text = wrong`，`source = legacy`，`force_replace = true`；
   - 它挂到 `canonical = right`（按原样）的词条下，词条没有就新建（`source = legacy`，`asr_hint = true`，`kind = term`）；
+  - `wrong` 与 `right` 相同的行也照样生成；`wrong` 或 `right` 为空的行跳过、只留在 `correction` 里（标准写法和错写都不能为空，`Correction.between` 也从不产生这种行）；`created_at` 读不成日期的行用迁移时间，不因一行脏数据打不开资料库；
   - `correction` 表保留一个版本，不立即删除。mac-beanpod 同理。
 - **改一句时**：仍用 `Correction.between` 找出改动的那段，写进 `source = learned`、`force_replace = false` 的错写。这个错写已经指向同一个标准写法时什么都不变（来源和开关都保留）：重新学到一条已有的映射，不能把旧错写的强制替换悄悄关掉（ADR-015 第 4 条）。
 - **「按原样」**：标准写法和错写都按 Unicode 标量逐个比较，不做规范等价。组合好的「é」和「e + 组合重音」是两个不同的写法，和旧 `correction` 表的文本主键一致，Python 版也这样比。
