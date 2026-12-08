@@ -4,6 +4,8 @@ import SwiftUI
 struct Chip: View {
     let text: String
     let symbol: String?
+    /// Waits for 核对 (a name not in the glossary, X23): outlined in amber.
+    var flagged = false
 
     var body: some View {
         HStack(spacing: 4) {
@@ -15,6 +17,11 @@ struct Chip: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
         .background(Theme.amberWash, in: RoundedRectangle(cornerRadius: Theme.Radius.chip))
+        .overlay {
+            if flagged {
+                RoundedRectangle(cornerRadius: Theme.Radius.chip).strokeBorder(Theme.amber, lineWidth: 1.5)
+            }
+        }
     }
 }
 

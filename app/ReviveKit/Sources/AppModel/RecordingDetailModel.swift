@@ -857,7 +857,7 @@ public final class RecordingDetailModel {
             transcript = updated
             reloadReviewFlags()
             let learned = try library.glossary() != before
-            toast = Toast(learned ? "已修改，已记进纠错词库" : "已修改")
+            toast = Toast(learned ? "已修改，已记进词库" : "已修改")
         } catch {
             toast = Toast("保存失败，请重试")
         }
@@ -999,13 +999,35 @@ public final class RecordingDetailModel {
     }
 
     /// Puts back what an automatic change replaced; the misheard form counts a rejection, and
-    /// after two it is no longer replaced on its own.
+    /// after two it is no longer replaced on its own (the toast then says so).
     public func undoAutomaticChange(_ flag: ReviewFlag) {
+        let forms = ReviewText.undoForms(of: flag)
+        let before = try? library.glossary()
         decide {
             try library.undoAutomaticChange(flagId: flag.id)
         } done: { _ in
-            "已恢复原文"
+            ReviewText.undone(stoppedForcing: ReviewText.stoppedForcing(forms: forms, before: before,
+                                                                        after: try? library.glossary()))
         }
+    }
+
+    /// The item as stored now (stale once its text changed); nil when it is gone.
+    public func reviewFlag(id: UUID) -> ReviewFlag? {
+        reviewFlags.first { $0.id == id }
+    }
+
+    /// The item with a little of its line or field around it, for the review sheet and list.
+    public func reviewSnippet(for flag: ReviewFlag) -> ReviewSnippet? {
+        guard let document = try? library.reviewDocument(recordingId: recordingId) else { return nil }
+        return ReviewSnippet.make(for: flag, in: document)
+    }
+
+    /// 外发软关卡 (T-M2-57): the list to show before sharing, exporting or copying text; nil when
+    /// nothing is open, and the action goes ahead. Audio exports never ask.
+    public func outgoingGate(_ kind: OutgoingKind) -> ReviewGate? {
+        // Read again first: an item whose text changed since is stale and does not count.
+        reloadReviewFlags()
+        return ReviewGate(kind: kind, openCount: openReviewFlags.count)
     }
 
     private func decide(_ action: () throws -> ReviewOutcome, done: (ReviewOutcome) -> String?) {
@@ -1032,10 +1054,25 @@ public final class RecordingDetailModel {
         hasAudio && !audioMissing && flag.audioMs != nil
     }
 
+    /// The item whose 「听原声」 was started last; the button reads 「停止播放」 while it plays.
+    public private(set) var snippetFlagId: UUID?
+
+    /// The snippet of `flag` is playing now.
+    public func isPlayingSnippet(of flag: ReviewFlag) -> Bool {
+        snippetFlagId == flag.id && isPlaying && player.snippetEnd != nil
+    }
+
+    /// 「停止播放」: pauses where it is.
+    public func stopSnippet() {
+        snippetFlagId = nil
+        player.pause()
+    }
+
     /// 「听原声」: 3 s before to 3 s after the item's time, cut at the ends of the recording.
     public func playSnippet(for flag: ReviewFlag) {
         guard canPlaySnippet(flag), let centerMs = flag.audioMs, let recording, playTask == nil else { return }
         stopLoop()
+        snippetFlagId = flag.id
         playTask = Task {
             defer { playTask = nil }
             do {

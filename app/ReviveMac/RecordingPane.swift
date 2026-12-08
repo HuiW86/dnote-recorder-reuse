@@ -1,4 +1,5 @@
 import AppModel
+import Glossary
 import Library
 import Player
 import SwiftUI
@@ -16,6 +17,11 @@ struct RecordingPane: View {
     @State private var renaming = false
     @State private var asking = false
     @State private var newTitle = ""
+    /// 核对 (X23): the review list (also the 外发软关卡 before an export), the export it holds
+    /// back, and the sheet for one item.
+    @State private var reviewList: MacReviewRequest?
+    @State private var afterReviewList: (() -> Void)?
+    @State private var reviewing: ReviewSheetModel?
 
     init(recordingId: UUID, library: RecordingLibrary, player: RecordingPlayer, env: MacEnvironment) {
         // Read on every use, so a change in 设置 applies to an open pane too (#85).
@@ -40,10 +46,22 @@ struct RecordingPane: View {
                         playerBar
                     }
                 }
+                // 核对 (X23, prd.md §5.16): how many places wait.
+                if !model.openReviewFlags.isEmpty {
+                    MacReviewBanner(count: model.openReviewFlags.count) { reviewList = MacReviewRequest() }
+                        .motionTransition(.fade)
+                }
                 actions
                 if let summary = model.summary { summaryView(summary) }
                 transcriptView
             }
+            .environment(\.macReviewHighlighter, highlight)
+            .environment(\.openURL, OpenURLAction { url in
+                guard let id = ReviewLink.flagId(from: url) else { return .systemAction }
+                model.reloadReviewFlags()
+                if let flag = model.reviewFlag(id: id) { openReview(flag) }
+                return .handled
+            })
             .padding(24)
             .frame(maxWidth: 760, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -68,6 +86,20 @@ struct RecordingPane: View {
         }
         .sheet(isPresented: $asking) {
             AskSheet { model.ask($0) }
+        }
+        // The export chosen in the list runs once the sheet has gone (its save panel is modal).
+        .sheet(item: $reviewList, onDismiss: {
+            guard let run = afterReviewList else { return }
+            afterReviewList = nil
+            run()
+        }) { request in
+            MacReviewListSheet(model: model, request: request) {
+                afterReviewList = request.run
+                reviewList = nil
+            }
+        }
+        .sheet(item: $reviewing, onDismiss: { model.reloadReviewFlags() }) { sheet in
+            MacReviewSheet(model: sheet)
         }
         .alert("重命名", isPresented: $renaming) {
             TextField("录音名称", text: $newTitle)
@@ -108,14 +140,15 @@ struct RecordingPane: View {
                 Button("M4A（大多数软件都能播放）") { Task { save(await model.exportM4A()) } }
                 Button("WAV（用于剪辑）") { Task { save(await model.exportWAV()) } }
             }
+            // Text leaves the Mac: open review items are shown first (外发软关卡, T-M2-57).
             if model.canExportMarkdown {
                 Divider()
-                Button("纪要和文字稿（Markdown）") { save(model.exportMarkdown()) }
-                Button("纪要和文字稿（PDF）") { save(model.exportPDF()) }
-                Button("纪要和文字稿（Word）") { save(model.exportDOCX()) }
+                Button("纪要和文字稿（Markdown）") { outgoing { save(model.exportMarkdown()) } }
+                Button("纪要和文字稿（PDF）") { outgoing { save(model.exportPDF()) } }
+                Button("纪要和文字稿（Word）") { outgoing { save(model.exportDOCX()) } }
             }
             if model.canExportMindMap {
-                Button("思维导图（OPML）") { save(model.exportMindMap()) }
+                Button("思维导图（OPML）") { outgoing { save(model.exportMindMap()) } }
             }
         } label: {
             Label("导出", systemImage: "square.and.arrow.up")
@@ -129,11 +162,28 @@ struct RecordingPane: View {
         FileSaver.save(file)
     }
 
+    /// 外发软关卡 (ADR-015 item 2, T-M2-57): with open items, an export of text shows the review
+    /// list first; 「直接导出」 runs `action` as before. Audio never asks.
+    private func outgoing(_ action: @escaping () -> Void) {
+        if model.outgoingGate(.export) != nil {
+            reviewList = MacReviewRequest(kind: .export, run: action)
+        } else {
+            action()
+        }
+    }
+
+    private func openReview(_ flag: ReviewFlag) {
+        reviewing = ReviewSheetModel(flag: flag, detail: model)
+    }
+
+    private var highlight: MacReviewHighlighter { MacReviewHighlighter(flags: model.openReviewFlags) }
+
     /// 转成文字 and 生成纪要, with what they send and where (ADR-009).
     @ViewBuilder private var actions: some View {
         let showsTranscribe = model.canTranscribe || model.isTranscribing
         let showsSummarize = model.canSummarize || model.isSummarizing
-        if showsTranscribe || showsSummarize || model.canRewrite {
+        let showsReview = model.canCheckTerms || model.isCheckingTerms || !model.automaticChanges.isEmpty
+        if showsTranscribe || showsSummarize || model.canRewrite || showsReview {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 12) {
                     if showsTranscribe {
@@ -157,6 +207,24 @@ struct RecordingPane: View {
                 }
                 if showsSummarize {
                     Text("生成纪要时，文字稿会发给你在设置里填的 AI 服务。").font(.caption).foregroundStyle(.secondary)
+                }
+                // 检查术语 (X23) by hand, and the automatic changes with 撤销.
+                if model.canCheckTerms || model.isCheckingTerms || !model.automaticChanges.isEmpty {
+                    HStack(spacing: 12) {
+                        if model.isCheckingTerms {
+                            ProgressView().controlSize(.small)
+                            Text(ReviewText.checkingTerms).foregroundStyle(.secondary)
+                        } else if model.canCheckTerms {
+                            Button(ReviewText.checkTerms) { model.checkTerms() }
+                        }
+                        if !model.automaticChanges.isEmpty {
+                            Button("撤销自动改正（\(model.automaticChanges.count) 处）") { reviewList = MacReviewRequest() }
+                        }
+                    }
+                    if model.canCheckTerms {
+                        Text("检查术语时，只把匹配到词库的句子发给你的 AI 服务，不发整篇文字稿或音频。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 if model.canRewrite {
                     HStack(spacing: 12) {
@@ -213,20 +281,43 @@ struct RecordingPane: View {
     private func summaryView(_ summary: Summary) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("纪要").font(.headline)
-            Text(summary.summary).textSelection(.enabled)
-            ForEach(Array(summary.sections.enumerated()), id: \.offset) { _, section in
-                Text(RichText.plain(section.heading)).font(.subheadline.weight(.semibold)).padding(.top, 4)
-                ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
-                    Text("• \(RichText.attributed(item))").textSelection(.enabled)
+            Text(highlight(summary.summary, .field("summary"))).textSelection(.enabled)
+            if !summary.people.isEmpty {
+                // A name not in the glossary (unverified_name) is marked; a tap opens it.
+                HStack(spacing: 6) {
+                    Text("人物").foregroundStyle(.secondary)
+                    ForEach(Array(summary.people.enumerated()), id: \.offset) { index, person in
+                        if let flag = highlight.flags(in: .field("people[\(index)]")).first {
+                            Button { openReview(flag) } label: {
+                                Text(highlight(person, .field("people[\(index)]"), links: false))
+                            }
+                            .buttonStyle(.plain)
+                            .help("待核对，点按核对这个人名")
+                        } else {
+                            Text(person)
+                        }
+                    }
                 }
-                ForEach(Array(section.subsections.enumerated()), id: \.offset) { _, child in
-                    SummarySubsectionView(section: child, level: 2)
+            }
+            ForEach(Array(summary.sections.enumerated()), id: \.offset) { index, section in
+                Text(highlight(section.heading, .field("sections[\(index)].heading"),
+                               rendered: AttributedString(RichText.plain(section.heading))))
+                    .font(.subheadline.weight(.semibold)).padding(.top, 4)
+                ForEach(Array(section.items.enumerated()), id: \.offset) { j, item in
+                    Text(AttributedString("• ") + highlight(item, .field("sections[\(index)].items[\(j)]"),
+                                                            rendered: RichText.attributed(item)))
+                        .textSelection(.enabled)
+                }
+                ForEach(Array(section.subsections.enumerated()), id: \.offset) { k, child in
+                    SummarySubsectionView(section: child, level: 2, fieldPath: "sections[\(index)].subsections[\(k)]")
                 }
             }
             if !summary.todos.isEmpty {
                 Text("待办").font(.subheadline.weight(.semibold)).padding(.top, 4)
-                ForEach(Array(summary.todos.enumerated()), id: \.offset) { _, todo in
-                    Label { Text(RichText.todo(todo.text)) } icon: { Image(systemName: todo.done ? "checkmark.circle" : "circle") }
+                ForEach(Array(summary.todos.enumerated()), id: \.offset) { index, todo in
+                    Label {
+                        Text(highlight(todo.text, .field("todos[\(index)]"), rendered: RichText.todo(todo.text)))
+                    } icon: { Image(systemName: todo.done ? "checkmark.circle" : "circle") }
                 }
             }
         }
@@ -236,14 +327,20 @@ struct RecordingPane: View {
         if let transcript = model.transcript, !transcript.segments.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text("文字稿").font(.headline)
-                ForEach(Array(transcript.segments.enumerated()), id: \.offset) { _, segment in
+                ForEach(Array(transcript.segments.enumerated()), id: \.offset) { index, segment in
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         if model.hasAudio {
                             Button(model.timeText(segment)) { model.play(from: segment) }
                                 .buttonStyle(.link).monospacedDigit()
                                 .help("从这里播放")
                         }
-                        Text(segment.text).textSelection(.enabled)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(highlight(segment.text, .line(index))).textSelection(.enabled)
+                            let lineFlags = highlight.flags(in: .line(index))
+                            if !lineFlags.isEmpty {
+                                MacReviewChips(flags: lineFlags) { openReview($0) }
+                            }
+                        }
                     }
                 }
             }
@@ -259,22 +356,29 @@ struct RecordingPane: View {
 private struct SummarySubsectionView: View {
     let section: SummarySection
     let level: Int
+    /// Its field path for review items, `sections[1].subsections[0]` (prd.md §5.16).
+    let fieldPath: String
     @State private var open = true
+    @Environment(\.macReviewHighlighter) private var highlight
 
     var body: some View {
         DisclosureGroup(isExpanded: $open) {
             VStack(alignment: .leading, spacing: 6) {
-                ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
-                    Text("• \(RichText.attributed(item))").textSelection(.enabled)
+                ForEach(Array(section.items.enumerated()), id: \.offset) { j, item in
+                    Text(AttributedString("• ") + highlight(item, .field("\(fieldPath).items[\(j)]"),
+                                                            rendered: RichText.attributed(item)))
+                        .textSelection(.enabled)
                 }
-                ForEach(Array(section.subsections.enumerated()), id: \.offset) { _, child in
-                    SummarySubsectionView(section: child, level: level + 1)
+                ForEach(Array(section.subsections.enumerated()), id: \.offset) { k, child in
+                    SummarySubsectionView(section: child, level: level + 1, fieldPath: "\(fieldPath).subsections[\(k)]")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.leading, 6)
         } label: {
-            Text(RichText.plain(section.heading)).font(level == 2 ? .subheadline.weight(.semibold) : .subheadline)
+            Text(highlight(section.heading, .field("\(fieldPath).heading"),
+                           rendered: AttributedString(RichText.plain(section.heading)), links: false))
+                .font(level == 2 ? .subheadline.weight(.semibold) : .subheadline)
         }
         .padding(.leading, CGFloat(level - 2) * 14)
     }

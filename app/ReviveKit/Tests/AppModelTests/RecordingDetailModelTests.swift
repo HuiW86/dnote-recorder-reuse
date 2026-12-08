@@ -301,10 +301,10 @@ struct RecordingDetailModelTests {
                                          transcriber: fake)
         model.editLine(0, to: "回款率还在排查")
         #expect(model.transcript?.segments.first?.text == "回款率还在排查")
-        #expect(model.toast?.text == "已修改，已记进纠错词库")
+        #expect(model.toast?.text == "已修改，已记进词库")
 
         let corrections = CorrectionsModel(library: f.library)
-        #expect(corrections.corrections.map(\.right) == ["回款"])
+        #expect(corrections.terms.map(\.canonical) == ["回款"])
         let alias = try #require(try f.library.glossary().term(canonical: "回款")?.aliases.first)
         #expect(alias.source == .learned && !alias.forceReplace)
 
@@ -316,9 +316,13 @@ struct RecordingDetailModelTests {
         await waitUntil("force-replaced") { model.transcript?.segments.first?.text == "回款要加快" && !model.isTranscribing }
 
         corrections.reload()
-        corrections.delete(try #require(corrections.corrections.first))
-        #expect(corrections.corrections.isEmpty)
-        #expect(try f.library.glossary().terms.isEmpty)  // the learned term went with its only form
+        // Deleting a misheard form keeps its term; deleting the term removes it.
+        corrections.deleteAlias("汇款")
+        #expect(corrections.terms.first?.aliases.isEmpty == true)
+        #expect(try f.library.glossary().terms.map(\.canonical) == ["回款"])
+        corrections.deleteTerm(try #require(corrections.terms.first))
+        #expect(corrections.terms.isEmpty)
+        #expect(try f.library.glossary().terms.isEmpty)
     }
 
     /// #153: doing it again asks first only when it would replace the user's own work.
@@ -520,7 +524,7 @@ struct ReviewOnDetailTests {
         #expect(change.original == "李斌" && change.text == "李彬" && !model.hasOpenReviewFlags)
         model.undoAutomaticChange(change)
         #expect(model.transcript?.segments.map(\.text) == ["我问了李斌"])
-        #expect(model.automaticChanges.isEmpty && model.toast?.text == "已恢复原文")
+        #expect(model.automaticChanges.isEmpty && model.toast?.text == "已撤销自动改正")
     }
 
     /// T-M2-57: names in a new summary that the glossary lacks are open items and gate sharing;
@@ -559,6 +563,122 @@ struct ReviewOnDetailTests {
         let text = try #require(try f.library.addTextRecording(text: "李斌提出", title: "笔记", startedAt: Date()))
         let textModel = RecordingDetailModel(recordingId: text.id, library: f.library, player: f.player)
         #expect(!textModel.canPlaySnippet(flags[0]))
+    }
+}
+
+/// The review screens' flow on the detail page (X23 PR E2; test-spec.md T-M2-57, T-M2-58): the
+/// soft gate, the sheet for one item, and the undo toast. The service is a stub on its own host.
+@MainActor
+struct ReviewScreenFlowTests {
+    private func segments(_ lines: [String]) -> [TranscriptSegment] {
+        lines.enumerated().map { TranscriptSegment(startMs: $0.offset * 1_000, text: $0.element) }
+    }
+
+    /// A page whose line 0 「李斌」 is an open suggestion of 「李彬」; line 2 says 「李斌」 too.
+    private func checkedPage(_ f: DetailFixture) async throws -> RecordingDetailModel {
+        try f.library.updateGlossary { try $0.addTerm(canonical: "李彬", kind: .person, now: Date()) }
+        try f.library.saveTranscript(Transcript(recordingId: f.recording.id, engine: "t", language: "zh-CN",
+                                                segments: segments(["我问了李斌", "然后", "李斌本人也同意"]),
+                                                createdAt: Date()))
+        let base = HostReply.register(
+            #"{"patches": [{"line": 0, "start": 3, "original": "李斌", "suggested": "李彬", "confidence": "medium"}]}"#)
+        let config = ServiceConfig(baseURL: base, model: "m", apiKey: "")
+        let model = RecordingDetailModel(recordingId: f.recording.id, library: f.library, player: f.player,
+                                         assistant: AssistantConfigSource { config },
+                                         summarizer: Summarizer(client: ChatClient(session: HostReply.session())))
+        model.checkTerms()
+        await waitUntil("checked") { !model.isCheckingTerms && model.hasOpenReviewFlags }
+        return model
+    }
+
+    /// T-M2-57: sharing or copying asks only while items are open; the exported file has no marks.
+    @Test func gateAsksWhileOpenAndExportsCarryNoMarks() async throws {
+        let f = try await DetailFixture()
+        let model = try await checkedPage(f)
+        #expect(model.outgoingGate(.export)?.title == "导出前有 1 处待核对")
+        #expect(model.outgoingGate(.copy)?.title == "拷贝前有 1 处待核对")
+
+        // 「直接导出」: the file is the text as it is, with nothing of the marks in it.
+        let url = try #require(model.exportMarkdown())
+        let markdown = try String(contentsOf: url, encoding: .utf8)
+        #expect(markdown.contains("我问了李斌"))
+        for marker in [ReviewLink.scheme, "<mark", "==李斌==", "**李斌**"] { #expect(!markdown.contains(marker)) }
+
+        model.dismissReview(try #require(model.openReviewFlags.first))
+        #expect(model.outgoingGate(.export) == nil && model.outgoingGate(.copy) == nil)
+    }
+
+    /// T-M2-58: the sheet changes the flagged place only (the other 「李斌」 is listed, not ticked),
+    /// writes back by default, and an item whose text changed changes nothing.
+    @Test func sheetChangesOnlyTheFlaggedPlace() async throws {
+        let f = try await DetailFixture()
+        let model = try await checkedPage(f)
+        let sheet = ReviewSheetModel(flag: try #require(model.openReviewFlags.first), detail: model)
+        #expect(sheet.title == "核对这个词" && sheet.remember && !sheet.isStale && !sheet.isClosed)
+        #expect(sheet.candidates == ["李彬"])
+        #expect(sheet.snippet?.text == "李斌" && sheet.snippet?.location == "文字稿第 1 句")
+        #expect(sheet.places.map(\.pointer.location) == [.line(2, start: 0, length: 2)])
+        #expect(sheet.ticked == [false])
+        #expect(sheet.placesTitle == "这条录音里还有 1 处相同文字")
+        #expect(sheet.canListen && sheet.listenTitle == "听原声（前后 3 秒）")
+
+        sheet.accept("李彬")
+        #expect(model.transcript?.segments.map(\.text) == ["我问了李彬", "然后", "李斌本人也同意"])
+        #expect(sheet.isClosed && !model.hasOpenReviewFlags)
+        #expect(try f.library.glossary().term(canonical: "李彬")?.aliases.map(\.text) == ["李斌"])
+    }
+
+    /// 「记住这个词」 off: nothing goes into the glossary. A changed line makes the item stale.
+    @Test func sheetWithoutWriteBackAndStale() async throws {
+        let f = try await DetailFixture()
+        let model = try await checkedPage(f)
+        let flag = try #require(model.openReviewFlags.first)
+        let sheet = ReviewSheetModel(flag: flag, detail: model)
+        model.editLine(0, to: "我问了别人")
+        sheet.reload()
+        #expect(sheet.isStale && !sheet.isClosed && sheet.places.isEmpty)
+        sheet.accept("李彬")
+        #expect(model.transcript?.segments.first?.text == "我问了别人")
+
+        let f2 = try await DetailFixture()
+        let other = try await checkedPage(f2)
+        let quiet = ReviewSheetModel(flag: try #require(other.openReviewFlags.first), detail: other)
+        quiet.remember = false
+        quiet.accept("李彬")
+        #expect(quiet.isClosed && other.reviewFlags.first?.status == .accepted)
+        #expect(other.transcript?.segments.first?.text == "我问了李彬")
+        let term = try #require(try f2.library.glossary().term(canonical: "李彬"))
+        #expect(term.aliases.isEmpty && term.confirmedCount == 0)
+    }
+
+    /// 听原声 then 停止播放.
+    @Test func snippetStartsAndStops() async throws {
+        let f = try await DetailFixture()
+        let model = try await checkedPage(f)
+        let sheet = ReviewSheetModel(flag: try #require(model.openReviewFlags.first), detail: model)
+        sheet.toggleListening()
+        await waitUntil("playing the snippet") { sheet.isListening }
+        f.player.volume = 0
+        #expect(sheet.listenTitle == "停止播放")
+        sheet.toggleListening()
+        #expect(!sheet.isListening && !model.isPlaying)
+    }
+
+    /// The second undo of a force-replacement turns it off, and the toast says so (prd.md §5.15).
+    @Test func secondUndoSaysForcingStops() async throws {
+        let f = try await DetailFixture()
+        try f.library.updateGlossary { glossary in
+            try glossary.addTerm(canonical: "回款", kind: .term, aliases: [(text: "汇款", forceReplace: true)],
+                                 now: Date())
+            try glossary.recordRejection(alias: "汇款", now: Date())
+        }
+        let model = RecordingDetailModel(recordingId: f.recording.id, library: f.library, player: f.player,
+                                         transcriber: FakeTranscriber(result: .success(segments(["汇款要加快"]))))
+        model.transcribe()
+        await waitUntil("transcribed") { model.automaticChanges.count == 1 && !model.isTranscribing }
+        model.undoAutomaticChange(model.automaticChanges[0])
+        #expect(model.toast?.text == "已撤销自动改正，以后不再自动替换这个词")
+        #expect(try f.library.glossary().term(canonical: "回款")?.aliases.first?.forceReplace == false)
     }
 }
 
