@@ -230,10 +230,16 @@ public struct Transcript: Codable, Equatable, Sendable, FetchableRecord, Persist
     public var originalSegments: [TranscriptSegment]?
     /// When the user last fixed a line by hand; nil for text as transcribed or polished.
     public var editedAt: Date?
+    /// The version of the whole text (migration v20, prd.md §5.16 `basis`): 1 for the first
+    /// transcript, one more each time it is transcribed again, polished or restored to the
+    /// original. `RecordingLibrary` sets it on those writes; a review item made against another
+    /// version is void even where the same characters stand at the same place.
+    public var generation: Int
 
     public init(recordingId: UUID, engine: String, language: String, segments: [TranscriptSegment], createdAt: Date,
-                originalSegments: [TranscriptSegment]? = nil, editedAt: Date? = nil) {
+                originalSegments: [TranscriptSegment]? = nil, editedAt: Date? = nil, generation: Int = 1) {
         self.editedAt = editedAt
+        self.generation = generation
         self.recordingId = recordingId
         self.engine = engine
         self.language = language
@@ -413,6 +419,10 @@ public struct WordList: Codable, Equatable, Sendable, FetchableRecord, Persistab
 /// `sections`, `todos`, `tags`, `people`, `outline` and `quotes` are stored as JSON.
 public struct Summary: Codable, Equatable, Sendable, FetchableRecord, PersistableRecord {
     public var recordingId: UUID
+    /// Which summary this is (migration v20, prd.md §5.16 `basis.summaryId`): a summary made again
+    /// gets a new one (`RecordingLibrary.saveSummary`), so review items of the one before are void.
+    /// Ticking a todo, renaming a tag or accepting a review item keeps it.
+    public var id: UUID
     /// Scene code, such as "meeting" (the raw value of Assistant's `Scene`).
     public var scene: String
     public var title: String
@@ -431,8 +441,9 @@ public struct Summary: Codable, Equatable, Sendable, FetchableRecord, Persistabl
 
     public init(recordingId: UUID, scene: String, title: String, summary: String, sections: [SummarySection],
                 todos: [SummaryTodo], tags: [String], people: [String], outline: [OutlineItem] = [],
-                quotes: [String] = [], model: String, createdAt: Date) {
+                quotes: [String] = [], model: String, createdAt: Date, id: UUID = UUID()) {
         self.recordingId = recordingId
+        self.id = id
         self.scene = scene
         self.title = title
         self.summary = summary

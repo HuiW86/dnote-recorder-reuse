@@ -240,6 +240,49 @@ struct PlayerTests {
         }
     }
 
+    /// T-M2-57 「听原声」: from 3 s before the centre to 3 s after it, cut at the start and end of
+    /// the recording, and paused there on its own; no audio, no snippet.
+    @Test func snippetPlaysAroundTheCentreAndStops() async throws {
+        // Long enough that a busy CI cannot play past the snippet to the end of the file.
+        let f = try Fixture(seconds: 10)
+        let player = RecordingPlayer(library: f.library)
+        try await player.playSnippet(f.recording, centerMs: 4_000, paddingSeconds: 0.3)
+        player.volume = 0
+        #expect(player.state == .playing)
+        #expect(abs(player.currentTime - 3.7) < 0.1)
+        #expect(player.snippetEnd == 4.3)
+        // Patient, as in `reachesEndAndResets`: the main actor may be busy on CI.
+        let deadline = ContinuousClock.now + .seconds(30)
+        while player.state == .playing, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(player.state == .paused)
+        #expect(player.currentTime >= 4.25 && player.currentTime < player.duration)
+        #expect(player.snippetEnd == nil)
+
+        // Near the start: from 0, not before it.
+        try await player.playSnippet(f.recording, centerMs: 500)
+        player.volume = 0
+        #expect(player.currentTime < 0.1)
+        #expect(player.snippetEnd == 3.5)
+        // Near the end: up to the end of the file, not past it.
+        try await player.playSnippet(f.recording, centerMs: 9_500)
+        player.volume = 0
+        #expect(player.snippetEnd.map { abs($0 - player.duration) < 0.01 } == true)
+        // A manual pause cancels the stop.
+        player.pause()
+        #expect(player.snippetEnd == nil && player.state == .paused)
+        // So does a plain play.
+        try await player.playSnippet(f.recording, centerMs: 1_000, paddingSeconds: 0.2)
+        player.volume = 0
+        try await player.play(f.recording)
+        #expect(player.snippetEnd == nil && player.state == .playing)
+        player.stop()
+
+        let text = try #require(try f.library.addTextRecording(text: "一句话", title: "笔记", startedAt: Date()))
+        await #expect(throws: PlayerError.audioMissing) { try await player.playSnippet(text, centerMs: 0) }
+    }
+
     /// E1c: the WAV copy is 16-bit PCM at the decoded rate, as long as the recording; a phone
     /// recording's M4A is decoded to WAV too.
     @Test func exportsWAV() async throws {

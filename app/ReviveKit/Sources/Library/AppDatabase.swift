@@ -279,6 +279,48 @@ public final class AppDatabase: Sendable {
             try Glossary.migrateCorrections(db, now: Date())
         }
 
+        // 待核对的项 (X23, prd.md §5.16): what a review item was made against, and the items.
+        // `transcript.generation` counts versions of the whole text (1 for what is there now);
+        // `summary.id` tells one summary from the next made for the same recording. SQLite cannot
+        // add a NOT NULL column without a constant default, so `summary.id` is filled in for
+        // every row here, always written by `Summary` (non-optional), unique, and kept non-null
+        // by triggers.
+        migrator.registerMigration("v20") { db in
+            try db.alter(table: "transcript") { t in
+                t.add(column: "generation", .integer).notNull().defaults(to: 1)
+            }
+            try db.alter(table: "summary") { t in
+                t.add(column: "id", .blob)
+            }
+            for recordingId in try Data.fetchAll(db, sql: "SELECT recording_id FROM summary") {
+                try db.execute(sql: "UPDATE summary SET id = ? WHERE recording_id = ?", arguments: [UUID(), recordingId])
+            }
+            try db.create(index: "summary_id", on: "summary", columns: ["id"], unique: true)
+            // The NOT NULL that ALTER TABLE cannot add, enforced for every later write.
+            for event in ["INSERT", "UPDATE"] {
+                try db.execute(sql: """
+                    CREATE TRIGGER summary_id_not_null_\(event.lowercased()) BEFORE \(event) ON summary
+                    WHEN NEW.id IS NULL BEGIN SELECT RAISE(ABORT, 'summary.id may not be NULL'); END
+                    """)
+            }
+            try db.create(table: "review_flag") { t in
+                t.primaryKey("id", .blob)
+                t.column("recording_id", .blob).notNull().references("recording", onDelete: .cascade)
+                t.column("target", .text).notNull()
+                t.column("location", .text).notNull()
+                t.column("basis", .text).notNull()
+                t.column("text", .text).notNull()
+                t.column("audio_ms", .integer)
+                t.column("kind", .text).notNull()
+                t.column("candidates", .text).notNull()
+                t.column("status", .text).notNull()
+                t.column("original", .text)
+                t.column("sources", .text).notNull().defaults(to: "[]")
+                t.column("created_at", .datetime).notNull()
+            }
+            try db.create(index: "review_flag_recording", on: "review_flag", columns: ["recording_id"])
+        }
+
         return migrator
     }
 

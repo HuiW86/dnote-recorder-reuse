@@ -78,6 +78,7 @@ public final class RecordingDetailModel {
     @ObservationIgnored private let diagnostics: DiagnosticLog?
     @ObservationIgnored private let summarizer: Summarizer
     @ObservationIgnored private let polisher: Polisher
+    @ObservationIgnored private let termCorrector: TermCorrector
     @ObservationIgnored private let grader: WordGrader
     @ObservationIgnored private let log = Logger(subsystem: "revive", category: "Detail")
 
@@ -86,6 +87,7 @@ public final class RecordingDetailModel {
                 transcriberSource: (@MainActor () -> (any SpeechTranscribing)?)? = nil,
                 assistant: AssistantConfigSource? = nil, paths: AIPaths? = nil, preferences: Preferences? = nil,
                 summarizer: Summarizer = Summarizer(), polisher: Polisher? = nil,
+                termCorrector: TermCorrector? = nil,
                 jobs: TranscriptionJobs = .shared, diagnostics: DiagnosticLog? = nil) {
         self.paths = paths
         self.preferences = preferences ?? paths?.preferences
@@ -96,6 +98,7 @@ public final class RecordingDetailModel {
         self.assistant = assistant
         self.summarizer = summarizer
         self.polisher = polisher ?? Polisher(client: summarizer.client)
+        self.termCorrector = termCorrector ?? TermCorrector(client: summarizer.client)
         grader = WordGrader(client: summarizer.client)
         self.jobs = jobs
         self.diagnostics = diagnostics
@@ -103,6 +106,7 @@ public final class RecordingDetailModel {
         summary = try? library.summary(recordingId: recordingId)
         wordList = try? library.wordList(recordingId: recordingId)
         recording = try? library.recording(id: recordingId)
+        reviewFlags = (try? library.reviewFlags(recordingId: recordingId)) ?? []
         deviceNames = Dictionary(((try? library.pairedDevices()) ?? []).map { ($0.id, $0.name) },
                                  uniquingKeysWith: { a, _ in a })
         if let recording {
@@ -474,18 +478,22 @@ public final class RecordingDetailModel {
                 transcriptionPath = nil
             }
             do {
-                // 纠错词库 (#75): words the user corrected before are fixed in the new text.
-                let segments = library.corrected(try await transcriber.transcribe(recording, language: language))
+                // 纠错词库 (#75): words the user corrected before are fixed in the new text; each
+                // such change is recorded and can be undone (prd.md §5.16).
+                let corrected = library.correctedTracked(try await transcriber.transcribe(recording, language: language))
                 let result = Transcript(recordingId: recording.id, engine: transcriber.engineName,
-                                        language: language, segments: segments, createdAt: Date())
-                guard try library.saveTranscript(result, ifStill: startedOn) else {
+                                        language: language, segments: corrected.segments, createdAt: Date())
+                guard let stored = try library.storeTranscript(result, ifStill: startedOn,
+                                                               automatic: corrected.automatic) else {
                     // A line was fixed (or the text polished) while this ran: the user's text wins.
                     transcript = try library.transcript(recordingId: recording.id)
                     toast = Toast("转写期间文字稿有改动，没有替换。要换成新的，请再点一次「重新转写」")
                     return
                 }
-                transcript = result
+                transcript = stored
+                reloadReviewFlags()
                 succeeded = true
+                autoCheckTerms(stored)
             } catch let error as TranscriptionError where path == .onDevice && error.offersOtherPaths {
                 // 本机转写失败 (§7.3b): say why and offer the other ways; the user picks one.
                 if case .failed(let failure) = error { diagnostics?.add("asr", failure) }
@@ -586,11 +594,13 @@ public final class RecordingDetailModel {
                         }
                     })
                 // What was stored, with the user's tag rules applied (a deleted tag stays gone).
-                guard let stored = try library.saveSummary(draft.record(recordingId: recording.id), ifStill: asked) else {
+                guard let stored = try library.saveSummary(draft.record(recordingId: recording.id), ifStill: asked,
+                                                           flaggingNames: true) else {
                     keptChangedSummary()
                     return
                 }
                 summary = stored
+                reloadReviewFlags()
                 applySummaryTitle(stored)
             } catch let error as AssistantError {
                 toast = Toast(AssistantSettingsModel.text(for: error))
@@ -615,11 +625,13 @@ public final class RecordingDetailModel {
                 endSummaryProgress(run)
             }
             do {
-                guard let stored = try library.saveSummary(try await make(recording, transcript, scene), ifStill: asked) else {
+                guard let stored = try library.saveSummary(try await make(recording, transcript, scene), ifStill: asked,
+                                                           flaggingNames: true) else {
                     keptChangedSummary()
                     return
                 }
                 summary = stored
+                reloadReviewFlags()
                 applySummaryTitle(stored)
             } catch is CancellationError {
                 // Left the page.
@@ -823,12 +835,14 @@ public final class RecordingDetailModel {
     public func reloadSummary() {
         summary = try? library.summary(recordingId: recordingId)
         if let fresh = try? library.recording(id: recordingId) { recording = fresh }
+        reloadReviewFlags()
     }
 
     /// Reads the stored transcript again: a transcription started from an earlier page may
     /// have finished while this one was open.
     public func reloadTranscript() {
         transcript = try? library.transcript(recordingId: recordingId)
+        reloadReviewFlags()
     }
 
     /// Fixes the text of one transcript line; a short word swap is learned into the glossary
@@ -841,10 +855,198 @@ public final class RecordingDetailModel {
                 return
             }
             transcript = updated
+            reloadReviewFlags()
             let learned = try library.glossary() != before
             toast = Toast(learned ? "已修改，已记进纠错词库" : "已修改")
         } catch {
             toast = Toast("保存失败，请重试")
+        }
+    }
+
+    // MARK: - 核对 (X23, prd.md §5.16; the screens come with PR E2)
+
+    /// Every review item of this recording in reading order (`RecordingLibrary.reviewFlags`),
+    /// open ones whose text changed already marked stale.
+    public private(set) var reviewFlags: [ReviewFlag] = []
+    /// The AI adjudication is running for this page (after a transcription or 「检查术语」).
+    public private(set) var isCheckingTerms = false
+    /// A transcript stored while a check was running, to check once that one ends: the running
+    /// check is for the version before and will not store anything over this one.
+    @ObservationIgnored private var pendingTermCheck: (transcript: Transcript, config: ServiceConfig, byHand: Bool)?
+
+    /// The items waiting for a person: the 核对单 and the yellow marks.
+    public var openReviewFlags: [ReviewFlag] { reviewFlags.filter { $0.status == .open } }
+
+    /// Changes made without asking that can still be undone.
+    public var automaticChanges: [ReviewFlag] { reviewFlags.filter(\.isUndoable) }
+
+    /// 外发软关卡 (ADR-015 item 2, T-M2-57): sharing, exporting or copying shows the review
+    /// list first while this is true; 「直接导出」 goes ahead as before.
+    public var hasOpenReviewFlags: Bool { reviewFlags.contains { $0.status == .open } }
+
+    /// 「检查术语」 needs some transcript and the user's service.
+    public var canCheckTerms: Bool {
+        transcript.map { !$0.segments.isEmpty } == true && assistant?.current() != nil && !isCheckingTerms
+    }
+
+    /// Reads the items again, marking stale those whose text changed.
+    public func reloadReviewFlags() {
+        reviewFlags = (try? library.reviewFlags(recordingId: recordingId)) ?? []
+    }
+
+    /// 「检查术语」: recall against the glossary, then the user's service decides each place in
+    /// context (`TermCorrector`). Only lines with a candidate and their neighbours are sent; with
+    /// no candidate nothing is sent.
+    public func checkTerms() {
+        guard let transcript = try? library.transcript(recordingId: recordingId), let config = assistant?.current(),
+              !isCheckingTerms else { return }
+        runTermCheck(transcript, config: config, byHand: true)
+    }
+
+    /// 转写后自动检查术语, unless turned off in settings (`Preferences.autoTermCheck`; on when
+    /// the page has no settings) or there is no service. Silent: nobody asked on screen.
+    private func autoCheckTerms(_ transcript: Transcript) {
+        guard preferences?.autoTermCheck ?? true, let config = assistant?.current() else { return }
+        runTermCheck(transcript, config: config, byHand: false)
+    }
+
+    /// Runs one check at a time; a newer transcript arriving meanwhile is checked right after
+    /// (the newest only).
+    private func runTermCheck(_ transcript: Transcript, config: ServiceConfig, byHand: Bool) {
+        guard !isCheckingTerms else {
+            pendingTermCheck = (transcript, config, byHand)
+            return
+        }
+        isCheckingTerms = true
+        Task {
+            defer {
+                isCheckingTerms = false
+                if let next = pendingTermCheck {
+                    pendingTermCheck = nil
+                    runTermCheck(next.transcript, config: next.config, byHand: next.byHand)
+                }
+            }
+            do {
+                let outcome = try await TermCheck.run(transcript, library: library, corrector: termCorrector,
+                                                      config: config)
+                if let stored = outcome.transcript { self.transcript = stored } else { reloadTranscript() }
+                reloadReviewFlags()
+                guard byHand else { return }
+                toast = Toast(Self.termCheckText(outcome))
+            } catch is CancellationError {
+                // Left the page.
+            } catch {
+                log.error("term check failed: \(String(describing: type(of: error)), privacy: .public)")
+                guard byHand else { return }
+                toast = Toast((error as? AssistantError).map(AssistantSettingsModel.text(for:)) ?? "检查术语失败，请重试")
+            }
+        }
+    }
+
+    /// The toast after 「检查术语」.
+    nonisolated static func termCheckText(_ outcome: TermCheck.Outcome) -> String {
+        guard outcome.requests > 0 else { return "没有找到可能写错的术语或人名" }
+        guard outcome.transcript != nil else { return "检查期间文字稿有改动，没有保存结果，请再检查一次" }
+        if outcome.applied == 0 && outcome.suggestions == 0 {
+            return outcome.unreadReplies > 0 ? "AI 的回复没能读懂，文字稿没有改动" : "没有发现写错的术语或人名"
+        }
+        var parts: [String] = []
+        if outcome.applied > 0 { parts.append("已自动改 \(outcome.applied) 处，可撤销") }
+        if outcome.suggestions > 0 { parts.append("\(outcome.suggestions) 处待核对") }
+        return parts.joined(separator: "，")
+    }
+
+    /// Other places in this recording with the item's text, each with context; those that are
+    /// open items too are ticked by default (prd.md §5.16).
+    public func reviewPlaces(for flag: ReviewFlag) -> [ReviewPlace] {
+        (try? library.reviewPlaces(flagId: flag.id)) ?? []
+    }
+
+    /// Writes `spelling` at the item's place only, and at the ticked `places`; by default the
+    /// spelling goes into the glossary too. The summary is not made again.
+    public func acceptReview(_ flag: ReviewFlag, spelling: String, alsoAt places: [ReviewPlace] = [],
+                             writeBack: Bool = true) {
+        let trimmed = spelling.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        decide {
+            try library.acceptReview(flagId: flag.id, spelling: trimmed, alsoAt: places.map(\.pointer),
+                                     writeBack: writeBack)
+        } done: { outcome in
+            var text = outcome.changedPlaces > 1 ? "已改 \(outcome.changedPlaces) 处" : "已改"
+            if outcome.skippedPlaces > 0 { text += "，\(outcome.skippedPlaces) 处文字已经变了，没有改" }
+            if outcome.glossaryChanged { text += "，已记进词库" }
+            return text
+        }
+    }
+
+    /// 「原词无误」: the item is closed and the same place is not flagged again; a name is
+    /// added to the glossary as a person by default.
+    public func keepReview(_ flag: ReviewFlag, writeBack: Bool = true) {
+        decide {
+            try library.keepReview(flagId: flag.id, writeBack: writeBack)
+        } done: { outcome in
+            outcome.glossaryChanged ? "已保留原词，已记进词库" : "已保留原词"
+        }
+    }
+
+    /// 「这次不管」.
+    public func dismissReview(_ flag: ReviewFlag) {
+        decide {
+            try library.dismissReview(flagId: flag.id)
+        } done: { _ in
+            nil
+        }
+    }
+
+    /// Puts back what an automatic change replaced; the misheard form counts a rejection, and
+    /// after two it is no longer replaced on its own.
+    public func undoAutomaticChange(_ flag: ReviewFlag) {
+        decide {
+            try library.undoAutomaticChange(flagId: flag.id)
+        } done: { _ in
+            "已恢复原文"
+        }
+    }
+
+    private func decide(_ action: () throws -> ReviewOutcome, done: (ReviewOutcome) -> String?) {
+        do {
+            let outcome = try action()
+            transcript = try library.transcript(recordingId: recordingId)
+            summary = try library.summary(recordingId: recordingId)
+            reloadReviewFlags()
+            switch outcome.result {
+            case .done:
+                if let text = done(outcome) { toast = Toast(text) }
+            case .stale:
+                toast = Toast("这处文字已经变了，没有改动")
+            case .unavailable:
+                break
+            }
+        } catch {
+            toast = Toast("保存失败，请重试")
+        }
+    }
+
+    /// 「听原声」 is offered for an item with a time in a recording with audio (T-M2-57).
+    public func canPlaySnippet(_ flag: ReviewFlag) -> Bool {
+        hasAudio && !audioMissing && flag.audioMs != nil
+    }
+
+    /// 「听原声」: 3 s before to 3 s after the item's time, cut at the ends of the recording.
+    public func playSnippet(for flag: ReviewFlag) {
+        guard canPlaySnippet(flag), let centerMs = flag.audioMs, let recording, playTask == nil else { return }
+        stopLoop()
+        playTask = Task {
+            defer { playTask = nil }
+            do {
+                try await player.playSnippet(recording, centerMs: centerMs)
+            } catch is CancellationError {
+                // Left the page, or played something else.
+            } catch PlayerError.audioMissing {
+                audioMissing = true
+            } catch {
+                toast = Toast(Self.playFailureText(error))
+            }
         }
     }
 
@@ -928,6 +1130,7 @@ public final class RecordingDetailModel {
                     return
                 }
                 self.transcript = stored
+                reloadReviewFlags()
                 toast = Toast(result.unchangedLines > 0
                               ? "已润色，有 \(result.unchangedLines) 句没能润色，保留了原文"
                               : "已润色，可以随时恢复原文")
@@ -946,6 +1149,7 @@ public final class RecordingDetailModel {
         do {
             if let restored = try library.restoreOriginalTranscript(recordingId: recordingId) {
                 transcript = restored
+                reloadReviewFlags()
                 toast = Toast("已恢复原文")
             }
         } catch {

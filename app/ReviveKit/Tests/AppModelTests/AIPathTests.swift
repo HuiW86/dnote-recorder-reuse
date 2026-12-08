@@ -108,11 +108,13 @@ struct AIPathTests {
         let remote = try decoder.decode(RemoteSummary.self, from: Data(#"{"id":"0c1d2e3f-0000-4000-8000-0000000000cc","recording_id":"0c1d2e3f-0000-4000-8000-0000000000aa","scene":"meeting","title":"周会","summary":"定了上线时间","sections":[{"heading":"决定","items":["周五上线"]}],"todos":["写发布说明"],"tags":["发布"],"people":["王老师"],"outline":[{"title":"上线","points":["周五"]}],"quotes":["先上再说"],"model":"stand-in","created_at":"2026-11-27T15:00:00+00:00"}"#.utf8))
         let id = UUID()
         let created = Date(timeIntervalSince1970: 1_800_000_000)
-        #expect(AccountAI.summary(remote, recordingId: id, now: created) == Summary(
+        let made = AccountAI.summary(remote, recordingId: id, now: created)
+        // `id` is new for every summary (prd.md §5.16), so it is taken from the result.
+        #expect(made == Summary(
             recordingId: id, scene: "meeting", title: "周会", summary: "定了上线时间",
             sections: [SummarySection(heading: "决定", items: ["周五上线"])], todos: [SummaryTodo(text: "写发布说明")],
             tags: ["发布"], people: ["王老师"], outline: [OutlineItem(title: "上线", points: ["周五"])],
-            quotes: ["先上再说"], model: "stand-in", createdAt: created))
+            quotes: ["先上再说"], model: "stand-in", createdAt: created, id: made.id))
 
         let transcript = try decoder.decode(RemoteTranscript.self, from: Data(#"{"recording_id":"0c1d2e3f-0000-4000-8000-0000000000aa","language":"zh","segments":[{"start_ms":1500,"end_ms":3000,"speaker":null,"text":"开始吧"},{"start_ms":0,"end_ms":1500,"speaker":"S1","text":"大家好"}],"speakers":{},"asr_provider":"stand-in","created_at":"2026-11-27T15:00:00+00:00","updated_at":"2026-11-27T15:00:00+00:00"}"#.utf8))
         #expect(AccountAI.segments(transcript) == [TranscriptSegment(startMs: 0, text: "大家好"),

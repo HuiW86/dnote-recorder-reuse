@@ -1021,14 +1021,14 @@ struct RecordingLibraryTests {
         #expect(try lib.summary(recordingId: id) == nil)
 
         let created = Date(timeIntervalSince1970: 1_800_000_000)
-        let first = Summary(
+        var first = Summary(
             recordingId: id, scene: "meeting", title: "周会排期", summary: "下周三上线。",
             sections: [SummarySection(heading: "结论与决定", items: ["下周三上线", "老王负责测试"])],
             todos: [SummaryTodo(text: "老王周二前测完"), SummaryTodo(text: "小李发通知", done: true)],
             tags: ["排期", "上线"], people: ["老王", "小李"],
             outline: [OutlineItem(title: "排期", points: ["周三上线", "周二测完"]), OutlineItem(title: "分工", points: [])],
             quotes: ["那就下周三。"], model: "deepseek-chat", createdAt: created)
-        try lib.saveSummary(first)
+        first.id = try lib.saveSummary(first).id
         #expect(try lib.summary(recordingId: id) == first)
         #expect(try lib.summary(recordingId: id)?.mindMapTopics == first.outline)
         var legacy = first
@@ -1050,7 +1050,11 @@ struct RecordingLibraryTests {
         var second = first
         second.title = "重新生成"
         second.todos = []
-        try lib.saveSummary(second)
+        // Made again: a new id (prd.md §5.16), so review items of the first one are void.
+        let stored = try lib.saveSummary(second)
+        #expect(stored.id != first.id)
+        second.id = stored.id
+        #expect(stored == second)
         #expect(try lib.summary(recordingId: id) == second)
 
         try lib.deleteRecording(id: id)

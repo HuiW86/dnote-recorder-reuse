@@ -453,6 +453,115 @@ private final class CannedReply: URLProtocol {
     override func stopLoading() {}
 }
 
+/// 核对 on the detail page (X23, prd.md §5.16; test-spec.md T-M2-57, T-M2-58): the state and
+/// actions the review screens use. The service is a stub on its own host, never the network.
+@MainActor
+struct ReviewOnDetailTests {
+    private func segments(_ lines: [String]) -> [TranscriptSegment] {
+        lines.enumerated().map { TranscriptSegment(startMs: $0.offset * 1_000, text: $0.element) }
+    }
+
+    /// 「检查术语」: a suggestion becomes an open item; accepting it changes that place only and
+    /// writes the spelling into the glossary.
+    @Test func checkingTermsFlagsAndAcceptingChangesOnePlace() async throws {
+        let f = try await DetailFixture()
+        try f.library.updateGlossary { try $0.addTerm(canonical: "李彬", kind: .person, now: Date()) }
+        try f.library.saveTranscript(Transcript(recordingId: f.recording.id, engine: "t", language: "zh-CN",
+                                                segments: segments(["我问了李斌", "李斌本人也同意"]), createdAt: Date()))
+        let base = HostReply.register(
+            #"{"patches": [{"line": 0, "start": 3, "original": "李斌", "suggested": "李彬", "confidence": "medium"}]}"#)
+        let config = ServiceConfig(baseURL: base, model: "m", apiKey: "")
+        let model = RecordingDetailModel(recordingId: f.recording.id, library: f.library, player: f.player,
+                                         assistant: AssistantConfigSource { config },
+                                         summarizer: Summarizer(client: ChatClient(session: HostReply.session())))
+        #expect(model.canCheckTerms && !model.hasOpenReviewFlags)
+        model.checkTerms()
+        await waitUntil("checked") { !model.isCheckingTerms && model.hasOpenReviewFlags }
+        #expect(model.toast?.text == "1 处待核对")
+        let flag = try #require(model.openReviewFlags.first)
+        #expect(flag.location == .line(0, start: 3, length: 2) && flag.candidates == ["李彬"] && flag.audioMs == 0)
+        #expect(model.canPlaySnippet(flag))
+
+        let places = model.reviewPlaces(for: flag)
+        #expect(places.map(\.pointer.location) == [.line(1, start: 0, length: 2)])
+        #expect(places.allSatisfy { !$0.isSelectedByDefault })
+        model.acceptReview(flag, spelling: " 李彬 ", alsoAt: places.filter(\.isSelectedByDefault))
+        #expect(model.transcript?.segments.map(\.text) == ["我问了李彬", "李斌本人也同意"])
+        #expect(!model.hasOpenReviewFlags && model.reviewFlags.map(\.status) == [.accepted])
+        #expect(model.toast?.text == "已改，已记进词库")
+        #expect(try f.library.glossary().term(canonical: "李彬")?.aliases.map(\.text) == ["李斌"])
+    }
+
+    /// 转写后自动检查术语 follows the setting; a change made without asking can be undone.
+    @Test func autoCheckFollowsTheSettingAndChangesCanBeUndone() async throws {
+        let f = try await DetailFixture()
+        try f.library.updateGlossary { try $0.addTerm(canonical: "李彬", kind: .person, now: Date()) }
+        let base = HostReply.register(
+            #"{"patches": [{"line": 0, "start": 3, "original": "李斌", "suggested": "李彬", "confidence": "high"}]}"#)
+        let config = ServiceConfig(baseURL: base, model: "m", apiKey: "")
+        let preferences = Preferences(defaults: UserDefaults(suiteName: "review-\(UUID().uuidString)")!)
+        #expect(preferences.autoTermCheck)
+        preferences.autoTermCheck = false
+        let model = RecordingDetailModel(recordingId: f.recording.id, library: f.library, player: f.player,
+                                         transcriber: FakeTranscriber(result: .success(segments(["我问了李斌"]))),
+                                         assistant: AssistantConfigSource { config }, preferences: preferences,
+                                         summarizer: Summarizer(client: ChatClient(session: HostReply.session())))
+        model.transcribe()
+        await waitUntil("transcribed") { model.transcript != nil && !model.isTranscribing }
+        #expect(!model.isCheckingTerms && model.reviewFlags.isEmpty)
+        #expect(model.transcript?.segments.map(\.text) == ["我问了李斌"])
+
+        preferences.autoTermCheck = true
+        model.transcribe()
+        await waitUntil("checked") { model.automaticChanges.count == 1 && !model.isCheckingTerms }
+        #expect(model.transcript?.segments.map(\.text) == ["我问了李彬"])
+        #expect(model.transcript?.generation == 2)
+        let change = model.automaticChanges[0]
+        #expect(change.original == "李斌" && change.text == "李彬" && !model.hasOpenReviewFlags)
+        model.undoAutomaticChange(change)
+        #expect(model.transcript?.segments.map(\.text) == ["我问了李斌"])
+        #expect(model.automaticChanges.isEmpty && model.toast?.text == "已恢复原文")
+    }
+
+    /// T-M2-57: names in a new summary that the glossary lacks are open items and gate sharing;
+    /// 「听原声」 only where the name is said and the recording has audio.
+    @Test func unverifiedNamesAfterASummaryGateSharing() async throws {
+        let f = try await DetailFixture()
+        try f.library.saveTranscript(Transcript(recordingId: f.recording.id, engine: "t", language: "zh-CN",
+                                                segments: segments(["开场", "李斌提出"]), createdAt: Date()))
+        let base = HostReply.register(
+            #"{"scene":"meeting","title":"定发布日","summary":"周三发布。","sections":[],"todos":[],"tags":[],"people":["李斌","赵六"]}"#)
+        let config = ServiceConfig(baseURL: base, model: "m", apiKey: "")
+        let model = RecordingDetailModel(recordingId: f.recording.id, library: f.library, player: f.player,
+                                         assistant: AssistantConfigSource { config },
+                                         summarizer: Summarizer(client: ChatClient(session: HostReply.session())))
+        model.summarize()
+        await waitUntil("summarized") { model.summary != nil && !model.isSummarizing }
+        #expect(model.hasOpenReviewFlags)
+        let flags = model.openReviewFlags
+        #expect(flags.map(\.text) == ["李斌", "赵六"] && flags.allSatisfy { $0.kind == .unverifiedName })
+        #expect(flags.map(\.audioMs) == [1_000, nil])
+        #expect(model.canPlaySnippet(flags[0]) && !model.canPlaySnippet(flags[1]))
+
+        model.playSnippet(for: flags[0])
+        await waitUntil("playing the snippet") { model.isPlaying }
+        f.player.volume = 0
+        #expect(f.player.snippetEnd != nil)
+        f.player.stop()
+
+        model.keepReview(flags[0])
+        #expect(model.toast?.text == "已保留原词，已记进词库")
+        #expect(try f.library.glossary().term(canonical: "李斌")?.kind == .person)
+        model.dismissReview(flags[1])
+        #expect(!model.hasOpenReviewFlags)
+
+        // A recording without audio has no 「听原声」; the list works the same.
+        let text = try #require(try f.library.addTextRecording(text: "李斌提出", title: "笔记", startedAt: Date()))
+        let textModel = RecordingDetailModel(recordingId: text.id, library: f.library, player: f.player)
+        #expect(!textModel.canPlaySnippet(flags[0]))
+    }
+}
+
 /// 逐句润色 (#75) and 单句循环 (X20) on the detail page.
 @MainActor
 struct PolishAndLoopTests {

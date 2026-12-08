@@ -1,6 +1,7 @@
 import AIRoute
 import Assistant
 import Foundation
+import Glossary
 import Library
 import Observation
 import os
@@ -28,6 +29,7 @@ public final class AutoProcessor {
     @ObservationIgnored private let transcriberSource: @MainActor () -> (any SpeechTranscribing)?
     @ObservationIgnored private let assistant: AssistantConfigSource?
     @ObservationIgnored private let summarizer: Summarizer
+    @ObservationIgnored private let termCorrector: TermCorrector
     @ObservationIgnored private let jobs: TranscriptionJobs
     @ObservationIgnored private let diagnostics: DiagnosticLog?
     @ObservationIgnored private let log = Logger(subsystem: "revive", category: "AutoProcess")
@@ -40,12 +42,14 @@ public final class AutoProcessor {
     public init(library: RecordingLibrary, preferences: Preferences,
                 transcriberSource: @escaping @MainActor () -> (any SpeechTranscribing)?,
                 assistant: AssistantConfigSource?, summarizer: Summarizer = Summarizer(),
-                jobs: TranscriptionJobs = .shared, diagnostics: DiagnosticLog? = nil) {
+                termCorrector: TermCorrector? = nil, jobs: TranscriptionJobs = .shared,
+                diagnostics: DiagnosticLog? = nil) {
         self.library = library
         self.preferences = preferences
         self.transcriberSource = transcriberSource
         self.assistant = assistant
         self.summarizer = summarizer
+        self.termCorrector = termCorrector ?? TermCorrector(client: summarizer.client)
         self.jobs = jobs
         self.diagnostics = diagnostics
     }
@@ -111,6 +115,7 @@ public final class AutoProcessor {
         guard var recording = try? library.recording(id: id), recording.trashedAt == nil else { return }
         if (try? library.transcript(recordingId: id)) == nil, recording.hasAudio {
             guard await transcribe(recording) else { return }
+            if let stored = try? library.transcript(recordingId: id) { await checkTerms(stored) }
         }
         guard (try? library.summary(recordingId: id)) == nil,
               let transcript = try? library.transcript(recordingId: id),
@@ -142,16 +147,33 @@ public final class AutoProcessor {
         var succeeded = false
         defer { jobs.end(recording.id, succeeded: succeeded) }
         do {
-            // Same language and 纠错词库 as the recording page's "转成文字".
-            let segments = library.corrected(try await transcriber.transcribe(recording, language: "zh-CN"))
-            try library.saveTranscript(Transcript(recordingId: recording.id, engine: transcriber.engineName,
-                                                  language: "zh-CN", segments: segments, createdAt: Date()))
+            // Same language and 纠错词库 as the recording page's "转成文字"; each forced
+            // replacement is recorded so it can be undone (prd.md §5.16).
+            let corrected = library.correctedTracked(try await transcriber.transcribe(recording, language: "zh-CN"))
+            let stored = try library.saveTranscript(
+                Transcript(recordingId: recording.id, engine: transcriber.engineName, language: "zh-CN",
+                           segments: corrected.segments, createdAt: Date()),
+                automatic: corrected.automatic)
             succeeded = true
-            diagnostics?.add("auto", "transcribed, \(segments.count) lines, \(transcriber.engineName)")
+            diagnostics?.add("auto", "transcribed, \(stored.segments.count) lines, \(transcriber.engineName)")
         } catch {
             diagnostics?.add("auto", "transcription failed: \(Self.describe(error))")
         }
         return succeeded
+    }
+
+    /// 转写后自动检查术语 (X23), when the user left it on and has a service. A failure is logged
+    /// only: the transcript is stored either way.
+    private func checkTerms(_ transcript: Transcript) async {
+        guard preferences.autoTermCheck, let config = assistant?.current() else { return }
+        do {
+            let outcome = try await TermCheck.run(transcript, library: library, corrector: termCorrector, config: config)
+            if outcome.requests > 0 {
+                diagnostics?.add("auto", "terms checked, \(outcome.applied) changed, \(outcome.suggestions) to review")
+            }
+        } catch {
+            diagnostics?.add("auto", "term check failed: \(Self.describe(error))")
+        }
     }
 
     private func summarize(_ recording: Recording, transcript: Transcript, config: ServiceConfig) async {
@@ -161,7 +183,9 @@ public final class AutoProcessor {
             let draft = try await summarizer.summarize(transcript: Summarizer.material(from: transcript),
                                                        durationMs: recording.durationMs, config: config,
                                                        fixedScene: nil)
-            let stored = try library.saveSummary(draft.record(recordingId: recording.id))
+            // T-M2-57: names in it that the glossary does not have wait for a person, stored
+            // with the summary in one transaction.
+            let stored = try library.saveSummary(draft.record(recordingId: recording.id), flaggingNames: true)
             // The summary's title becomes the recording's unless the user renamed it (G1, X6) or
             // turned 生成纪要时自动更新名称 off.
             if preferences.autoTitleOnSummary { _ = try library.applyAITitle(id: recording.id, stored.title) }
