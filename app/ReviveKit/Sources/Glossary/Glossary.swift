@@ -78,6 +78,22 @@ public struct GlossaryTerm: Codable, Equatable, Identifiable, Sendable {
         self.updatedAt = updatedAt ?? createdAt
         self.aliases = aliases
     }
+
+    /// 已确认词条 (ADR-015 item 8, prd.md §5.15): a term whose spelling someone chose on purpose.
+    /// Either the user confirmed it at least once (`confirmedCount > 0`), or the user put it in:
+    /// added by hand or imported from a pack. A term from an automatic step is not confirmed until
+    /// the user confirms it: `learned` (`Correction.between` guessed where the change was) and
+    /// `legacy` (the old 纠错词库 learned its rows the same way). A legacy alias still replaces
+    /// what it replaced before (`forceReplace`); only new AI changes to such a term wait for a
+    /// person. Only a confirmed term may be written into a transcript by the AI adjudication
+    /// without a person looking (`TermCorrector`).
+    public var isConfirmed: Bool {
+        if confirmedCount > 0 { return true }
+        switch source {
+        case .manual, .imported: return true
+        case .learned, .legacy: return false
+        }
+    }
 }
 
 /// The rejections after which an alias stops being force-replaced (prd.md §5.15).

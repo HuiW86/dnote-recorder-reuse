@@ -1,0 +1,1025 @@
+{
+  "terms": [
+    {
+      "canonical": "领英",
+      "kind": "term",
+      "note": "职场社交平台",
+      "source": "manual",
+      "confirmedCount": 0
+    },
+    {
+      "canonical": "Claude",
+      "kind": "term",
+      "note": "AI 模型",
+      "source": "imported",
+      "confirmedCount": 0
+    },
+    {
+      "canonical": "聚合平台",
+      "kind": "term",
+      "note": null,
+      "source": "learned",
+      "confirmedCount": 0
+    },
+    {
+      "canonical": "沉没成本",
+      "kind": "term",
+      "note": "",
+      "source": "learned",
+      "confirmedCount": 1
+    },
+    {
+      "canonical": "章经",
+      "kind": "person",
+      "note": "设计组同事",
+      "source": "legacy",
+      "confirmedCount": 0
+    },
+    {
+      "canonical": "张静",
+      "kind": "person",
+      "note": null,
+      "source": "learned",
+      "confirmedCount": 0
+    },
+    {
+      "canonical": "Kilo",
+      "kind": "term",
+      "note": null,
+      "source": "manual",
+      "confirmedCount": 0
+    },
+    {
+      "canonical": "Kilo",
+      "kind": "term",
+      "note": null,
+      "source": "manual",
+      "confirmedCount": 0
+    }
+  ],
+  "cases": [
+    {
+      "name": "same word twice in a line",
+      "lines": [
+        "今天先过一下进度。",
+        "李斌说要找李斌对一下。",
+        "好的。"
+      ],
+      "spots": [
+        {
+          "line": 1,
+          "start": 0,
+          "original": "李斌",
+          "candidates": [
+            "领英"
+          ]
+        },
+        {
+          "line": 1,
+          "start": 5,
+          "original": "李斌",
+          "candidates": [
+            "领英"
+          ]
+        }
+      ],
+      "replies": [
+        "{\"patches\": [{\"line\": 1, \"start\": 0, \"original\": \"李斌\", \"suggested\": \"领英\", \"confidence\": \"high\"}]}"
+      ],
+      "messages": [
+        "文字稿片段：\n{\"line\": 0, \"text\": \"今天先过一下进度。\"}\n{\"line\": 1, \"text\": \"李斌说要找李斌对一下。\"}\n{\"line\": 2, \"text\": \"好的。\"}\n\n要判断的位置：\n{\"line\": 1, \"start\": 0, \"original\": \"李斌\", \"candidates\": [\"领英\"]}\n{\"line\": 1, \"start\": 5, \"original\": \"李斌\", \"candidates\": [\"领英\"]}\n\n候选词条：\n{\"canonical\": \"领英\", \"kind\": \"term\", \"note\": \"职场社交平台\"}"
+      ],
+      "result": {
+        "lines": [
+          "今天先过一下进度。",
+          "领英说要找李斌对一下。",
+          "好的。"
+        ],
+        "applied": [
+          {
+            "line": 1,
+            "start": 0,
+            "original": "李斌",
+            "suggested": "领英",
+            "confidence": "high"
+          }
+        ],
+        "suggestions": [],
+        "unreadReplies": 0
+      }
+    },
+    {
+      "name": "every rule",
+      "lines": [
+        "开场。",
+        "我们用 cloud 写了就和平台的方案。",
+        "这是沉默的投入，章静负责。",
+        "跟张经确认。",
+        "无关的一句。",
+        "无关的一句。",
+        "无关的一句。",
+        "无关的一句。",
+        "无关的一句。",
+        "无关的一句。",
+        "最后 cloud 一下。"
+      ],
+      "spots": [
+        {
+          "line": 1,
+          "start": 4,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 1,
+          "start": 12,
+          "original": "就和平台",
+          "candidates": [
+            "聚合平台"
+          ]
+        },
+        {
+          "line": 2,
+          "start": 2,
+          "original": "沉默的投入",
+          "candidates": [
+            "沉没成本"
+          ]
+        },
+        {
+          "line": 2,
+          "start": 8,
+          "original": "章静",
+          "candidates": [
+            "章经",
+            "张静"
+          ]
+        },
+        {
+          "line": 3,
+          "start": 1,
+          "original": "张经",
+          "candidates": [
+            "章经"
+          ]
+        },
+        {
+          "line": 10,
+          "start": 3,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        }
+      ],
+      "replies": [
+        "<think>先想想 {不是答案}</think>{\"patches\": [{\"line\": 1, \"start\": 4, \"original\": \"cloud\", \"suggested\": \"Claude\", \"confidence\": \"high\"}, {\"line\": 1, \"start\": 12, \"original\": \"就和平台\", \"suggested\": \"聚合平台\", \"confidence\": \"high\"}, {\"line\": 2, \"start\": 2, \"original\": \"沉默的投入\", \"suggested\": \"沉没成本\", \"confidence\": \"high\"}, {\"line\": 2, \"start\": 8, \"original\": \"章静\", \"suggested\": \"章经\", \"confidence\": \"high\"}, {\"line\": 2, \"start\": 8, \"original\": \"章静\", \"suggested\": \"张静\", \"confidence\": \"low\"}, {\"line\": 3, \"start\": 1, \"original\": \"张经\", \"suggested\": \"章经\", \"confidence\": \"high\"}, {\"line\": 3, \"start\": 1, \"original\": \"张经\", \"suggested\": \"章经\", \"confidence\": \"medium\"}, {\"line\": 10, \"start\": 3, \"original\": \"cloud\", \"suggested\": \"Cloud\", \"confidence\": \"high\"}, {\"line\": 10, \"start\": 4, \"original\": \"cloud\", \"suggested\": \"Claude\", \"confidence\": \"high\"}, {\"line\": 7, \"start\": 0, \"original\": \"无关\", \"suggested\": \"Claude\", \"confidence\": \"high\"}, {\"line\": 4, \"start\": 0, \"original\": \"无关\", \"suggested\": \"Claude\", \"confidence\": \"high\"}, {\"line\": \"10\", \"start\": 3, \"original\": \"cloud\", \"suggested\": \"Claude\", \"confidence\": \"high\"}, {\"line\": 10, \"start\": 3, \"original\": \"cloud\", \"suggested\": \"cloud\", \"confidence\": \"high\"}, {\"line\": 10, \"start\": 3, \"original\": \"cloud\"}, \"不是对象\", {\"line\": 10, \"start\": 3, \"original\": \"cloud\", \"suggested\": \"Claude\", \"confidence\": \"certain\"}]}"
+      ],
+      "messages": [
+        "文字稿片段：\n{\"line\": 0, \"text\": \"开场。\"}\n{\"line\": 1, \"text\": \"我们用 cloud 写了就和平台的方案。\"}\n{\"line\": 2, \"text\": \"这是沉默的投入，章静负责。\"}\n{\"line\": 3, \"text\": \"跟张经确认。\"}\n{\"line\": 4, \"text\": \"无关的一句。\"}\n{\"line\": 5, \"text\": \"无关的一句。\"}\n{\"line\": 8, \"text\": \"无关的一句。\"}\n{\"line\": 9, \"text\": \"无关的一句。\"}\n{\"line\": 10, \"text\": \"最后 cloud 一下。\"}\n\n要判断的位置：\n{\"line\": 1, \"start\": 4, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n{\"line\": 1, \"start\": 12, \"original\": \"就和平台\", \"candidates\": [\"聚合平台\"]}\n{\"line\": 2, \"start\": 2, \"original\": \"沉默的投入\", \"candidates\": [\"沉没成本\"]}\n{\"line\": 2, \"start\": 8, \"original\": \"章静\", \"candidates\": [\"章经\", \"张静\"]}\n{\"line\": 3, \"start\": 1, \"original\": \"张经\", \"candidates\": [\"章经\"]}\n{\"line\": 10, \"start\": 3, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n\n候选词条：\n{\"canonical\": \"Claude\", \"kind\": \"term\", \"note\": \"AI 模型\"}\n{\"canonical\": \"聚合平台\", \"kind\": \"term\"}\n{\"canonical\": \"沉没成本\", \"kind\": \"term\"}\n{\"canonical\": \"章经\", \"kind\": \"person\", \"note\": \"设计组同事\"}\n{\"canonical\": \"张静\", \"kind\": \"person\"}"
+      ],
+      "result": {
+        "lines": [
+          "开场。",
+          "我们用 Claude 写了就和平台的方案。",
+          "这是沉没成本，章静负责。",
+          "跟张经确认。",
+          "无关的一句。",
+          "无关的一句。",
+          "无关的一句。",
+          "无关的一句。",
+          "无关的一句。",
+          "无关的一句。",
+          "最后 cloud 一下。"
+        ],
+        "applied": [
+          {
+            "line": 1,
+            "start": 4,
+            "original": "cloud",
+            "suggested": "Claude",
+            "confidence": "high"
+          },
+          {
+            "line": 2,
+            "start": 2,
+            "original": "沉默的投入",
+            "suggested": "沉没成本",
+            "confidence": "high"
+          }
+        ],
+        "suggestions": [
+          {
+            "line": 1,
+            "start": 13,
+            "original": "就和平台",
+            "suggested": "聚合平台",
+            "confidence": "high"
+          },
+          {
+            "line": 3,
+            "start": 1,
+            "original": "张经",
+            "suggested": "章经",
+            "confidence": "medium"
+          },
+          {
+            "line": 10,
+            "start": 3,
+            "original": "cloud",
+            "suggested": "Claude",
+            "confidence": "low"
+          }
+        ],
+        "unreadReplies": 0
+      }
+    },
+    {
+      "name": "an unreadable reply changes nothing",
+      "lines": [
+        "我们用 cloud 写。"
+      ],
+      "spots": [
+        {
+          "line": 0,
+          "start": 4,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        }
+      ],
+      "replies": [
+        "好的，我改成了 Claude。"
+      ],
+      "messages": [
+        "文字稿片段：\n{\"line\": 0, \"text\": \"我们用 cloud 写。\"}\n\n要判断的位置：\n{\"line\": 0, \"start\": 4, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n\n候选词条：\n{\"canonical\": \"Claude\", \"kind\": \"term\", \"note\": \"AI 模型\"}"
+      ],
+      "result": {
+        "lines": [
+          "我们用 cloud 写。"
+        ],
+        "applied": [],
+        "suggestions": [],
+        "unreadReplies": 1
+      }
+    },
+    {
+      "name": "a reply without patches changes nothing",
+      "lines": [
+        "我们用 cloud 写。"
+      ],
+      "spots": [
+        {
+          "line": 0,
+          "start": 4,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        }
+      ],
+      "replies": [
+        "{\"changes\": [{\"line\": 0}]}"
+      ],
+      "messages": [
+        "文字稿片段：\n{\"line\": 0, \"text\": \"我们用 cloud 写。\"}\n\n要判断的位置：\n{\"line\": 0, \"start\": 4, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n\n候选词条：\n{\"canonical\": \"Claude\", \"kind\": \"term\", \"note\": \"AI 模型\"}"
+      ],
+      "result": {
+        "lines": [
+          "我们用 cloud 写。"
+        ],
+        "applied": [],
+        "suggestions": [],
+        "unreadReplies": 1
+      }
+    },
+    {
+      "name": "two requests",
+      "lines": [
+        "第0句 cloud",
+        "第1句 cloud",
+        "第2句 cloud",
+        "第3句 cloud",
+        "第4句 cloud",
+        "第5句 cloud",
+        "第6句 cloud",
+        "第7句 cloud",
+        "第8句 cloud",
+        "第9句 cloud",
+        "第10句 cloud",
+        "第11句 cloud",
+        "第12句 cloud",
+        "第13句 cloud",
+        "第14句 cloud",
+        "第15句 cloud",
+        "第16句 cloud",
+        "第17句 cloud",
+        "第18句 cloud",
+        "第19句 cloud",
+        "第20句 cloud",
+        "第21句 cloud",
+        "第22句 cloud",
+        "第23句 cloud",
+        "第24句 cloud",
+        "第25句 cloud",
+        "第26句 cloud",
+        "第27句 cloud",
+        "第28句 cloud",
+        "第29句 cloud",
+        "第30句 cloud",
+        "第31句 cloud"
+      ],
+      "spots": [
+        {
+          "line": 0,
+          "start": 4,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 1,
+          "start": 4,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 2,
+          "start": 4,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 3,
+          "start": 4,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 4,
+          "start": 4,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 5,
+          "start": 4,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 6,
+          "start": 4,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 7,
+          "start": 4,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 8,
+          "start": 4,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 9,
+          "start": 4,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 10,
+          "start": 5,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 11,
+          "start": 5,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 12,
+          "start": 5,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 13,
+          "start": 5,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 14,
+          "start": 5,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 15,
+          "start": 5,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 16,
+          "start": 5,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 17,
+          "start": 5,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 18,
+          "start": 5,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 19,
+          "start": 5,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 20,
+          "start": 5,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 21,
+          "start": 5,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 22,
+          "start": 5,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 23,
+          "start": 5,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 24,
+          "start": 5,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 25,
+          "start": 5,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 26,
+          "start": 5,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 27,
+          "start": 5,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 28,
+          "start": 5,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 29,
+          "start": 5,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 30,
+          "start": 5,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        },
+        {
+          "line": 31,
+          "start": 5,
+          "original": "cloud",
+          "candidates": [
+            "Claude"
+          ]
+        }
+      ],
+      "replies": [
+        "{\"patches\": [{\"line\": 0, \"start\": 4, \"original\": \"cloud\", \"suggested\": \"Claude\", \"confidence\": \"high\"}, {\"line\": 31, \"start\": 5, \"original\": \"cloud\", \"suggested\": \"Claude\", \"confidence\": \"high\"}]}",
+        "{"
+      ],
+      "messages": [
+        "文字稿片段：\n{\"line\": 0, \"text\": \"第0句 cloud\"}\n{\"line\": 1, \"text\": \"第1句 cloud\"}\n{\"line\": 2, \"text\": \"第2句 cloud\"}\n{\"line\": 3, \"text\": \"第3句 cloud\"}\n{\"line\": 4, \"text\": \"第4句 cloud\"}\n{\"line\": 5, \"text\": \"第5句 cloud\"}\n{\"line\": 6, \"text\": \"第6句 cloud\"}\n{\"line\": 7, \"text\": \"第7句 cloud\"}\n{\"line\": 8, \"text\": \"第8句 cloud\"}\n{\"line\": 9, \"text\": \"第9句 cloud\"}\n{\"line\": 10, \"text\": \"第10句 cloud\"}\n{\"line\": 11, \"text\": \"第11句 cloud\"}\n{\"line\": 12, \"text\": \"第12句 cloud\"}\n{\"line\": 13, \"text\": \"第13句 cloud\"}\n{\"line\": 14, \"text\": \"第14句 cloud\"}\n{\"line\": 15, \"text\": \"第15句 cloud\"}\n{\"line\": 16, \"text\": \"第16句 cloud\"}\n{\"line\": 17, \"text\": \"第17句 cloud\"}\n{\"line\": 18, \"text\": \"第18句 cloud\"}\n{\"line\": 19, \"text\": \"第19句 cloud\"}\n{\"line\": 20, \"text\": \"第20句 cloud\"}\n{\"line\": 21, \"text\": \"第21句 cloud\"}\n{\"line\": 22, \"text\": \"第22句 cloud\"}\n{\"line\": 23, \"text\": \"第23句 cloud\"}\n{\"line\": 24, \"text\": \"第24句 cloud\"}\n{\"line\": 25, \"text\": \"第25句 cloud\"}\n{\"line\": 26, \"text\": \"第26句 cloud\"}\n{\"line\": 27, \"text\": \"第27句 cloud\"}\n{\"line\": 28, \"text\": \"第28句 cloud\"}\n{\"line\": 29, \"text\": \"第29句 cloud\"}\n{\"line\": 30, \"text\": \"第30句 cloud\"}\n{\"line\": 31, \"text\": \"第31句 cloud\"}\n\n要判断的位置：\n{\"line\": 0, \"start\": 4, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n{\"line\": 1, \"start\": 4, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n{\"line\": 2, \"start\": 4, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n{\"line\": 3, \"start\": 4, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n{\"line\": 4, \"start\": 4, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n{\"line\": 5, \"start\": 4, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n{\"line\": 6, \"start\": 4, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n{\"line\": 7, \"start\": 4, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n{\"line\": 8, \"start\": 4, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n{\"line\": 9, \"start\": 4, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n{\"line\": 10, \"start\": 5, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n{\"line\": 11, \"start\": 5, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n{\"line\": 12, \"start\": 5, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n{\"line\": 13, \"start\": 5, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n{\"line\": 14, \"start\": 5, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n{\"line\": 15, \"start\": 5, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n{\"line\": 16, \"start\": 5, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n{\"line\": 17, \"start\": 5, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n{\"line\": 18, \"start\": 5, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n{\"line\": 19, \"start\": 5, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n{\"line\": 20, \"start\": 5, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n{\"line\": 21, \"start\": 5, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n{\"line\": 22, \"start\": 5, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n{\"line\": 23, \"start\": 5, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n{\"line\": 24, \"start\": 5, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n{\"line\": 25, \"start\": 5, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n{\"line\": 26, \"start\": 5, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n{\"line\": 27, \"start\": 5, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n{\"line\": 28, \"start\": 5, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n{\"line\": 29, \"start\": 5, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n\n候选词条：\n{\"canonical\": \"Claude\", \"kind\": \"term\", \"note\": \"AI 模型\"}",
+        "文字稿片段：\n{\"line\": 28, \"text\": \"第28句 cloud\"}\n{\"line\": 29, \"text\": \"第29句 cloud\"}\n{\"line\": 30, \"text\": \"第30句 cloud\"}\n{\"line\": 31, \"text\": \"第31句 cloud\"}\n\n要判断的位置：\n{\"line\": 30, \"start\": 5, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n{\"line\": 31, \"start\": 5, \"original\": \"cloud\", \"candidates\": [\"Claude\"]}\n\n候选词条：\n{\"canonical\": \"Claude\", \"kind\": \"term\", \"note\": \"AI 模型\"}"
+      ],
+      "result": {
+        "lines": [
+          "第0句 Claude",
+          "第1句 cloud",
+          "第2句 cloud",
+          "第3句 cloud",
+          "第4句 cloud",
+          "第5句 cloud",
+          "第6句 cloud",
+          "第7句 cloud",
+          "第8句 cloud",
+          "第9句 cloud",
+          "第10句 cloud",
+          "第11句 cloud",
+          "第12句 cloud",
+          "第13句 cloud",
+          "第14句 cloud",
+          "第15句 cloud",
+          "第16句 cloud",
+          "第17句 cloud",
+          "第18句 cloud",
+          "第19句 cloud",
+          "第20句 cloud",
+          "第21句 cloud",
+          "第22句 cloud",
+          "第23句 cloud",
+          "第24句 cloud",
+          "第25句 cloud",
+          "第26句 cloud",
+          "第27句 cloud",
+          "第28句 cloud",
+          "第29句 cloud",
+          "第30句 cloud",
+          "第31句 cloud"
+        ],
+        "applied": [
+          {
+            "line": 0,
+            "start": 4,
+            "original": "cloud",
+            "suggested": "Claude",
+            "confidence": "high"
+          }
+        ],
+        "suggestions": [],
+        "unreadReplies": 1
+      }
+    },
+    {
+      "name": "a legacy term waits for a person",
+      "lines": [
+        "跟张经确认。"
+      ],
+      "spots": [
+        {
+          "line": 0,
+          "start": 1,
+          "original": "张经",
+          "candidates": [
+            "章经"
+          ]
+        }
+      ],
+      "replies": [
+        "{\"patches\": [{\"line\": 0, \"start\": 1, \"original\": \"张经\", \"suggested\": \"章经\", \"confidence\": \"high\"}]}"
+      ],
+      "messages": [
+        "文字稿片段：\n{\"line\": 0, \"text\": \"跟张经确认。\"}\n\n要判断的位置：\n{\"line\": 0, \"start\": 1, \"original\": \"张经\", \"candidates\": [\"章经\"]}\n\n候选词条：\n{\"canonical\": \"章经\", \"kind\": \"person\", \"note\": \"设计组同事\"}"
+      ],
+      "result": {
+        "lines": [
+          "跟张经确认。"
+        ],
+        "applied": [],
+        "suggestions": [
+          {
+            "line": 0,
+            "start": 1,
+            "original": "张经",
+            "suggested": "章经",
+            "confidence": "high"
+          }
+        ],
+        "unreadReplies": 0
+      }
+    },
+    {
+      "name": "two spellings equal as Swift strings",
+      "lines": [
+        "kilo 来了"
+      ],
+      "spots": [
+        {
+          "line": 0,
+          "start": 0,
+          "original": "kilo",
+          "candidates": [
+            "Kilo",
+            "Kilo"
+          ]
+        }
+      ],
+      "replies": [
+        "{\"patches\": [{\"line\": 0, \"start\": 0, \"original\": \"kilo\", \"suggested\": \"Kilo\", \"confidence\": \"high\"}, {\"line\": 0, \"start\": 0, \"original\": \"kilo\", \"suggested\": \"Kilo\", \"confidence\": \"high\"}]}"
+      ],
+      "messages": [
+        "文字稿片段：\n{\"line\": 0, \"text\": \"kilo 来了\"}\n\n要判断的位置：\n{\"line\": 0, \"start\": 0, \"original\": \"kilo\", \"candidates\": [\"Kilo\", \"Kilo\"]}\n\n候选词条：\n{\"canonical\": \"Kilo\", \"kind\": \"term\"}\n{\"canonical\": \"Kilo\", \"kind\": \"term\"}"
+      ],
+      "result": {
+        "lines": [
+          "kilo 来了"
+        ],
+        "applied": [],
+        "suggestions": [],
+        "unreadReplies": 0
+      }
+    }
+  ],
+  "parse": [
+    {
+      "reply": "{\"patches\": []}",
+      "patches": []
+    },
+    {
+      "reply": "{\"patches\": [{\"line\": 0, \"start\": 0, \"original\": \"a\", \"suggested\": \"b\"}]}",
+      "patches": [
+        {
+          "line": 0,
+          "start": 0,
+          "original": "a",
+          "suggested": "b",
+          "confidence": null
+        }
+      ]
+    },
+    {
+      "reply": "{\"patches\": [{\"line\": 0, \"start\": 0.0, \"original\": \"a\", \"suggested\": \"b\"}]}",
+      "patches": [
+        {
+          "line": 0,
+          "start": null,
+          "original": "a",
+          "suggested": "b",
+          "confidence": null
+        }
+      ]
+    },
+    {
+      "reply": "{\"patches\": [{\"line\": 1.0, \"start\": 1e0, \"original\": \"a\", \"suggested\": \"b\"}]}",
+      "patches": [
+        {
+          "line": null,
+          "start": null,
+          "original": "a",
+          "suggested": "b",
+          "confidence": null
+        }
+      ]
+    },
+    {
+      "reply": "{\"patches\": [{\"line\": 0, \"start\": 1E2, \"original\": \"a\", \"suggested\": \"b\"}]}",
+      "patches": [
+        {
+          "line": 0,
+          "start": null,
+          "original": "a",
+          "suggested": "b",
+          "confidence": null
+        }
+      ]
+    },
+    {
+      "reply": "{\"patches\": [{\"line\": -0, \"start\": 2.5e-1, \"original\": \"a\", \"suggested\": \"b\"}]}",
+      "patches": [
+        {
+          "line": 0,
+          "start": null,
+          "original": "a",
+          "suggested": "b",
+          "confidence": null
+        }
+      ]
+    },
+    {
+      "reply": "{\"patches\": [{\"line\": 00, \"start\": 0, \"original\": \"a\", \"suggested\": \"b\"}]}",
+      "patches": null
+    },
+    {
+      "reply": "{\"patches\": [{\"line\": +1, \"start\": 0, \"original\": \"a\", \"suggested\": \"b\"}]}",
+      "patches": null
+    },
+    {
+      "reply": "{\"patches\": [{\"line\": 1., \"start\": 0, \"original\": \"a\", \"suggested\": \"b\"}]}",
+      "patches": null
+    },
+    {
+      "reply": "{\"patches\": [{\"line\": .5, \"start\": 0, \"original\": \"a\", \"suggested\": \"b\"}]}",
+      "patches": null
+    },
+    {
+      "reply": "{\"patches\": [{\"line\": 0, \"start\": 9223372036854775807, \"original\": \"a\", \"suggested\": \"b\"}]}",
+      "patches": [
+        {
+          "line": 0,
+          "start": 9223372036854775807,
+          "original": "a",
+          "suggested": "b",
+          "confidence": null
+        }
+      ]
+    },
+    {
+      "reply": "{\"patches\": [{\"line\": 0, \"start\": 9223372036854775808, \"original\": \"a\", \"suggested\": \"b\"}]}",
+      "patches": [
+        {
+          "line": 0,
+          "start": null,
+          "original": "a",
+          "suggested": "b",
+          "confidence": null
+        }
+      ]
+    },
+    {
+      "reply": "{\"patches\": [{\"line\": -9223372036854775808, \"start\": -9223372036854775809, \"original\": \"a\", \"suggested\": \"b\"}]}",
+      "patches": [
+        {
+          "line": -9223372036854775808,
+          "start": null,
+          "original": "a",
+          "suggested": "b",
+          "confidence": null
+        }
+      ]
+    },
+    {
+      "reply": "{\"patches\": [{\"line\": 0, \"start\": 99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999, \"original\": \"a\", \"suggested\": \"b\"}]}",
+      "patches": [
+        {
+          "line": 0,
+          "start": null,
+          "original": "a",
+          "suggested": "b",
+          "confidence": null
+        }
+      ]
+    },
+    {
+      "reply": "{\"patches\": [{\"line\": true, \"start\": null, \"original\": \"a\", \"suggested\": \"b\"}]}",
+      "patches": [
+        {
+          "line": null,
+          "start": null,
+          "original": "a",
+          "suggested": "b",
+          "confidence": null
+        }
+      ]
+    },
+    {
+      "reply": "{\"patches\": [{\"line\": 0, \"start\": \"0\", \"original\": 1, \"suggested\": [\"b\"], \"confidence\": {}}]}",
+      "patches": [
+        {
+          "line": 0,
+          "start": null,
+          "original": null,
+          "suggested": null,
+          "confidence": null
+        }
+      ]
+    },
+    {
+      "reply": "{\"patches\": [{\"line\": 0, \"line\": 1, \"start\": 0, \"original\": \"a\", \"suggested\": \"b\"}]}",
+      "patches": null
+    },
+    {
+      "reply": "{\"patches\": [{\"line\": 0, \"start\": 0, \"original\": \"a\", \"suggested\": \"b\", \"confidence\": \"high\", \"confidence\": \"low\"}]}",
+      "patches": null
+    },
+    {
+      "reply": "{\"patches\": [], \"patches\": []}",
+      "patches": null
+    },
+    {
+      "reply": "{\"patches\": [], \"x\": {\"a\": 1, \"a\": 1}}",
+      "patches": null
+    },
+    {
+      "reply": "{\"patches\": [], \"K\": 1, \"\\u212a\": 2, \"é\": 3, \"e\\u0301\": 4}",
+      "patches": []
+    },
+    {
+      "reply": "{\"patches\": [], \"K\": 1, \"K\": 2, \"é\": 3, \"é\": 4}",
+      "patches": []
+    },
+    {
+      "reply": "{\"patches\": [{\"line\": 0, \"start\": 0, \"original\": \"Kilo\", \"suggested\": \"Kilo\"}]}",
+      "patches": [
+        {
+          "line": 0,
+          "start": 0,
+          "original": "Kilo",
+          "suggested": "Kilo",
+          "confidence": null
+        }
+      ]
+    },
+    {
+      "reply": "{\"patches\": [], \"x\": NaN}",
+      "patches": null
+    },
+    {
+      "reply": "{\"patches\": [], \"x\": Infinity}",
+      "patches": null
+    },
+    {
+      "reply": "{\"patches\": [], \"x\": -Infinity}",
+      "patches": null
+    },
+    {
+      "reply": "{\"patches\": [],}",
+      "patches": null
+    },
+    {
+      "reply": "{\"patches\": [1,]}",
+      "patches": null
+    },
+    {
+      "reply": "{\"patches\": []} {\"x\": 1}",
+      "patches": null
+    },
+    {
+      "reply": "{'patches': []}",
+      "patches": null
+    },
+    {
+      "reply": "{\"patches\": []}",
+      "patches": null
+    },
+    {
+      "reply": "{\"patches\": [{\"original\": \"a\u0001b\"}]}",
+      "patches": null
+    },
+    {
+      "reply": "{\"patches\": [{\"original\": \"a\\u0001b\\/\\u00E9\\t\"}]}",
+      "patches": [
+        {
+          "line": null,
+          "start": null,
+          "original": "a\u0001b/é\t",
+          "suggested": null,
+          "confidence": null
+        }
+      ]
+    },
+    {
+      "reply": "{\"patches\": [{\"original\": \"\\x41\"}]}",
+      "patches": null
+    },
+    {
+      "reply": "{\"patches\": [{\"original\": \"\\u12\"}]}",
+      "patches": null
+    },
+    {
+      "reply": "{\"patches\": [{\"original\": \"\\ud83d\\ude00\"}]}",
+      "patches": [
+        {
+          "line": null,
+          "start": null,
+          "original": "😀",
+          "suggested": null,
+          "confidence": null
+        }
+      ]
+    },
+    {
+      "reply": "{\"patches\": [{\"original\": \"\\ud83d\"}]}",
+      "patches": null
+    },
+    {
+      "reply": "{\"patches\": [{\"original\": \"\\ude00\"}]}",
+      "patches": null
+    },
+    {
+      "reply": "{\"patches\": [{\"original\": \"\\ud83d\\u0041\"}]}",
+      "patches": null
+    },
+    {
+      "reply": "{\"patches\": [], \"\\udc00\": 1}",
+      "patches": null
+    },
+    {
+      "reply": "{\"patches\": [], \"x\": [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}",
+      "patches": []
+    },
+    {
+      "reply": "{\"patches\": [], \"x\": [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}",
+      "patches": null
+    },
+    {
+      "reply": "{\"patches\": [], \"x\": [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}",
+      "patches": null
+    },
+    {
+      "reply": "好的 <think>{\"patches\": [1]}</think> {\"patches\": [7]} 完",
+      "patches": [
+        {
+          "line": null,
+          "start": null,
+          "original": null,
+          "suggested": null,
+          "confidence": null
+        }
+      ]
+    },
+    {
+      "reply": "{\"patches\": {\"line\": 0}}",
+      "patches": null
+    },
+    {
+      "reply": "{\"Patches\": []}",
+      "patches": null
+    }
+  ]
+}
