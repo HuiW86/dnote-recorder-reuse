@@ -15,7 +15,7 @@ enum Route: Hashable {
     case trash
     /// 设置 → AI 服务 (features.md X11).
     case assistant
-    /// 设置 → 纠错词库 (#75).
+    /// 设置 → 术语与人名 (X23; was 纠错词库, #75).
     case corrections
     /// 设置 → 账号 (features.md K1), only when the build names a server.
     case account

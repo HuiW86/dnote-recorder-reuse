@@ -78,6 +78,14 @@ struct AssistantSettingsView: View {
             }
             .surfaceRows()
 
+            // X23: checks the glossary's words after each transcription (prd.md §5.16).
+            Section {
+                Toggle("转写后自动检查术语", isOn: $preferences.autoTermCheck)
+            } footer: {
+                Text("只把匹配到词库的句子发给你的 AI 服务核对，不会发整篇文字稿或音频。拿不准的词和新人名只标黄，不自动改。")
+            }
+            .surfaceRows()
+
             Section {
                 Button("保存") { model.save() }
                     .disabled(!model.canSave)

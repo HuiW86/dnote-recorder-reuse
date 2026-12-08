@@ -82,6 +82,11 @@ private struct RecordingDetailContent: View {
     /// The transcript line being corrected (纠错词库, #75), and its text in the field.
     @State private var editingLine: Int?
     @State private var lineText = ""
+    /// 核对 (X23): the review list, also shown before text leaves the app (外发软关卡), the export
+    /// or copy it holds back, and the sheet for one item.
+    @State private var reviewList: ReviewListRequest?
+    @State private var afterReviewList: (() -> Void)?
+    @State private var reviewing: ReviewSheetModel?
 
     var body: some View {
         Group {
@@ -109,6 +114,8 @@ private struct RecordingDetailContent: View {
                         busyLabel("正在导出")
                     } else if model.isRetitling {
                         busyLabel("正在起标题")
+                    } else if model.isCheckingTerms {
+                        busyLabel(ReviewText.checkingTerms)
                     }
                     // The two things done most on a recording, one tap each (#153); the rest is in ⋯.
                     Button {
@@ -130,7 +137,7 @@ private struct RecordingDetailContent: View {
             Button("保存") { if let index = editingLine { model.editLine(index, to: lineText) } }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("改正听错的词后，会记进纠错词库。")
+            Text("改正听错的词后，会记进「术语与人名」，以后转写时优先识别。")
         }
         .alert("新建文件夹", isPresented: $newFolder) {
             TextField("文件夹名称", text: $folderName)
@@ -183,6 +190,35 @@ private struct RecordingDetailContent: View {
         .sheet(item: $model.aiPrompt, onDismiss: { model.promptClosed() }) { prompt in
             AIPathSheet(model: model, prompt: prompt, env: env)
         }
+        // The export or copy chosen in the list runs once it has gone: a share sheet cannot
+        // open over another sheet.
+        .sheet(item: $reviewList, onDismiss: {
+            guard let run = afterReviewList else { return }
+            afterReviewList = nil
+            run()
+        }) { request in
+            ReviewListSheet(model: model, request: request) {
+                afterReviewList = request.run
+                reviewList = nil
+            }
+        }
+        .sheet(item: $reviewing, onDismiss: { model.reloadReviewFlags() }) { sheet in
+            ReviewSheet(model: sheet)
+        }
+    }
+
+    /// 外发软关卡 (ADR-015 item 2, T-M2-57): with open items, sharing, exporting or copying text
+    /// shows the review list first; 「直接导出」 runs `action` as before. Audio never asks.
+    private func outgoing(_ kind: OutgoingKind, _ action: @escaping () -> Void) {
+        if model.outgoingGate(kind) != nil {
+            reviewList = ReviewListRequest(kind: kind, run: action)
+        } else {
+            action()
+        }
+    }
+
+    private func openReview(_ flag: ReviewFlag) {
+        reviewing = ReviewSheetModel(flag: flag, detail: model)
     }
 
     /// Everything the page can do, in one menu (#89).
@@ -197,23 +233,32 @@ private struct RecordingDetailContent: View {
             if currentPane == .summary, let summary = model.summary {
                 Section("当前纪要") {
                     DocumentFormatButtons { format in
-                        documentExport.text(title: summary.title.isEmpty ? model.title : summary.title,
-                                            body: Self.summaryBody(summary), format: format)
+                        // Read when it runs: a review in the list before it may have changed words.
+                        outgoing(.export) {
+                            let current = model.summary ?? summary
+                            documentExport.text(title: current.title.isEmpty ? model.title : current.title,
+                                                body: Self.summaryBody(current), format: format)
+                        }
                     }
                 }
             } else if currentPane == .transcript, let transcript = model.transcript, !transcript.segments.isEmpty {
                 Section("当前文字稿") {
                     DocumentFormatButtons { format in
-                        let text = transcript.segments.map { segment in
-                            model.hasAudio ? "\(model.timeText(segment))  \(segment.text)" : segment.text
-                        }.joined(separator: "\n")
-                        documentExport.text(title: model.title, body: text, format: format)
+                        outgoing(.export) {
+                            let text = (model.transcript ?? transcript).segments.map { segment in
+                                model.hasAudio ? "\(model.timeText(segment))  \(segment.text)" : segment.text
+                            }.joined(separator: "\n")
+                            documentExport.text(title: model.title, body: text, format: format)
+                        }
                     }
                 }
             } else if currentPane == .mindMap, let summary = model.summary, !summary.mindMapTopics.isEmpty {
                 Button("导出思维导图图片（PNG）", systemImage: "photo") {
-                    documentExport.map(title: summary.title.isEmpty ? model.title : summary.title,
-                                       topics: summary.mindMapTopics)
+                    outgoing(.export) {
+                        let current = model.summary ?? summary
+                        documentExport.map(title: current.title.isEmpty ? model.title : current.title,
+                                           topics: current.mindMapTopics)
+                    }
                 }
             }
             if model.hasAudio, !model.audioMissing {
@@ -229,18 +274,18 @@ private struct RecordingDetailContent: View {
             }
             if model.canExportMarkdown {
                 Button("纪要和文字稿（Markdown）", systemImage: "doc.text") {
-                    shareURL = model.exportMarkdown()
+                    outgoing(.export) { shareURL = model.exportMarkdown() }
                 }
                 Button("纪要和文字稿（PDF）", systemImage: "doc.richtext") {
-                    shareURL = model.exportPDF()
+                    outgoing(.export) { shareURL = model.exportPDF() }
                 }
                 Button("纪要和文字稿（Word）", systemImage: "doc.text.fill") {
-                    shareURL = model.exportDOCX()
+                    outgoing(.export) { shareURL = model.exportDOCX() }
                 }
             }
             if model.canExportMindMap {
                 Button("思维导图（OPML，可导入 XMind、幕布）", systemImage: "point.3.connected.trianglepath.dotted") {
-                    shareURL = model.exportMindMap()
+                    outgoing(.export) { shareURL = model.exportMindMap() }
                 }
             }
         } label: {
@@ -333,10 +378,24 @@ private struct RecordingDetailContent: View {
                 Button("让 AI 重新起标题", systemImage: "wand.and.stars") { model.retitle() }
                     .disabled(!model.canRetitle)
             }
+            // 核对 (X23): by hand, and the automatic changes with 撤销.
+            if model.canCheckTerms {
+                Button(ReviewText.checkTerms, systemImage: "text.magnifyingglass") { model.checkTerms() }
+            }
+            if !model.openReviewFlags.isEmpty || !model.automaticChanges.isEmpty {
+                Button(model.automaticChanges.isEmpty ? "核对人名和术语" : "核对与撤销自动改正",
+                       systemImage: "checklist") {
+                    reviewList = ReviewListRequest()
+                }
+            }
             if let transcript = model.transcript, !transcript.segments.isEmpty {
                 Button("拷贝文字稿", systemImage: "doc.on.doc") {
-                    UIPasteboard.general.string = transcript.segments.map(\.text).joined(separator: "\n")
-                    model.toast = Toast("已拷贝文字稿")
+                    outgoing(.copy) {
+                        // Read when it runs: the review list before it may have changed lines.
+                        let lines = model.transcript?.segments.map(\.text) ?? transcript.segments.map(\.text)
+                        UIPasteboard.general.string = lines.joined(separator: "\n")
+                        model.toast = Toast("已拷贝文字稿")
+                    }
                 }
             }
             Divider()
@@ -377,6 +436,9 @@ private struct RecordingDetailContent: View {
         if model.assistantOutput?.text.isEmpty ?? true { question = sent }
     }
 
+    /// The yellow marks of this page's open items (the subviews read the same from the environment).
+    private var highlight: ReviewHighlighter { ReviewHighlighter(flags: model.openReviewFlags) }
+
     /// The pane shown: the user's choice, else the one asked for, else 纪要 when there is one,
     /// else 文字稿 (where 转成文字 and the marks are).
     private var currentPane: DetailPane {
@@ -400,6 +462,14 @@ private struct RecordingDetailContent: View {
                     .listRowSeparator(.hidden)
                 }
                 .listRowBackground(Color.clear)
+                // 核对 (X23, prd.md §5.16): how many places wait, one tap from the list.
+                if !model.openReviewFlags.isEmpty {
+                    Section {
+                        ReviewBanner(count: model.openReviewFlags.count) { reviewList = ReviewListRequest() }
+                            .calloutRow()
+                            .motionTransition(.fade)
+                    }
+                }
                 switch currentPane {
                 case .summary:
                     summarySection
@@ -417,6 +487,15 @@ private struct RecordingDetailContent: View {
             }
             .listStyle(.plain)
             .paperBackground()
+            // The yellow marks, and the link each mark outside a button is (opens its item).
+            .environment(\.reviewHighlighter, ReviewHighlighter(flags: model.openReviewFlags))
+            .environment(\.openURL, OpenURLAction { url in
+                guard let id = ReviewLink.flagId(from: url) else { return .systemAction }
+                model.reloadReviewFlags()
+                if let flag = model.reviewFlag(id: id) { openReview(flag) }
+                return .handled
+            })
+            .motion(Motion.standard, reduced: .instant, value: model.openReviewFlags.count)
             // Work that finishes by itself while the page is open: the spinner row gives way to
             // the text, the summary or the button, and the rows below move down to make room.
             // List animates only the rows on screen, so a long transcript costs no more. The
@@ -646,13 +725,24 @@ extension RecordingDetailContent {
                 VStack(alignment: .leading, spacing: 10) {
                     CardHeading(title: "摘要", symbol: "text.alignleft")
                     if !summary.title.isEmpty {
-                        Text(summary.title).font(.headline).foregroundStyle(Theme.ink)
+                        Text(highlight(summary.title, .field("title"))).font(.headline).foregroundStyle(Theme.ink)
                     }
-                    Text(summary.summary).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
+                    Text(highlight(summary.summary, .field("summary")))
+                        .foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
                     if !summary.tags.isEmpty || !summary.people.isEmpty {
                         FlowLayout {
-                            ForEach(summary.people, id: \.self) { person in
-                                Chip(text: person, symbol: "person")
+                            ForEach(Array(summary.people.enumerated()), id: \.offset) { index, person in
+                                // A name not in the glossary (unverified_name): marked, and a tap opens it.
+                                if let flag = highlight.flags(in: .field("people[\(index)]")).first {
+                                    Button { openReview(flag) } label: {
+                                        Chip(text: person, symbol: "person.fill.questionmark", flagged: true)
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .accessibilityLabel("\(person)，待核对")
+                                    .accessibilityHint("核对这个人名")
+                                } else {
+                                    Chip(text: person, symbol: "person")
+                                }
                             }
                             ForEach(summary.tags, id: \.self) { tag in
                                 Chip(text: "# " + tag.trimmingCharacters(in: CharacterSet(charactersIn: "# ")), symbol: nil)
@@ -663,8 +753,8 @@ extension RecordingDetailContent {
                 }
                 .card()
                 .calloutRow()
-                ForEach(Array(summary.sections.enumerated()), id: \.offset) { _, section in
-                    SummarySectionCard(section: section)
+                ForEach(Array(summary.sections.enumerated()), id: \.offset) { index, section in
+                    SummarySectionCard(section: section, path: "sections[\(index)]")
                         .card()
                         .calloutRow()
                 }
@@ -678,7 +768,8 @@ extension RecordingDetailContent {
                                     Image(systemName: todo.done ? "checkmark.square.fill" : "square")
                                         .foregroundStyle(todo.done ? Theme.accent : Theme.inkMuted)
                                         .motionSymbolReplace()
-                                    Text(RichText.todo(todo.text))
+                                    Text(highlight(todo.text, .field("todos[\(index)]"), rendered: RichText.todo(todo.text),
+                                                   links: false))
                                         .foregroundStyle(todo.done ? Theme.inkMuted : Theme.ink)
                                         .strikethrough(todo.done, color: Theme.inkMuted)
                                         .multilineTextAlignment(.leading)
@@ -704,9 +795,10 @@ extension RecordingDetailContent {
                                 .buttonStyle(.borderless)
                         }
                         ForEach(Array(summary.outline.enumerated()), id: \.offset) { index, item in
-                            Text("\(index + 1). \(item.title)").foregroundStyle(Theme.ink)
-                            ForEach(Array(item.points.enumerated()), id: \.offset) { _, point in
-                                Text("· " + point)
+                            Text(AttributedString("\(index + 1). ") + highlight(item.title, .field("outline[\(index)].title")))
+                                .foregroundStyle(Theme.ink)
+                            ForEach(Array(item.points.enumerated()), id: \.offset) { j, point in
+                                Text(AttributedString("· ") + highlight(point, .field("outline[\(index)].points[\(j)]")))
                                     .foregroundStyle(Theme.inkMuted)
                                     .padding(.leading, 16)
                             }
@@ -719,8 +811,8 @@ extension RecordingDetailContent {
                 if !summary.quotes.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         CardHeading(title: "金句", symbol: "quote.opening")
-                        ForEach(Array(summary.quotes.enumerated()), id: \.offset) { _, quote in
-                            Text(quote)
+                        ForEach(Array(summary.quotes.enumerated()), id: \.offset) { index, quote in
+                            Text(highlight(quote, .field("quotes[\(index)]")))
                                 .italic()
                                 .foregroundStyle(Theme.ink)
                                 .padding(.leading, 10)
@@ -820,10 +912,12 @@ extension RecordingDetailContent {
                 .listRowBackground(Color.clear)
             }
             if let transcript = model.transcript {
+                let marks = highlight
                 ForEach(Array(transcript.segments.enumerated()), id: \.offset) { index, segment in
                     let playing = index == playingLine
                     let looping = index == model.loopingIndex
-                    Button { model.play(from: segment) } label: {
+                    let lineFlags = marks.flags(in: .line(index))
+                    let line = Button { model.play(from: segment) } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 12) {
                             // An imported text has no times (features.md E2).
                             if model.hasAudio {
@@ -831,7 +925,8 @@ extension RecordingDetailContent {
                                     .font(.caption.monospacedDigit())
                                     .foregroundStyle(playing ? Theme.accent : Theme.inkMuted)
                             }
-                            Text(segment.text)
+                            // The line plays on a tap, so its marks are not links: the chips below open them.
+                            Text(marks(segment.text, .line(index), links: false))
                                 .foregroundStyle(Theme.ink)
                                 .multilineTextAlignment(.leading)
                             if looping {
@@ -842,12 +937,29 @@ extension RecordingDetailContent {
                                     .accessibilityHidden(true)
                             }
                         }
+                        // The whole width plays, also when the row holds the chips as well.
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    Group {
+                        if lineFlags.isEmpty {
+                            line
+                        } else {
+                            // Two kinds of button in one row: each takes only its own taps.
+                            VStack(alignment: .leading, spacing: 8) {
+                                line.buttonStyle(.borderless)
+                                ReviewChips(flags: lineFlags) { openReview($0) }
+                            }
+                        }
                     }
                     .id(TranscriptLineID(index: index))
                     .listRowBackground(playing ? Theme.accentWash : Color.clear)
                     .accessibilityValue(looping ? "正在循环" : playing ? "正在播放" : "")
                     .accessibilityHint(model.hasAudio ? "从这里播放" : "")
                     .contextMenu {
+                        ForEach(lineFlags) { flag in
+                            Button("核对「\(flag.text)」", systemImage: "questionmark.circle") { openReview(flag) }
+                        }
                         if model.hasAudio {
                             Button(looping ? "停止循环" : "单句循环", systemImage: "repeat.1") {
                                 model.toggleLoop(lineAt: index)
@@ -904,6 +1016,16 @@ extension RecordingDetailContent {
                     Button("重新转写", systemImage: "arrow.clockwise") { model.transcribeAgain() }
                         .font(.subheadline)
                 }
+                // 检查术语 (X23): against the glossary, through the user's AI service.
+                if model.isCheckingTerms {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text(ReviewText.checkingTerms).font(.subheadline).foregroundStyle(Theme.inkMuted)
+                    }
+                } else if model.canCheckTerms {
+                    Button(ReviewText.checkTerms, systemImage: "text.magnifyingglass") { model.checkTerms() }
+                        .font(.subheadline)
+                }
                 // 逐句润色 (#75): optional, through the user's AI service; the transcribed text is kept.
                 if model.isPolishing {
                     HStack(spacing: 8) {
@@ -950,6 +1072,9 @@ extension RecordingDetailContent {
                 if model.canPolish || model.transcript?.isPolished == true {
                     Text("润色时，文字稿会发送给你在设置里填的 AI 服务；原文保留，可以恢复。")
                 }
+                if model.canCheckTerms {
+                    Text("检查术语时，只把匹配到词库的句子发给你的 AI 服务，不发整篇文字稿或音频。")
+                }
             }
             }
         }
@@ -958,7 +1083,7 @@ extension RecordingDetailContent {
 
     private var hasTranscriptFooter: Bool {
         !(model.transcript?.segments.isEmpty ?? true) || (model.canTranscribe && model.transcript != nil)
-            || model.canPolish || model.transcript?.isPolished == true
+            || model.canPolish || model.transcript?.isPolished == true || model.canCheckTerms
     }
 }
 
@@ -1269,17 +1394,20 @@ private struct AssistantOutputSheet: View {
 /// its parent and folds away with a tap; all are open at first.
 private struct SummarySectionCard: View {
     let section: SummarySection
+    /// Its field path for review items, `sections[1]` (prd.md §5.16).
+    let path: String
     /// Folded sub-topics by position, "0" or "0.1"; per card, for as long as the page is open.
     @State private var folded: Set<String> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             CardHeading(title: RichText.plain(section.heading), symbol: "list.bullet")
-            ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
-                Bullet(text: item)
+            ForEach(Array(section.items.enumerated()), id: \.offset) { j, item in
+                Bullet(text: item, path: "\(path).items[\(j)]")
             }
             ForEach(Array(section.subsections.enumerated()), id: \.offset) { index, child in
-                SummarySubsection(section: child, level: 2, path: "\(index)", folded: $folded)
+                SummarySubsection(section: child, level: 2, path: "\(index)",
+                                  fieldPath: "\(path).subsections[\(index)]", folded: $folded)
             }
         }
     }
@@ -1290,7 +1418,10 @@ private struct SummarySubsection: View {
     let section: SummarySection
     let level: Int
     let path: String
+    /// Its field path for review items, `sections[1].subsections[0]`.
+    let fieldPath: String
     @Binding var folded: Set<String>
+    @Environment(\.reviewHighlighter) private var highlight
 
     var body: some View {
         let open = !folded.contains(path)
@@ -1306,7 +1437,8 @@ private struct SummarySubsection: View {
                         .foregroundStyle(Theme.inkMuted)
                         .rotationEffect(.degrees(open ? 90 : 0))
                         .accessibilityHidden(true)
-                    Text(RichText.plain(section.heading))
+                    Text(highlight(section.heading, .field("\(fieldPath).heading"),
+                                   rendered: AttributedString(RichText.plain(section.heading)), links: false))
                         .font(level == 2 ? .subheadline.weight(.semibold) : .subheadline)
                         .foregroundStyle(Theme.ink)
                         .multilineTextAlignment(.leading)
@@ -1323,11 +1455,12 @@ private struct SummarySubsection: View {
             .accessibilityHint(open ? "轻点收起" : "轻点展开")
             if open {
                 VStack(alignment: .leading, spacing: 8) {
-                    ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
-                        Bullet(text: item)
+                    ForEach(Array(section.items.enumerated()), id: \.offset) { j, item in
+                        Bullet(text: item, path: "\(fieldPath).items[\(j)]")
                     }
                     ForEach(Array(section.subsections.enumerated()), id: \.offset) { index, child in
-                        SummarySubsection(section: child, level: level + 1, path: "\(path).\(index)", folded: $folded)
+                        SummarySubsection(section: child, level: level + 1, path: "\(path).\(index)",
+                                          fieldPath: "\(fieldPath).subsections[\(index)]", folded: $folded)
                     }
                 }
                 .padding(.leading, 14)
@@ -1385,13 +1518,17 @@ private struct SummaryLiveCard: View {
 /// A point in a summary card: an accent dot, then the text.
 private struct Bullet: View {
     let text: String
+    /// Its field path for review items; nil where the text is not a summary field.
+    var path: String?
+    @Environment(\.reviewHighlighter) private var highlight
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Circle().fill(Theme.accent).frame(width: 6, height: 6)
                 .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
                 .accessibilityHidden(true)
-            Text(RichText.attributed(text)).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
+            Text(path.map { highlight(text, .field($0), rendered: RichText.attributed(text)) } ?? RichText.attributed(text))
+                .foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

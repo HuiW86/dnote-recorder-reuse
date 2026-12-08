@@ -69,9 +69,9 @@ struct SettingsView: View {
             }
             .surfaceRows()
             Section {
-                NavigationLink("纠错词库", value: Route.corrections)
+                NavigationLink("术语与人名", value: Route.corrections)
             } footer: {
-                Text("在文字稿里长按一句改正听错的词，会记在这里。")
+                Text("常用的术语和人名，以后转写时优先识别。核对文字稿里的标黄词、或长按一句改正听错的词，都会记在这里。")
             }
             .surfaceRows()
             // §7.3b: replaces 本机转写（试验）. Lists only the ways this phone has; a choice of one is

@@ -1,12 +1,18 @@
 import AppModel
 import Assistant
+import Glossary
+import Library
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// 闻笺 → 设置… on the Mac: the user's own AI service (features.md X11, ADR-009) and 本机转写
-/// (X9). The same settings model as the iPhone (`AssistantSettingsModel`); the Mac keeps its
-/// own copy, since the two apps do not share settings or keys.
+/// 闻笺 → 设置… on the Mac: the user's own AI service (features.md X11, ADR-009), 本机转写
+/// (X9) and 术语与人名 (X23). The same settings models as the iPhone (`AssistantSettingsModel`,
+/// `CorrectionsModel`); the Mac keeps its own copy, since the two apps do not share settings,
+/// keys or libraries.
 struct MacSettingsView: View {
     @Bindable var preferences: Preferences
+    /// Nil when the library could not be opened; then there is no 术语与人名 tab.
+    let library: RecordingLibrary?
 
     var body: some View {
         TabView {
@@ -19,6 +25,10 @@ struct MacSettingsView: View {
             }
             .formStyle(.grouped)
             .tabItem { Label("转文字", systemImage: "text.quote") }
+            if let library {
+                MacGlossaryView(library: library)
+                    .tabItem { Label("术语与人名", systemImage: "character.book.closed") }
+            }
         }
         .frame(width: 560, height: 520)
     }
@@ -79,6 +89,13 @@ private struct AssistantSettingsForm: View {
                 Text("按时长自动：15 分钟以内写精简版，45 分钟以上写详尽版，中间写标准版。详尽会保留各方观点、数字和结论，适合长会议，生成要多花些时间。打开「自动更新名称」后，生成纪要时会用纪要标题替换默认名称和导入的文件名；你自己改过的名称不会被替换。")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            // X23: checks the glossary's words after each transcription (prd.md §5.16).
+            Section {
+                Toggle("转写后自动检查术语", isOn: $preferences.autoTermCheck)
+            } footer: {
+                Text("只把匹配到词库的句子发给你的 AI 服务核对，不会发整篇文字稿或音频。拿不准的词和新人名只标黄，不自动改。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section {
                 HStack {
                     Button("保存") { model.save() }.disabled(!model.canSave)
@@ -111,6 +128,189 @@ private struct AssistantSettingsForm: View {
             Button("清除", role: .destructive) { model.clear() }
         } message: {
             Text("会移除已保存的地址、模型和密钥，下次使用需重新填写。已生成的文字稿和纪要会保留。")
+        }
+    }
+}
+
+/// 术语与人名 on the Mac (X23, prd.md §5.15, §5.17): the iPhone's P09 page in a settings tab.
+private struct MacGlossaryView: View {
+    @State private var model: CorrectionsModel
+    @State private var adding = false
+    @State private var importing = false
+
+    init(library: RecordingLibrary) {
+        _model = State(initialValue: CorrectionsModel(library: library))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Form {
+                if let error = model.importError {
+                    Section("词包没有导入") {
+                        Label(error, systemImage: "exclamationmark.triangle")
+                        Text("词库没有改动。改好文件后再导入一次。").font(.caption).foregroundStyle(.secondary)
+                        Button("知道了") { model.importError = nil }
+                    }
+                }
+                if !model.conflicts.isEmpty {
+                    Section("\(model.conflicts.count) 个错写本机已指向别的写法，没有改") {
+                        ForEach(Array(model.conflicts.enumerated()), id: \.offset) { _, conflict in
+                            Text("「\(conflict.alias)」本机指向「\(conflict.local)」，词包里是「\(conflict.pack)」")
+                        }
+                        Text("想用词包里的写法，先在下面删掉本机的这个常听错成，再导入一次。")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Button("知道了") { model.conflicts = [] }
+                    }
+                }
+                if model.terms.isEmpty {
+                    Text(CorrectionsModel.emptyText).foregroundStyle(.secondary)
+                } else {
+                    ForEach(model.terms) { term in
+                        Section {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(term.canonical).font(.headline)
+                                    Text(subtitle(term)).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button("删除词条", role: .destructive) { model.deleteTerm(term) }
+                                    .buttonStyle(.borderless)
+                            }
+                            Toggle("ASR 热词提示", isOn: Binding(get: { term.asrHint },
+                                                             set: { model.setASRHint($0, term: term) }))
+                            ForEach(term.aliases, id: \.text) { alias in
+                                HStack {
+                                    Toggle(isOn: Binding(get: { alias.forceReplace },
+                                                         set: { model.setForceReplace($0, alias: alias.text) })) {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text("常听错成「\(alias.text)」")
+                                            Text("强制替换 · \(CorrectionsModel.sourceLabel(alias.source))")
+                                                .font(.caption).foregroundStyle(.secondary)
+                                        }
+                                    }
+                                    Button("删除") { model.deleteAlias(alias.text) }
+                                        .buttonStyle(.borderless)
+                                }
+                            }
+                        }
+                    }
+                    Text(CorrectionsModel.hintFooter).font(.caption).foregroundStyle(.secondary)
+                }
+                if let toast = model.toast {
+                    Text(toast.text).font(.callout).motionTransition(.fade)
+                }
+            }
+            .formStyle(.grouped)
+            HStack {
+                Button("手动添加…") { adding = true }
+                Button("导入词包…") { importing = true }
+                Menu("导出词包") {
+                    ForEach(CorrectionsModel.PackFormat.allCases) { format in
+                        Button(format.title) { export(format) }
+                    }
+                }
+                .fixedSize()
+                .disabled(model.terms.isEmpty)
+                Spacer()
+            }
+            .padding(16)
+        }
+        .motion(Motion.standard, reduced: .instant, value: model.toast?.id)
+        .onAppear { model.reload() }
+        .sheet(isPresented: $adding) { MacAddTermSheet(model: model) }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.json, .commaSeparatedText, .plainText]) { result in
+            guard case .success(let url) = result else { return }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard let data = try? Data(contentsOf: url) else {
+                model.importError = "读不了这个文件"
+                return
+            }
+            model.importPack(data, fileName: url.lastPathComponent)
+        }
+    }
+
+    private func subtitle(_ term: GlossaryTerm) -> String {
+        var parts = [CorrectionsModel.kindLabel(term.kind), CorrectionsModel.sourceLabel(term.source)]
+        if let note = term.note, !note.isEmpty { parts.append(note) }
+        return parts.joined(separator: " · ")
+    }
+
+    private func export(_ format: CorrectionsModel.PackFormat) {
+        do {
+            let url = try model.exportPack(format)
+            FileSaver.save(url)
+            try? FileManager.default.removeItem(at: url)
+        } catch {
+            model.toast = Toast("导出失败，请重试")
+        }
+    }
+}
+
+/// 手动添加 on the Mac.
+private struct MacAddTermSheet: View {
+    let model: CorrectionsModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var canonical = ""
+    @State private var kind: TermKind = .term
+    @State private var note = ""
+    @State private var misheard = ""
+    @State private var forceReplace = false
+    @State private var similar: [GlossaryTerm] = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Form {
+                TextField("标准写法", text: $canonical, prompt: Text("例如 Claude、李彬"))
+                if canonical.count > 40 {
+                    Text("建议 40 字以内。").font(.caption).foregroundStyle(.secondary)
+                }
+                Picker("类型", selection: $kind) {
+                    Text("术语").tag(TermKind.term)
+                    Text("人名").tag(TermKind.person)
+                }
+                .pickerStyle(.segmented)
+                TextField("说明（可选）", text: $note, prompt: Text("例如「AI 模型」"))
+                TextField("常听错成（可选）", text: $misheard, prompt: Text("多个用顿号隔开"))
+                Toggle("强制替换", isOn: $forceReplace)
+                Text("打开后，以后转写出这些错写会直接换成标准写法；关着时只作提示和候选。")
+                    .font(.caption).foregroundStyle(.secondary)
+                if let toast = model.toast {
+                    Text(toast.text).font(.callout).foregroundStyle(.secondary)
+                }
+            }
+            .formStyle(.grouped)
+            HStack {
+                Spacer()
+                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("保存") { save() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(canonical.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .padding(16)
+        }
+        .frame(minWidth: 420, minHeight: 360)
+        .confirmationDialog("已有相近的词条", isPresented: Binding(get: { !similar.isEmpty },
+                                                            set: { if !$0 { similar = [] } })) {
+            ForEach(similar) { term in
+                Button("加到「\(term.canonical)」") { add(to: term.canonical) }
+            }
+            Button("仍然新建") { add(to: canonical) }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("「\(canonical.trimmingCharacters(in: .whitespacesAndNewlines))」和已有的词条只差大小写或全半角。")
+        }
+    }
+
+    private func save() {
+        let found = model.similarTerms(to: canonical)
+        if found.isEmpty { add(to: canonical) } else { similar = found }
+    }
+
+    private func add(to spelling: String) {
+        similar = []
+        if model.addTerm(canonical: spelling, kind: kind, note: note, misheard: misheard, forceReplace: forceReplace) {
+            dismiss()
         }
     }
 }

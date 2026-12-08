@@ -21,9 +21,9 @@ struct ReviveMacApp: App {
         }
         .defaultSize(width: 980, height: 660)
 
-        // 闻笺 → 设置… (⌘,): the AI service and 本机转写.
+        // 闻笺 → 设置… (⌘,): the AI service, 本机转写 and 术语与人名.
         Settings {
-            MacSettingsView(preferences: env.preferences)
+            MacSettingsView(preferences: env.preferences, library: env.library)
         }
     }
 }
