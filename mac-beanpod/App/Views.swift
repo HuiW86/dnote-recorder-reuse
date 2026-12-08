@@ -1,4 +1,5 @@
 import BeanKit
+import Glossary
 import MeetingDocuments
 import SwiftUI
 
@@ -838,6 +839,8 @@ struct RecordingsView: View {
     @State private var query = ""
     @State private var quick: Quick = .all
     @State private var renameText = ""
+    /// 外发软关卡 (X23) of 「拷贝文字稿」 in a row's menu: the recording whose copy waits on it.
+    @State private var copyGate: UInt32?
     @FocusState private var searching: Bool
     @FocusState private var listFocused: Bool
     /// 多选：开着的时候点一张卡片是勾选，不是打开。
@@ -1160,6 +1163,15 @@ struct RecordingsView: View {
         .onChange(of: nav.renaming) { _, id in
             if let id { renameText = store.recordings.first { $0.id == id }?.title ?? "" }
         }
+        .alert(copyGateTitle, isPresented: Binding(get: { copyGate != nil }, set: { if !$0 { copyGate = nil } }),
+               presenting: copyGate) { id in
+            // 「核对后再拷贝」 opens the recording; its banner leads to the review list.
+            Button(ReviewGate(kind: .copy, openCount: 1)?.reviewButton ?? "") { nav.selection = id; listFocused = true }
+            Button(ReviewGate(kind: .copy, openCount: 1)?.proceedButton ?? "") { copy(store.recording(id)?.transcript ?? "") }
+            Button("取消", role: .cancel) {}
+        } message: { _ in
+            Text(ReviewGate.message)
+        }
         .alert("重命名", isPresented: Binding(get: { nav.renaming != nil }, set: { if !$0 { nav.renaming = nil } })) {
             TextField("标题", text: $renameText)
             Button("好") { if let id = nav.renaming { store.rename(id, to: renameText) }; nav.renaming = nil }
@@ -1299,6 +1311,11 @@ struct RecordingsView: View {
     }
 
     /// 右键一行：不用先点开，就能改名、打星、删掉。
+    private var copyGateTitle: String {
+        let count = copyGate.flatMap { store.recording($0)?.openReviewFlags.count } ?? 0
+        return ReviewGate(kind: .copy, openCount: max(count, 1))?.title ?? ""
+    }
+
     @ViewBuilder private func rowMenu(_ rec: Recording) -> some View {
         Button("重命名…") { nav.renaming = rec.id }
         if rec.transcript != nil {
@@ -1308,7 +1325,10 @@ struct RecordingsView: View {
         Button(rec.starred ? "取消星标" : "标为星标") { store.toggleStar(rec.id) }
         Menu("移到项目") { ProjectMenuItems(ids: [rec.id]) }
         if let text = rec.transcript, !text.isEmpty {
-            Button("拷贝文字稿") { copy(text) }
+            Button("拷贝文字稿") {
+                // 外发软关卡 (X23): with items open, ask first; the copy reads the latest text.
+                if rec.openReviewFlags.isEmpty { copy(text) } else { copyGate = rec.id }
+            }
         }
         if rec.downloaded || (rec.onDevice && store.link == .ready) {
             Divider()

@@ -238,6 +238,27 @@ struct ReviewTests {
         #expect(store.settings.glossary.terms.isEmpty)
     }
 
+    /// Every 「拷贝文字稿」 in the app passes the 外发软关卡: the button's action, within the next
+    /// lines, calls `outgoing(` (detail page) or checks `openReviewFlags` (list row menu). A new
+    /// copy path that skips the gate fails here; wire it through one of those two.
+    @Test func everyCopyTranscriptButtonIsGated() throws {
+        let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("App")
+        let files = try FileManager.default.contentsOfDirectory(at: app, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "swift" }
+        var found = 0
+        for file in files {
+            let lines = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n")
+            for (i, line) in lines.enumerated() where line.contains("Button(\"拷贝文字稿\")") {
+                found += 1
+                let action = lines[i..<min(lines.count, i + 4)].joined(separator: "\n")
+                #expect(action.contains("outgoing(") || action.contains("openReviewFlags"),
+                        "\(file.lastPathComponent):\(i + 1): 「拷贝文字稿」 must go through the review gate")
+            }
+        }
+        #expect(found >= 2)
+    }
+
     // MARK: marks
 
     /// Marks are counted in the stored text and found again in what is drawn (bold markers out).
