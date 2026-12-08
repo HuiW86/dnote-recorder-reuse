@@ -453,7 +453,7 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
 
 ### 5.15 `glossary_term` 与 `glossary_alias`（术语与人名词库，X23，ADR-015）
 
-**状态**：下面的字段和规则已在 `Glossary` 模块实现（ReviveKit，只用 Foundation，`Glossary` 值类型上的方法）；iPhone 和 ReviveMac 的表与从 `correction` 迁移已在 `Library` 实现（迁移 `v19`，`GlossaryStorage.swift`：整份读出、用 `Glossary` 的方法改、在一个事务里写回）。转写期热词已接到各转写入口（`Glossary` 的 `Hotwords`，见下面「热词」）。mac-beanpod 的 JSON 存储和 `vocabulary` 迁移已实现（`mac-beanpod/Shared/GlossaryFile.swift`，见下面「mac-beanpod 的存储」）。AI 裁决的核心已实现（`Assistant/TermCorrector`，后端 `revive_api/term_correction.py`，见 `test-spec.md` T-M2-56），结果还没有写进 §5.16 `review_flag`。
+**状态**：下面的字段和规则已在 `Glossary` 模块实现（ReviveKit，只用 Foundation，`Glossary` 值类型上的方法）；iPhone 和 ReviveMac 的表与从 `correction` 迁移已在 `Library` 实现（迁移 `v19`，`GlossaryStorage.swift`：整份读出、用 `Glossary` 的方法改、在一个事务里写回）。转写期热词已接到各转写入口（`Glossary` 的 `Hotwords`，见下面「热词」）。mac-beanpod 的 JSON 存储和 `vocabulary` 迁移已实现（`mac-beanpod/Shared/GlossaryFile.swift`，见下面「mac-beanpod 的存储」）。AI 裁决的核心已实现（`Assistant/TermCorrector`，后端 `revive_api/term_correction.py`，见 `test-spec.md` T-M2-56）；它的结果写进 §5.16 `review_flag`（X23 PR E1）。
 
 取代 §5.10 的 `correction`。只在本机；mac-beanpod 用同样的字段，存在它自己的 JSON 库里。「ASR 热词提示」管整个词条；「强制替换」管每一个错写，所以旧数据和新学到的错写可以挂在同一个词条下，各自保持各自的行为。
 
@@ -519,7 +519,9 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
   - `glossary.json` 读不了（格式坏了，或是更新版本写的）时改名为 `glossary.unreadable-<时间>.json` 留着，从空词库开始，不再迁移旧 `vocabulary`；挪不开时不覆盖原文件，这次启动里词库的改动一律拒绝。
   - 转写落库前的替换（`Pipeline.applyVocabulary`）改为 `Glossary.applyForced`；文字稿里改词「记住」走 `Glossary.learn`；设置的「词库」页手动添加新错写时由用户选「自动替换」；填的错写已在词库里时是显式改指（`retarget`），保留它原来的开关，表单的勾不改它；可逐个错写开关、删除。
 
-### 5.16 `review_flag`（待核对的项，计划中，X23）
+### 5.16 `review_flag`（待核对的项，X23）
+
+**状态**：数据层与状态机已实现（X23 PR E1，迁移 `v20`）：规则在 `Glossary` 的 `ReviewFlag`、`ReviewEngine`（只用 Foundation，哈希是自带的 SHA-256），存储与核对动作在 `Library/ReviewFlagStorage.swift`，「听原声」在 `Player` 的 `RecordingPlayer.playSnippet`，转写后自动检查术语、纪要人名检测和给页面用的状态在 `AppModel`（`TermCheck`、`RecordingDetailModel`）。iPhone 与 ReviveMac 的标黄、核对单、外发关卡界面是 PR E2，mac-beanpod 是 PR E3。
 
 一条录音里需要人确认的地方。只在本机。每一项都指向一处具体的位置，核对时只改这一处。
 
@@ -529,21 +531,28 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
 | `recording_id` | UUID FK | — |
 | `target` | TEXT | `transcript` / `summary` |
 | `location` | TEXT | 文字稿：第几句和句内的字符位置（`{"line": 12, "start": 5, "length": 2}`）；纪要：字段路径和字符位置（`{"field": "sections[1].items[0]", "start": 3, "length": 2}`，`people` 为 `{"field": "people[2]"}`） |
-| `basis` | TEXT | 这一项是对着哪一版内容标的。文字稿：`{"generation": 3, "lineHash": "…"}`，`generation` 是 `transcript` 的整体版本号（计划新增），重新转写、润色、恢复原文时加 1，`lineHash` 是那一句全文的 SHA-256；纪要：`{"summaryId": "…", "fieldHash": "…"}`，`fieldHash` 是那个字段全文的 SHA-256 |
+| `basis` | TEXT | 这一项是对着哪一版内容标的。文字稿：`{"generation": 3, "lineHash": "…"}`，`generation` 是 `transcript` 的整体版本号（`transcript.generation`，迁移 `v20`，旧行为 1），重新转写、润色、恢复原文时加 1，手改一句和核对改字不加（那一句的哈希会变），`lineHash` 是那一句全文 UTF-8 的 SHA-256（小写十六进制，与 Python `hashlib` 一致）；纪要：`{"summaryId": "…", "fieldHash": "…"}`，`summaryId` 是 `summary.id`（迁移 `v20` 新增，旧行回填），每次重新生成换新的，勾待办、改标签、核对改字不换，`fieldHash` 是那个字段全文的 SHA-256 |
 | `text` | TEXT | 被标出的那段文字 |
 | `audio_ms` | INTEGER NULL | 「听原声」的中心时间：文字稿项取那一句的时间；纪要项在文字稿里找到同样文字时取那一句的时间，找不到为空（不显示「听原声」） |
 | `kind` | TEXT | `suggestion`（有建议的写法但没自动改）/ `unverified_name`（纪要 `people` 或文字稿里不在词库的人名）/ `low_confidence`（引擎给出的低置信片段） |
 | `candidates` | TEXT（JSON 数组） | 候选写法，来自词库或 AI |
 | `status` | TEXT | `open` / `accepted` / `kept`（原词无误）/ `dismissed`（这次不管）/ `stale`（那处文字已经变了） |
+| `original` | TEXT NULL | 自动改动替换掉的原文，撤销时写回；其余为空 |
 | `created_at` | DATETIME | — |
 
+- **纪要字段路径**：`title`、`summary`、`sections[i].heading`、`sections[i].items[j]`（子主题为 `sections[i].subsections[k].…`）、`todos[i]`、`people[i]`、`outline[i].title`、`outline[i].points[j]`、`quotes[i]`；`tags` 不在内（标签用标签规则改）。
+- **哪些会生成**：转写落库前的强制替换和 AI 裁决的自动改动各记一条 `accepted`（带 `original`）；AI 裁决没自动改的补丁记 `open` 的 `suggestion`；纪要落库后，`people` 里标准写法不在词库的名字记 `open` 的 `unverified_name`，候选是它作为错写所属的词条和离线召回整名命中的人名词条，`audio_ms` 取文字稿里第一句含这个名字的开始时间。同一处已有 `open` 或 `kept` 的项时不再生成。
+- **什么时候作废**：读出时（`reviewFlags`）把对不上的 `open` 项和还能撤销的自动改动标成 `stale`；有 `open` 项才弹外发关卡，自动改动不弹。
+- **转写后自动检查术语**：默认开，设置里可关（`Preferences.autoTermCheck`）；关掉后只有手动「检查术语」会发请求。离线召回没有候选时不发请求。只用用户自配的 AI 服务。
+
 - 改之前先核对 `basis` 和 `text`：版本号、那一句或那个字段的哈希、那个位置的文字，有一样对不上，这一项就作废（`stale`），不改任何字。所以重新分段后，同一个位置碰巧是同样的字，也不会被改。
-- 自动改动也记一条（`status = accepted`），保留原文，可以撤销；撤销时对应错写的 `rejected_count + 1`。
+- 自动改动也记一条（`status = accepted`），保留原文，可以撤销；撤销时对应错写的 `rejected_count + 1`。撤销后这一项变成 `kept`（这处原文无误），同一处以后不再自动改、不再标；替换掉的原文不是词库里的错写时（拼音召回来的）不计数。
 - 核对时选定的写法**只改这一项指向的那一处**。同一条录音里同样文字的其他位置（文字稿和纪要都算）列在下面，每处带上下文，由用户逐个勾选：
   - 这些位置本身也是待核对项、而且文字相同的，默认勾上；
   - 其余默认不勾。
   - 纪要不重新生成。
-- 核对确认的写法默认写回词库：人名为 `person`，原来的错写记为 `learned` 错写，`force_replace = false`。
+- 核对确认的写法默认写回词库：人名为 `person`，原来的错写记为 `learned` 错写，`force_replace = false`；这个词条的 `confirmed_count + 1`。「原词无误」默认也写回：词库里有这个标准写法的加 1；`unverified_name` 不在词库的，加成 `person` 词条（`source = learned`，确认 1 次）。
+- 「听原声」：从 `audio_ms` 前 3 秒播到后 3 秒，截到录音开头和结尾，到点自动暂停；手动暂停、停止或别的播放取消定时。没有音频的录音和 `audio_ms` 为空的项不提供。
 - 外发关卡：存在 `open` 的项时，分享、导出、复制前先弹出待核清单（ADR-015 第 2 条）。
 
 ### 5.17 词包格式（X23）

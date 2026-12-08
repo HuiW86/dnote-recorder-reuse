@@ -35,8 +35,8 @@ let package = Package(
         // Device files -> local library, per the sync state machine. Knows devices only through
         // DeviceSource, never the D·NOTE modules (ADR-010; scripts/check-m1-rules.sh).
         .target(name: "SyncEngine", dependencies: ["DeviceSource", "Library"]),
-        // Playback and export of stored OGG files.
-        .target(name: "Player", dependencies: ["Library"]),
+        // Playback and export of stored OGG files. Glossary for the 「听原声」 window of review items.
+        .target(name: "Player", dependencies: ["Library", "Glossary"]),
         // On-device speech recognition of stored recordings (features.md X9). Offline: no
         // networking, enforced by scripts/check-m1-rules.sh like the M1 modules.
         .target(name: "Transcription", dependencies: ["Library", "Player", "Glossary"]),

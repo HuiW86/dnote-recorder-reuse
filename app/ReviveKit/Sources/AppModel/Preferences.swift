@@ -21,6 +21,7 @@ public final class Preferences {
         static let assistantProfession = Preferences.assistantProfessionKey
         static let summaryDetail = Preferences.summaryDetailKey
         static let autoTitleOnSummary = "revive.ai.autoTitleOnSummary"
+        static let autoTermCheck = "revive.ai.autoTermCheck"
         static let autoProcessSince = "revive.autoProcessSince"
         static let defaultTranscriptionPath = "revive.ai.defaultTranscription"
         static let defaultSummaryPath = "revive.ai.defaultSummary"
@@ -153,6 +154,20 @@ public final class Preferences {
         }
         set {
             withMutation(keyPath: \.autoTitleOnSummary) { defaults.set(newValue, forKey: Key.autoTitleOnSummary) }
+        }
+    }
+
+    /// 转写后自动检查术语 (X23, ADR-015 item 3): after each transcription, places offline recall
+    /// finds against the glossary are sent to the user's service for the AI adjudication. On by
+    /// default; off, only the recording page's 「检查术语」 sends them. Nothing is sent either way
+    /// when recall finds no candidate.
+    public var autoTermCheck: Bool {
+        get {
+            access(keyPath: \.autoTermCheck)
+            return defaults.object(forKey: Key.autoTermCheck) as? Bool ?? true
+        }
+        set {
+            withMutation(keyPath: \.autoTermCheck) { defaults.set(newValue, forKey: Key.autoTermCheck) }
         }
     }
 

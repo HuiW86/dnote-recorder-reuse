@@ -6,6 +6,7 @@
 
 import AVFoundation
 import Foundation
+import Glossary
 import Library
 import Observation
 
@@ -43,6 +44,10 @@ public final class RecordingPlayer: NSObject {
     @ObservationIgnored public var opensOggDirectly = true
     /// True while something records with the microphone (the phone recorder); `play` refuses then.
     @ObservationIgnored public var microphoneInUse: @MainActor () -> Bool = { false }
+    /// Stops a 「听原声」 snippet at its end; cancelled by any pause, stop or other play.
+    @ObservationIgnored private var snippetTask: Task<Void, Never>?
+    /// Where the snippet playing now ends, in seconds; nil when none is playing.
+    public private(set) var snippetEnd: TimeInterval?
 
     public init(library: RecordingLibrary) {
         self.library = library
@@ -55,6 +60,47 @@ public final class RecordingPlayer: NSObject {
     /// The first play may decode the file off the main thread (see the file header). Throws
     /// `CancellationError` if `stop` or another `play` comes in while that decode is running.
     public func play(_ recording: Recording, from time: TimeInterval? = nil) async throws {
+        cancelSnippet()
+        try await start(recording, from: time)
+    }
+
+    /// 「听原声」 for a review item (prd.md §5.16, T-M2-57): plays `paddingSeconds` before
+    /// `centerMs` to `paddingSeconds` after it, cut to the start and end of the recording, and
+    /// pauses there. A pause, stop or other play before then cancels the stop. Throws
+    /// `audioMissing` for a recording without audio (text only) or whose file is gone.
+    public func playSnippet(_ recording: Recording, centerMs: Int, paddingSeconds: TimeInterval = 3) async throws {
+        guard recording.hasAudio else { throw PlayerError.audioMissing }
+        guard !microphoneInUse() else { throw PlayerError.microphoneBusy }
+        cancelSnippet()
+        if recordingId != recording.id || player == nil {
+            try await load(recording)
+        }
+        let range = ReviewEngine.snippetRange(centerMs: centerMs, paddingMs: Int(paddingSeconds * 1000),
+                                              durationMs: Int(duration * 1000))
+        try await start(recording, from: Double(range.lowerBound) / 1000)
+        let end = Double(range.upperBound) / 1000
+        snippetEnd = end
+        snippetTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.state == .playing, self.recordingId == recording.id else { break }
+                if self.currentTime >= end {
+                    self.player?.pause()
+                    self.state = .paused
+                    break
+                }
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            if !Task.isCancelled { self?.snippetEnd = nil }
+        }
+    }
+
+    private func cancelSnippet() {
+        snippetTask?.cancel()
+        snippetTask = nil
+        snippetEnd = nil
+    }
+
+    private func start(_ recording: Recording, from time: TimeInterval?) async throws {
         guard !microphoneInUse() else { throw PlayerError.microphoneBusy }
         if recordingId != recording.id || player == nil {
             try await load(recording)
@@ -72,6 +118,7 @@ public final class RecordingPlayer: NSObject {
     }
 
     public func pause() {
+        cancelSnippet()
         player?.pause()
         if state == .playing { state = .paused }
     }
@@ -82,6 +129,7 @@ public final class RecordingPlayer: NSObject {
     }
 
     public func stop() {
+        cancelSnippet()
         loadToken += 1
         player?.stop()
         player = nil

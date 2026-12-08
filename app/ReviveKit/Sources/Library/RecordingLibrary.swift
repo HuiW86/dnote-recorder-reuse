@@ -657,20 +657,48 @@ public final class RecordingLibrary: Sendable {
 
     // MARK: Transcripts (features.md X9)
 
-    /// Stores the transcript of a recording, replacing an earlier one.
-    public func saveTranscript(_ transcript: Transcript) throws {
-        try database.writer.write { db in try transcript.save(db) }
+    /// Stores the transcript of a recording, replacing an earlier one, as the next `generation`
+    /// (1 when there was none). `automatic` are force-replacements made in it (offsets in the
+    /// stored lines), each recorded as an accepted review item that can be undone (prd.md §5.16).
+    /// Returns the transcript as stored.
+    @discardableResult
+    public func saveTranscript(_ transcript: Transcript, automatic: [ReviewChange] = [],
+                               now: Date = Date()) throws -> Transcript {
+        try database.writer.write { db in
+            try Self.storeTranscript(db, transcript, automatic: automatic, now: now)
+        }
+    }
+
+    private static func storeTranscript(_ db: Database, _ transcript: Transcript, automatic: [ReviewChange],
+                                        now: Date) throws -> Transcript {
+        var transcript = transcript
+        let previous = try Int.fetchOne(db, sql: "SELECT generation FROM transcript WHERE recording_id = ?",
+                                        arguments: [transcript.recordingId])
+        transcript.generation = (previous ?? 0) + 1
+        try transcript.save(db)
+        if !automatic.isEmpty {
+            try ReviewFlagStore.recordChanges(db, recordingId: transcript.recordingId, applied: automatic,
+                                              suggestions: [], now: now)
+        }
+        return transcript
     }
 
     /// A transcription done again (#153): stored only if the transcript is still the one it was
     /// started on (`expected`; nil, there was none), checked in the same transaction. A line
     /// fixed or polished meanwhile, or another transcript stored meanwhile, wins: false, and
     /// nothing changes.
-    public func saveTranscript(_ transcript: Transcript, ifStill expected: Transcript?) throws -> Bool {
+    /// Stored as the next `generation`, with `automatic` recorded as by `saveTranscript(_:automatic:)`.
+    public func saveTranscript(_ transcript: Transcript, ifStill expected: Transcript?,
+                               automatic: [ReviewChange] = [], now: Date = Date()) throws -> Bool {
+        try storeTranscript(transcript, ifStill: expected, automatic: automatic, now: now) != nil
+    }
+
+    /// `saveTranscript(_:ifStill:)` returning the transcript as stored; nil when it was not.
+    public func storeTranscript(_ transcript: Transcript, ifStill expected: Transcript?,
+                                automatic: [ReviewChange] = [], now: Date = Date()) throws -> Transcript? {
         try database.writer.write { db in
-            guard try Transcript.fetchOne(db, key: transcript.recordingId) == expected else { return false }
-            try transcript.save(db)
-            return true
+            guard try Transcript.fetchOne(db, key: transcript.recordingId) == expected else { return nil }
+            return try Self.storeTranscript(db, transcript, automatic: automatic, now: now)
         }
     }
 
@@ -713,6 +741,7 @@ public final class RecordingLibrary: Sendable {
                 let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty { transcript.segments[i].text = trimmed }
             }
+            transcript.generation += 1
             try transcript.update(db)
             return transcript
         }
@@ -727,6 +756,7 @@ public final class RecordingLibrary: Sendable {
             guard let original = transcript.originalSegments else { return transcript }
             transcript.segments = original
             transcript.originalSegments = nil
+            transcript.generation += 1
             try transcript.update(db)
             return transcript
         }
@@ -738,6 +768,23 @@ public final class RecordingLibrary: Sendable {
     public func corrected(_ segments: [TranscriptSegment]) -> [TranscriptSegment] {
         guard let glossary = try? glossary(), !glossary.forcedAliases.isEmpty else { return segments }
         return segments.map { TranscriptSegment(startMs: $0.startMs, text: glossary.applyForced(to: $0.text)) }
+    }
+
+    /// `corrected(_:)` and each replacement it made, for `saveTranscript(_:automatic:)`: recorded
+    /// as an automatic change that can be undone (prd.md §5.16).
+    public func correctedTracked(_ segments: [TranscriptSegment])
+        -> (segments: [TranscriptSegment], automatic: [ReviewChange]) {
+        guard let glossary = try? glossary(), !glossary.forcedAliases.isEmpty else { return (segments, []) }
+        var out: [TranscriptSegment] = []
+        var automatic: [ReviewChange] = []
+        for (line, segment) in segments.enumerated() {
+            let result = glossary.applyForcedTracked(to: segment.text)
+            out.append(TranscriptSegment(startMs: segment.startMs, text: result.text))
+            automatic += result.changes.map {
+                ReviewChange(line: line, start: $0.start, original: $0.alias, suggested: $0.canonical)
+            }
+        }
+        return (out, automatic)
     }
 
     public func transcript(recordingId: UUID) throws -> Transcript? {
@@ -782,16 +829,20 @@ public final class RecordingLibrary: Sendable {
     // MARK: Summaries (features.md G1)
 
     /// Stores the summary of a recording, replacing an earlier one.
-    /// Returns the summary as stored: its tags have the user's tag rules applied (D1c), so a
-    /// page must show this, not the draft it passed in.
+    /// Returns the summary as stored: its tags have the user's tag rules applied (D1c), and it
+    /// has an id no earlier summary had (prd.md §5.16: review items of the summary it replaces
+    /// are void), so a page must show this, not the draft it passed in.
     @discardableResult
     public func saveSummary(_ summary: Summary) throws -> Summary {
-        try database.writer.write { db in
-            var summary = summary
-            summary.tags = TagRule.apply(try TagRule.fetchAll(db), to: summary.tags)
-            try summary.save(db)
-            return summary
-        }
+        try database.writer.write { db in try Self.storeSummary(db, summary) }
+    }
+
+    private static func storeSummary(_ db: Database, _ summary: Summary) throws -> Summary {
+        var summary = summary
+        summary.tags = TagRule.apply(try TagRule.fetchAll(db), to: summary.tags)
+        if try Summary.filter(Column("id") == summary.id).fetchCount(db) > 0 { summary.id = UUID() }
+        try summary.save(db)
+        return summary
     }
 
     /// A summary made again (#153): stored only if the stored summary is still the one it was
@@ -801,10 +852,7 @@ public final class RecordingLibrary: Sendable {
     public func saveSummary(_ summary: Summary, ifStill expected: Summary?) throws -> Summary? {
         try database.writer.write { db in
             guard try Summary.fetchOne(db, key: summary.recordingId) == expected else { return nil }
-            var summary = summary
-            summary.tags = TagRule.apply(try TagRule.fetchAll(db), to: summary.tags)
-            try summary.save(db)
-            return summary
+            return try Self.storeSummary(db, summary)
         }
     }
 

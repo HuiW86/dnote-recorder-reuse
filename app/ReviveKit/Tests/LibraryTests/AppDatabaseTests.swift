@@ -1050,7 +1050,11 @@ struct RecordingLibraryTests {
         var second = first
         second.title = "重新生成"
         second.todos = []
-        try lib.saveSummary(second)
+        // Made again: a new id (prd.md §5.16), so review items of the first one are void.
+        let stored = try lib.saveSummary(second)
+        #expect(stored.id != first.id)
+        second.id = stored.id
+        #expect(stored == second)
         #expect(try lib.summary(recordingId: id) == second)
 
         try lib.deleteRecording(id: id)
