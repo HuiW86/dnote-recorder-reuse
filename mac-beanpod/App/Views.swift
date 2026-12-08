@@ -1497,6 +1497,12 @@ struct RecordingDetail: View {
     let recording: Recording
     @State private var title = ""
     @State private var tab: DetailTab = .notes
+    /// The review list (X23): browsing it, or an export or copy waiting on it (外发软关卡).
+    @State private var reviewRequest: ReviewRequest?
+    /// The export or copy to run once the review list has closed (「直接导出」, 「继续导出」).
+    @State private var pendingOutgoing: (() -> Void)?
+    /// One review item opened from a mark or a 「核对「…」」 button.
+    @State private var reviewItem: ReviewItemRef?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1519,12 +1525,28 @@ struct RecordingDetail: View {
                             }
                         }
                         if recording.hasMeetingContent {
-                            switch tab {
-                            case .notes: NotesView(recording: recording)
-                            case .mindMap: MeetingMapPane(recording: recording)
-                            case .transcript: TranscriptView(recording: recording)
-                            case .rewrite: RewriteView(recording: recording)
+                            // 待核对 (X23): 「有 N 处人名或术语待核对」 above whichever page is open.
+                            let open = recording.openReviewFlags
+                            if !open.isEmpty {
+                                ReviewBanner(count: open.count) { reviewRequest = ReviewRequest() }
                             }
+                            Group {
+                                switch tab {
+                                case .notes: NotesView(recording: recording)
+                                case .mindMap: MeetingMapPane(recording: recording, gate: outgoing)
+                                case .transcript:
+                                    TranscriptView(recording: recording, openReview: { reviewItem = ReviewItemRef(id: $0) },
+                                                   openReviewList: { reviewRequest = ReviewRequest() })
+                                case .rewrite: RewriteView(recording: recording, gate: outgoing)
+                                }
+                            }
+                            .environment(\.reviewHighlighter, ReviewHighlighter(flags: open))
+                            // A yellow mark in the notes is a link to its item.
+                            .environment(\.openURL, OpenURLAction { url in
+                                guard let id = ReviewLink.flagId(from: url) else { return .systemAction }
+                                reviewItem = ReviewItemRef(id: id)
+                                return .handled
+                            })
                         } else if store.stages[recording.id] == nil, recording.systemSpeechDraft == nil {
                             notProcessed
                         }
@@ -1566,6 +1588,23 @@ struct RecordingDetail: View {
             }
         }
         .onAppear { title = recording.title ?? "" }
+        .sheet(item: $reviewRequest, onDismiss: {
+            // The export or copy runs once the list is gone (its save panel is a window of its own).
+            let run = pendingOutgoing
+            pendingOutgoing = nil
+            run?()
+        }) { request in
+            ReviewListSheet(recordingID: recording.id, request: request) {
+                pendingOutgoing = request.run
+                reviewRequest = nil
+            }
+        }
+        .background {
+            // A second sheet host: one view keeps one sheet.
+            Color.clear.sheet(item: $reviewItem) { ref in
+                ReviewItemSheet(recordingID: recording.id, flagID: ref.id)
+            }
+        }
         .confirmationDialog("从录音豆里删除这条录音？", isPresented: Bindable(nav).confirmDeviceDelete) {
             Button("删除", role: .destructive) { store.deleteFromDevice(recording.id) }
         } message: {
@@ -1630,28 +1669,40 @@ struct RecordingDetail: View {
     private var tools: some View {
         HStack(spacing: 4) {
             if recording.downloaded {
+                // Every text export and 拷贝文字稿 pass the 外发软关卡 (X23, `outgoing`) and read the
+                // text when they run, so a review done in the list is in the file; audio never asks.
+                let id = recording.id
                 IconMenu("square.and.arrow.up", help: String(localized: "导出")) {
                     switch tab {
                     case .notes:
-                        MeetingDocumentMenu(label: String(localized: "导出纪要"), title: recording.displayTitle + " - " + String(localized: "纪要"), text: recording.notesExportBody)
+                        MeetingDocumentMenu(label: String(localized: "导出纪要"), title: recording.displayTitle + " - " + String(localized: "纪要"),
+                                            text: { store.recording(id)?.notesExportBody ?? "" }, gate: { outgoing(.export, $0) })
                     case .mindMap:
-                        Button("导出思维导图 PNG…") { store.exportMeetingMap(recording) }.disabled(recording.meetingOutline.isEmpty)
+                        Button("导出思维导图 PNG…") {
+                            outgoing(.export) { if let r = store.recording(id) { store.exportMeetingMap(r) } }
+                        }.disabled(recording.meetingOutline.isEmpty)
                     case .transcript:
-                        MeetingDocumentMenu(label: String(localized: "导出文字稿"), title: recording.displayTitle + " - " + String(localized: "文字稿"), text: recording.transcriptExportBody)
+                        MeetingDocumentMenu(label: String(localized: "导出文字稿"), title: recording.displayTitle + " - " + String(localized: "文字稿"),
+                                            text: { store.recording(id)?.transcriptExportBody ?? "" }, gate: { outgoing(.export, $0) })
                     case .rewrite:
                         Menu("导出改写") {
                             ForEach(recording.rewrites) { item in
-                                MeetingDocumentMenu(label: item.name + " · " + item.date.formatted(), title: recording.displayTitle + " - " + item.name, text: item.text)
+                                MeetingDocumentMenu(label: item.name + " · " + item.date.formatted(), title: recording.displayTitle + " - " + item.name,
+                                                    text: { item.text }, gate: { outgoing(.export, $0) })
                             }
                         }.disabled(recording.rewrites.isEmpty)
                     }
                     Divider()
-                    Button("导出为 Markdown…") { store.exportMarkdown([recording]) }.disabled(!recording.isAnalyzed)
+                    Button("导出为 Markdown…") {
+                        outgoing(.export) { if let r = store.recording(id) { store.exportMarkdown([r]) } }
+                    }.disabled(!recording.isAnalyzed)
                     if !recording.textOnly {
                         Button("导出音频（M4A，体积小）…") { store.exportAudio(recording.id, m4a: true) }
                         Button("导出音频（WAV，无损）…") { store.exportAudio(recording.id, m4a: false) }
                     }
-                    Button("拷贝文字稿") { copy(recording.transcript ?? "") }.disabled(recording.transcript == nil)
+                    Button("拷贝文字稿") {
+                        outgoing(.copy) { copy(store.recording(id)?.transcript ?? "") }
+                    }.disabled(recording.transcript == nil)
                 }
             }
             IconTool(recording.starred ? "star.fill" : "star", help: recording.starred ? String(localized: "取消星标") : String(localized: "标为星标"),
@@ -1704,6 +1755,14 @@ struct RecordingDetail: View {
                 }
             }
         }
+    }
+
+    /// 外发软关卡 (ADR-015 item 2, T-M2-57): while items are open, the review list comes first
+    /// (「核对后再导出」 or 「直接导出」); with none open, `run` runs at once.
+    private func outgoing(_ kind: OutgoingKind, _ run: @escaping () -> Void) {
+        let count = store.recording(recording.id)?.openReviewFlags.count ?? 0
+        guard ReviewGate(kind: kind, openCount: count) != nil else { return run() }
+        reviewRequest = ReviewRequest(kind: kind, run: run)
     }
 
     private var subtitle: String {
@@ -2056,6 +2115,8 @@ struct RewriteView: View {
     @Environment(VideoMaker.self) private var maker
     @State private var makingVideo = false
     let recording: Recording
+    /// 外发软关卡 (X23) before a rewrite is exported, copied or made into a video.
+    var gate: (OutgoingKind, @escaping () -> Void) -> Void = { $1() }
     @State private var template: RewriteTemplate = .voiceover
     @State private var extra = ""
 
@@ -2120,15 +2181,20 @@ struct RewriteView: View {
                         Text(item.date.formatted(date: .omitted, time: .shortened)).font(.caption).foregroundStyle(.secondary)
                         Spacer()
                         Button {
-                            makingVideo = true
-                            maker.prepare(text: item.text, recording: recording.id, title: recording.displayTitle, template: item.name)
+                            gate(.export) {
+                                makingVideo = true
+                                maker.prepare(text: item.text, recording: recording.id, title: recording.displayTitle, template: item.name)
+                            }
                         } label: { Label("做成视频", systemImage: "play.rectangle.on.rectangle") }
                             .buttonStyle(.glass).tint(Theme.accent)
                             .disabled(maker.busy && maker.recording != recording.id)
                             .help("交给 Claude 桌面版，用 Renoise 的数字人和口播剪辑 skill 做成带包装的成片。会先报价，确认了才开始")
-                        MeetingDocumentMenu(label: String(localized: "导出"), title: recording.displayTitle + " - " + item.name, text: item.text)
+                        MeetingDocumentMenu(label: String(localized: "导出"), title: recording.displayTitle + " - " + item.name,
+                                            text: { item.text }, gate: { gate(.export, $0) })
                             .fixedSize()
-                        Button("拷贝", systemImage: "doc.on.doc") { copy(item.text); store.toast("doc.on.doc", String(localized: "已拷贝")) }
+                        Button("拷贝", systemImage: "doc.on.doc") {
+                            gate(.copy) { copy(item.text); store.toast("doc.on.doc", String(localized: "已拷贝")) }
+                        }
                             .labelStyle(.iconOnly).buttonStyle(.borderless)
                         Button("删除", systemImage: "trash") { store.deleteRewrite(recording.id, item.id) }
                             .labelStyle(.iconOnly).buttonStyle(.borderless)
@@ -2147,6 +2213,8 @@ struct RewriteView: View {
 
 struct NotesView: View {
     @Environment(BeanStore.self) private var store
+    /// Marks open review items (X23); a mark is a link the detail page opens.
+    @Environment(\.reviewHighlighter) private var highlight
     let recording: Recording
 
     var body: some View {
@@ -2169,18 +2237,19 @@ struct NotesView: View {
         VStack(alignment: .leading, spacing: 20) {
             if let summary = recording.summary {
                 Card(title: String(localized: "摘要"), icon: "text.alignleft") {
-                    Text(MarkdownView.inline(summary)).font(.system(size: 14)).foregroundStyle(Theme.warm700).textSelection(.enabled).lineSpacing(5)
+                    Text(highlight(summary, .field("summary"), rendered: MarkdownView.inline(summary))).font(.system(size: 14)).foregroundStyle(Theme.warm700).textSelection(.enabled).lineSpacing(5)
                 }
             }
             // 多级纪要：栏目 → 子主题 → 细分要点，子主题可以收起（AnalysisLive.swift）
-            ForEach(Array(recording.sections.enumerated()), id: \.offset) { _, section in
-                NoteSectionCard(section: section)
+            ForEach(Array(recording.sections.enumerated()), id: \.offset) { i, section in
+                NoteSectionCard(section: section, path: "sections[\(i)]")
             }
             if !recording.todos.isEmpty {
                 Card(title: String(localized: "待办"), icon: "checkmark.square.fill") {
-                    ForEach(recording.todos) { todo in
+                    ForEach(Array(recording.todos.enumerated()), id: \.element.id) { n, todo in
                         Toggle(isOn: Binding(get: { todo.done }, set: { _ in store.toggleTodo(recording.id, todo.id) })) {
-                            Text(MarkdownView.inline(SummaryMarkup.todoMarkdown(todo.text))).font(.system(size: 14)).strikethrough(todo.done).foregroundStyle(Theme.warm800)
+                            Text(highlight(todo.text, .field("todos[\(n)]"), rendered: MarkdownView.inline(SummaryMarkup.todoMarkdown(todo.text))))
+                                .font(.system(size: 14)).strikethrough(todo.done).foregroundStyle(Theme.warm800)
                                 .opacity(todo.done ? 0.75 : 1).padding(.leading, 4)
                         }
                         .toggleStyle(.checkbox)
@@ -2193,7 +2262,15 @@ struct NotesView: View {
             if !recording.tags.isEmpty || !recording.people.isEmpty {
                 // 人物和标签多的时候一行放不下：换行排，不能挤在一行里把字压成竖排（issue #2）
                 FlowLayout(spacing: 6) {
-                    ForEach(recording.people, id: \.self) { p in chip(p, "person.fill") }
+                    ForEach(Array(recording.people.enumerated()), id: \.offset) { n, p in
+                        // A name waiting for a person: amber, and a click opens its item (X23, T-M2-57).
+                        if let flag = highlight.flags(in: .field("people[\(n)]")).first {
+                            Link(destination: ReviewLink.url(for: flag.id)) { chip(p, "person.fill", review: true) }
+                                .help(ReviewText.title(for: flag))
+                        } else {
+                            chip(p, "person.fill")
+                        }
+                    }
                     ForEach(recording.tags, id: \.self) { t in chip(t, "number") }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -2215,12 +2292,15 @@ struct NotesView: View {
         }
     }
 
-    private func chip(_ text: String, _ icon: String) -> some View {
+    private func chip(_ text: String, _ icon: String, review: Bool = false) -> some View {
         Text(icon == "number" ? "# " + text.trimmingCharacters(in: CharacterSet(charactersIn: "# ")) : text)
             .font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.warm700)
             .lineLimit(1).truncationMode(.tail)
             .padding(.horizontal, 10).padding(.vertical, 4)
-            .background(Theme.warm100, in: .rect(cornerRadius: Theme.Radius.card))
+            .background(review ? ReviewStyle.wash : Theme.warm100, in: .rect(cornerRadius: Theme.Radius.card))
+            .overlay {
+                if review { RoundedRectangle(cornerRadius: Theme.Radius.card).strokeBorder(ReviewStyle.line, lineWidth: 1) }
+            }
     }
 
     private var credits: String {
@@ -2235,6 +2315,12 @@ struct NotesView: View {
 struct TranscriptView: View {
     @Environment(BeanStore.self) private var store
     let recording: Recording
+    /// Opens one review item (X23) from a 「核对「…」」 button under a line.
+    var openReview: (UUID) -> Void = { _ in }
+    /// Opens the review list, with the automatic changes and their 「撤销」.
+    var openReviewList: () -> Void = {}
+    /// 「检查术语」 is running for this recording.
+    @State private var checkingTerms = false
     @State private var showClean = true
     @State private var editing = false
     @State private var replacing = false
@@ -2307,14 +2393,17 @@ struct TranscriptView: View {
                 }
                 if let t = translated(0) { translationLine(t, solo: view == .translated) }
             }
+            termTools
             if canListen { listenBar }
             let index = TranscriptIndex(starts: recording.segments.map(\.start), marks: recording.marks)
             let current = mine ? index.current(at: store.playhead) : nil
+            // Open review items by line (X23): marked in the line, with a 「核对「…」」 button under it.
+            let review = Dictionary(grouping: recording.openReviewFlags.filter { $0.location.line != nil }) { $0.location.line! }
             ScrollViewReader { proxy in
                 // Lazy: a long recording has hundreds of sentences; build only the ones on screen (#199).
                 LazyVStack(alignment: .leading, spacing: 14) {
                     ForEach(Array(recording.segments.enumerated()), id: \.element.id) { i, seg in
-                        row(seg, index: i, lookup: index, current: current).id(seg.start)
+                        row(seg, index: i, lookup: index, current: current, review: review[i] ?? []).id(seg.start)
                     }
                 }
                 // 跟着播放滚：当前句换了就把它滚到中间
@@ -2332,6 +2421,50 @@ struct TranscriptView: View {
             TextField("名字", text: $newName)
             Button("好") { if let r = renaming { store.renameSpeaker(recording.id, r, to: newName) }; renaming = nil }
             Button("取消", role: .cancel) { renaming = nil }
+        }
+    }
+
+    // MARK: 检查术语（X23）
+
+    /// 「检查术语」 by hand, and 「撤销自动改正」 for the changes made without asking.
+    @ViewBuilder private var termTools: some View {
+        let automatic = recording.undoableReviewFlags.count
+        let canCheck = store.analysisAvailable && !store.settings.glossary.terms.isEmpty
+            && recording.hasSpokenContent && store.stages[recording.id] == nil
+        if canCheck || checkingTerms || automatic > 0 {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 12) {
+                    if checkingTerms {
+                        ProgressView().controlSize(.small)
+                        Text(ReviewText.checkingTerms).foregroundStyle(.secondary)
+                    } else if canCheck {
+                        Button(ReviewText.checkTerms, systemImage: "text.magnifyingglass") { checkTerms() }
+                            .disabled(editing)
+                    }
+                    if automatic > 0 {
+                        Button(String(localized: "撤销自动改正（\(automatic) 处）")) { openReviewList() }
+                    }
+                }
+                if canCheck {
+                    Text("检查术语时，只把匹配到词库的句子发给分析模型，不发整篇文字稿或音频。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .font(.callout)
+        }
+    }
+
+    private func checkTerms() {
+        let id = recording.id
+        checkingTerms = true
+        Task {
+            defer { checkingTerms = false }
+            do {
+                let outcome = try await store.checkTerms(id)
+                store.toast("text.magnifyingglass", BeanStore.termCheckText(outcome))
+            } catch {
+                store.toast("exclamationmark.triangle", String(localized: "检查术语失败：\(error.localizedDescription)"))
+            }
         }
     }
 
@@ -2537,7 +2670,7 @@ struct TranscriptView: View {
         .glassEffect(.regular, in: .rect(cornerRadius: Theme.Radius.panel))
     }
 
-    private func row(_ seg: Segment, index: Int, lookup: TranscriptIndex, current: Int?) -> some View {
+    private func row(_ seg: Segment, index: Int, lookup: TranscriptIndex, current: Int?, review: [ReviewFlag]) -> some View {
         let useClean = showClean && seg.clean != nil
         let line = translated(index)
         let marks = lookup.marks[index] ?? []
@@ -2568,11 +2701,16 @@ struct TranscriptView: View {
                             Text(spoken(shown, fraction: progress(index))).lineSpacing(5)
                         } else {
                             // 能逐句听的时候单击是「从这句播」，可选中的文字会把单击吞掉；拷贝走右键「拷贝这句」
-                            Text(shown).modifier(Selectable(on: !canListen)).lineSpacing(5)
+                            // Open review items are marked where their text is found again in what is shown
+                            // (the polished version too); no links here, a click plays the line.
+                            let marked = review.isEmpty ? AttributedString(shown)
+                                : ReviewHighlighter(flags: review)(seg.text, .line(index), rendered: AttributedString(shown), links: false)
+                            Text(marked).modifier(Selectable(on: !canListen)).lineSpacing(5)
                                 .foregroundStyle(isCurrent ? .primary : .secondary)
                         }
                     }
                     if let line { translationLine(line, solo: view == .translated) }
+                    if !review.isEmpty { ReviewChips(flags: review, open: openReview) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 // 点句子本身就从这句播（文字还能拖选拷贝）

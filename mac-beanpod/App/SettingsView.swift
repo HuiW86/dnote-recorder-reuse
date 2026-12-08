@@ -1,5 +1,6 @@
 import Glossary
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// 设置窗口。分成五个页签，每页一屏放完：以前是一条很长的表单，找一个选项要滚半天，
 /// 而且把「llama-server」这种只有开发者认识的词直接摆在用户面前。
@@ -886,6 +887,10 @@ private struct VocabularyPane: View {
     @State private var person = false
     @State private var forced = true
     @State private var failure: String?
+    /// 词包 (X23, prd.md §5.17): choosing a file, what the last import did and the forms it left alone.
+    @State private var importing = false
+    @State private var packNote: String?
+    @State private var conflicts: [PackImport.Conflict] = []
     @FocusState private var focus: Field?
     private enum Field { case wrong, right }
 
@@ -937,11 +942,41 @@ private struct VocabularyPane: View {
                     .frame(height: min(CGFloat(terms.reduce(0) { $0 + 1 + $1.aliases.count }) * 32 + 8, 320))
                 }
             }
+            SettingsGroup(String(localized: "词包"), footer: String(localized: "词包是 JSON 或 CSV 文件，和 iPhone 版通用。导入时只添加新词条和新的听错写法，本机已有的词和开关都不变；本机已指向别的写法的听错写法不改，列在下面。")) {
+                HStack(spacing: 10) {
+                    Button(String(localized: "导入词包…")) { importing = true }
+                    Menu(String(localized: "导出词包")) {
+                        ForEach(GlossaryPackIO.Format.allCases) { format in
+                            Button(format.title) { exportPack(format) }
+                        }
+                    }
+                    .fixedSize()
+                    .disabled(terms.isEmpty)
+                    Spacer()
+                }
+                if let packNote { Text(packNote).font(.callout).foregroundStyle(.secondary) }
+                if !conflicts.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("没有改的听错写法").font(.callout.weight(.medium))
+                        ForEach(Array(conflicts.enumerated()), id: \.offset) { _, conflict in
+                            Text(GlossaryPackIO.conflictText(conflict)).font(.callout).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            SettingsGroup(String(localized: "核对"), footer: String(localized: "只把匹配到词库的句子发给分析模型核对，不会发整篇文字稿或音频；没有匹配到时什么都不发。拿不准的词和新人名只标黄，不自动改。")) {
+                SettingRow(icon: "text.magnifyingglass", title: String(localized: "转写后自动检查术语")) {
+                    Toggle("转写后自动检查术语", isOn: $settings.autoTermCheck).labelsHidden().toggleStyle(.switch)
+                }
+            }
             SettingsGroup(String(localized: "实验")) {
                 SettingRow(icon: "flask", title: String(localized: "本机 Qwen3‑ASR 转写时参考词库"), detail: String(localized: "把词库里的正确写法交给本机 Qwen3‑ASR 参考，可能让人名和术语认得更准，也可能让转写变慢或出错。系统语音识别和云端转写一直会参考词库，不受这个开关影响。")) {
                     Toggle("本机 Qwen3‑ASR 转写时参考词库", isOn: $settings.qwenHotwords).labelsHidden().toggleStyle(.switch)
                 }
             }
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.json, .commaSeparatedText, .plainText]) { result in
+            if case .success(let url) = result { importPack(url) }
         }
     }
 
@@ -978,6 +1013,44 @@ private struct VocabularyPane: View {
             }
         }
         .padding(.vertical, 4)
+    }
+
+    /// Merges a pack file into glossary.json (`Glossary.importPack`): all or nothing.
+    private func importPack(_ url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        conflicts = []
+        do {
+            let pack = try GlossaryPackIO.read(Data(contentsOf: url), fileName: url.lastPathComponent)
+            let now = Date.now
+            let report = try store.settings.changeGlossary { try $0.importPack(pack, now: now) }
+            conflicts = report.conflicts
+            packNote = GlossaryPackIO.importText(report)
+            failure = nil
+        } catch let error as GlossaryPackError {
+            packNote = String(localized: "词包读不了，词库没有改动。\(error.description)")
+        } catch GlossaryPackIO.ReadError.notUTF8 {
+            packNote = String(localized: "词包读不了，词库没有改动。") + (GlossaryPackIO.ReadError.notUTF8.errorDescription ?? "")
+        } catch let error as CocoaError where error.code == .fileReadNoPermission || error.code == .fileReadNoSuchFile {
+            packNote = String(localized: "读不了这个文件")
+        } catch {
+            packNote = String(localized: "导入失败，词库没有改动：\(error.localizedDescription)")
+        }
+    }
+
+    /// Saves the glossary as a pack. Counts, sources and switches are not in it (prd.md §5.17).
+    private func exportPack(_ format: GlossaryPackIO.Format) {
+        let panel = NSSavePanel()
+        panel.canCreateDirectories = true
+        panel.allowedContentTypes = [format == .json ? .json : .commaSeparatedText]
+        panel.nameFieldStringValue = GlossaryPackIO.fileStem + "." + format.rawValue
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try GlossaryPackIO.data(of: store.settings.glossary, as: format).write(to: url, options: .atomic)
+            packNote = String(localized: "已导出到「\(url.lastPathComponent)」")
+        } catch {
+            packNote = String(localized: "导出失败：\(error.localizedDescription)")
+        }
     }
 
     /// 手动添加（prd.md §5.15 `source = manual`），规则在 `Glossary.addByHand`：新的听错写法用表单里

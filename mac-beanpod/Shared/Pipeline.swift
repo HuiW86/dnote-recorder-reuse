@@ -251,13 +251,15 @@ extension BeanStore {
                 guard let i = index(id) else { return false }
                 let previous = recordings[i]
                 recordings[i].systemSpeechDraft = nil
-                recordings[i].segments = segments.map { Segment(start: $0.start, text: applyVocabulary($0.text)) }
-                recordings[i].transcript = recordings[i].segments.map(\.text).joined(separator: "\n")
+                // Force-replacements as before (`applyVocabulary`), each recorded as an automatic
+                // change that can be undone; a new transcript version (Review.swift).
+                recordings[i].installTranscript(segments, glossary: settings.glossary)
                 recordings[i].transcribedBy = engine
                 guard saveLibrary() else {
                     recordings[i] = previous
                     throw CocoaError(.fileWriteUnknown)
                 }
+                await checkTermsAfterTranscription(id)
             } catch {
                 var detail = error.localizedDescription
                 if let draft = recordings.first(where: { $0.id == id })?.systemSpeechDraft {
@@ -283,6 +285,7 @@ extension BeanStore {
             recordings[i].summary = spoken.isEmpty ? String(localized: "这条录音里没有识别到说话内容。") : spoken
             recordings[i].scene = recordings[i].scene ?? .other
             recordings[i].analyzedBy = "—"
+            recordings[i].summaryStored(glossary: settings.glossary)
             saveLibrary()
             return true
         }
@@ -335,6 +338,8 @@ extension BeanStore {
         if !recordings[j].tagsEdited { recordings[j].tags = result.tags }   // 自己改过的标签不覆盖
         recordings[j].people = result.people
         recordings[j].analyzedBy = result.source
+        // A new summary: names in people that are not in the glossary wait for a person (T-M2-57).
+        recordings[j].summaryStored(glossary: settings.glossary)
         saveLibrary()
         // 纪要存好了，「整理纪要」这一步到此为止；润色文字稿是下一步（polishTranscript）
         return true

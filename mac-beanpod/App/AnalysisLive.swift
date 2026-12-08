@@ -108,14 +108,18 @@ struct PolishingLine: View {
 /// 纪要的一栏：栏目下面的子主题、细分要点逐级缩进，点标题可以收起或展开，默认全部展开。
 struct NoteSectionCard: View {
     let section: NoteSection
+    /// Its review path in the stored notes (`sections[2]`), for the yellow marks (X23); nil in
+    /// the live preview, which has no items yet.
+    var path: String?
     /// 收起来的子主题，按位置记（"0"、"0.1"）；页面开着时一直记着
     @State private var folded: Set<String> = []
 
     var body: some View {
         Card(title: SummaryMarkup.plain(section.heading), icon: "checklist") {
-            NoteItems(items: section.items)
+            NoteItems(items: section.items, field: path)
             ForEach(Array(section.subsections.enumerated()), id: \.offset) { index, child in
-                NoteSubsection(section: child, level: 2, path: "\(index)", folded: $folded)
+                NoteSubsection(section: child, level: 2, path: "\(index)", field: path.map { "\($0).subsections[\(index)]" },
+                               folded: $folded)
             }
         }
     }
@@ -126,6 +130,8 @@ private struct NoteSubsection: View {
     let section: NoteSection
     let level: Int
     let path: String
+    /// Its review path (`sections[2].subsections[0]`); nil when not marked.
+    let field: String?
     @Binding var folded: Set<String>
 
     var body: some View {
@@ -155,9 +161,10 @@ private struct NoteSubsection: View {
             .accessibilityValue(open ? String(localized: "已展开") : String(localized: "已收起"))
             if open {
                 VStack(alignment: .leading, spacing: 8) {
-                    NoteItems(items: section.items)
+                    NoteItems(items: section.items, field: field)
                     ForEach(Array(section.subsections.enumerated()), id: \.offset) { index, child in
-                        NoteSubsection(section: child, level: level + 1, path: "\(path).\(index)", folded: $folded)
+                        NoteSubsection(section: child, level: level + 1, path: "\(path).\(index)",
+                                       field: field.map { "\($0).subsections[\(index)]" }, folded: $folded)
                     }
                 }
                 .padding(.leading, 16)
@@ -175,13 +182,17 @@ private struct NoteSubsection: View {
 
 /// 一串要点：每条前面一个小圆点
 private struct NoteItems: View {
+    @Environment(\.reviewHighlighter) private var highlight
     let items: [String]
+    /// The section's review path; each item is `<field>.items[j]`. Nil: no marks.
+    var field: String?
 
     var body: some View {
-        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+        ForEach(Array(items.enumerated()), id: \.offset) { j, item in
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Circle().fill(Theme.accent).frame(width: 6, height: 6).offset(y: -2)
-                Text(MarkdownView.inline(item)).font(.system(size: 14)).foregroundStyle(Theme.warm700).textSelection(.enabled).lineSpacing(4)
+                Text(field.map { highlight(item, .field("\($0).items[\(j)]"), rendered: MarkdownView.inline(item)) }
+                     ?? MarkdownView.inline(item)).font(.system(size: 14)).foregroundStyle(Theme.warm700).textSelection(.enabled).lineSpacing(4)
             }
         }
     }
