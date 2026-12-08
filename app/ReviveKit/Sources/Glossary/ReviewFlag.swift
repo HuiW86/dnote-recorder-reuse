@@ -153,11 +153,15 @@ public struct ReviewFlag: Codable, Equatable, Identifiable, Sendable {
     public var status: ReviewStatus
     /// What an automatic change replaced, for undo; nil otherwise.
     public var original: String?
+    /// The misheard forms whose force-replacement made an automatic change (more than one when
+    /// replacements ran into each other); each counts a rejection when it is undone. Empty for
+    /// other items.
+    public var sources: [String]
     public var createdAt: Date
 
     public init(id: UUID = UUID(), recordingId: UUID, target: ReviewTarget, location: ReviewLocation,
                 basis: ReviewBasis, text: String, audioMs: Int? = nil, kind: ReviewKind, candidates: [String] = [],
-                status: ReviewStatus = .open, original: String? = nil, createdAt: Date) {
+                status: ReviewStatus = .open, original: String? = nil, sources: [String] = [], createdAt: Date) {
         self.id = id
         self.recordingId = recordingId
         self.target = target
@@ -169,6 +173,7 @@ public struct ReviewFlag: Codable, Equatable, Identifiable, Sendable {
         self.candidates = candidates
         self.status = status
         self.original = original
+        self.sources = sources
         self.createdAt = createdAt
     }
 
@@ -189,18 +194,23 @@ public struct ReviewChange: Equatable, Sendable {
     public var suggested: String
     /// Spellings to offer when this is left for a person; `[suggested]` when not given.
     public var candidates: [String]
+    /// For a force-replacement, the misheard forms that made it (`ForcedChange.sources`).
+    public var sources: [String]
 
-    public init(line: Int, start: Int, original: String, suggested: String, candidates: [String]? = nil) {
+    public init(line: Int, start: Int, original: String, suggested: String, candidates: [String]? = nil,
+                sources: [String] = []) {
         self.line = line
         self.start = start
         self.original = original
         self.suggested = suggested
         self.candidates = candidates ?? [suggested]
+        self.sources = sources
     }
 
     public static func == (a: ReviewChange, b: ReviewChange) -> Bool {
-        a.line == b.line && a.start == b.start && same(a.original, b.original) && same(a.suggested, b.suggested)
-            && a.candidates.count == b.candidates.count && zip(a.candidates, b.candidates).allSatisfy { same($0, $1) }
+        func list(_ x: [String], _ y: [String]) -> Bool { x.count == y.count && zip(x, y).allSatisfy { same($0, $1) } }
+        return a.line == b.line && a.start == b.start && same(a.original, b.original) && same(a.suggested, b.suggested)
+            && list(a.candidates, b.candidates) && list(a.sources, b.sources)
     }
 }
 

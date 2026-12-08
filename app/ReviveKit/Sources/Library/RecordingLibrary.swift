@@ -783,7 +783,8 @@ public final class RecordingLibrary: Sendable {
             let result = glossary.applyForcedTracked(to: segment.text)
             out.append(TranscriptSegment(startMs: segment.startMs, text: result.text))
             automatic += result.changes.map {
-                ReviewChange(line: line, start: $0.start, original: $0.alias, suggested: $0.canonical)
+                ReviewChange(line: line, start: $0.start, original: $0.alias, suggested: $0.canonical,
+                             sources: $0.sources)
             }
         }
         return (out, automatic)
@@ -834,18 +835,23 @@ public final class RecordingLibrary: Sendable {
     /// Returns the summary as stored: its tags have the user's tag rules applied (D1c), and it
     /// has an id no earlier summary had (prd.md §5.16: review items of the summary it replaces
     /// are void), so a page must show this, not the draft it passed in.
+    /// With `flaggingNames`, names in its `people` that the glossary lacks become
+    /// `unverified_name` items in the same transaction (T-M2-57): the summary is never stored
+    /// without them.
     @discardableResult
-    public func saveSummary(_ summary: Summary) throws -> Summary {
-        try database.writer.write { db in try Self.storeSummary(db, summary) }
+    public func saveSummary(_ summary: Summary, flaggingNames: Bool = false, now: Date = Date()) throws -> Summary {
+        try database.writer.write { db in try Self.storeSummary(db, summary, flaggingNames: flaggingNames, now: now) }
     }
 
-    private static func storeSummary(_ db: Database, _ summary: Summary) throws -> Summary {
+    private static func storeSummary(_ db: Database, _ summary: Summary, flaggingNames: Bool = false,
+                                     now: Date = Date()) throws -> Summary {
         var summary = summary
         summary.tags = TagRule.apply(try TagRule.fetchAll(db), to: summary.tags)
         // Always a new id, even for a draft that carries an earlier summary's: review items made
         // against any earlier summary must never match this one.
         summary.id = UUID()
         try summary.save(db)
+        if flaggingNames { try ReviewFlagStore.flagUnverifiedNames(db, recordingId: summary.recordingId, now: now) }
         return try Summary.fetchOne(db, key: summary.recordingId) ?? summary
     }
 
@@ -853,10 +859,11 @@ public final class RecordingLibrary: Sendable {
     /// asked for over (`expected`, read from the database; nil, there was none), checked in the
     /// same transaction. A tick made meanwhile, or another summary stored meanwhile (even with the
     /// same todos), wins: nil, and nothing changes.
-    public func saveSummary(_ summary: Summary, ifStill expected: Summary?) throws -> Summary? {
+    public func saveSummary(_ summary: Summary, ifStill expected: Summary?, flaggingNames: Bool = false,
+                            now: Date = Date()) throws -> Summary? {
         try database.writer.write { db in
             guard try Summary.fetchOne(db, key: summary.recordingId) == expected else { return nil }
-            return try Self.storeSummary(db, summary)
+            return try Self.storeSummary(db, summary, flaggingNames: flaggingNames, now: now)
         }
     }
 

@@ -538,6 +538,7 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
 | `candidates` | TEXT（JSON 数组） | 候选写法，来自词库或 AI |
 | `status` | TEXT | `open` / `accepted` / `kept`（原词无误）/ `dismissed`（这次不管）/ `stale`（那处文字已经变了） |
 | `original` | TEXT NULL | 自动改动替换掉的原文，撤销时写回；其余为空 |
+| `sources` | TEXT NOT NULL（JSON 数组，默认 `[]`） | 自动强制替换的来源别名；两次替换相连合成一条时有多个，撤销时每个各计一次拒绝；其余为空 |
 | `created_at` | DATETIME | — |
 
 - **纪要字段路径**：`title`、`summary`、`sections[i].heading`、`sections[i].items[j]`（子主题为 `sections[i].subsections[k].…`）、`todos[i]`、`people[i]`、`outline[i].title`、`outline[i].points[j]`、`quotes[i]`；`tags` 不在内（标签用标签规则改）。

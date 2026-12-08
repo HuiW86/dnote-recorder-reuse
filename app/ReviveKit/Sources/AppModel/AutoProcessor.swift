@@ -183,9 +183,9 @@ public final class AutoProcessor {
             let draft = try await summarizer.summarize(transcript: Summarizer.material(from: transcript),
                                                        durationMs: recording.durationMs, config: config,
                                                        fixedScene: nil)
-            let stored = try library.saveSummary(draft.record(recordingId: recording.id))
-            // T-M2-57: names in it that the glossary does not have wait for a person.
-            _ = try? library.flagUnverifiedNames(recordingId: recording.id)
+            // T-M2-57: names in it that the glossary does not have wait for a person, stored
+            // with the summary in one transaction.
+            let stored = try library.saveSummary(draft.record(recordingId: recording.id), flaggingNames: true)
             // The summary's title becomes the recording's unless the user renamed it (G1, X6) or
             // turned 生成纪要时自动更新名称 off.
             if preferences.autoTitleOnSummary { _ = try library.applyAITitle(id: recording.id, stored.title) }

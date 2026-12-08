@@ -20,6 +20,7 @@ struct ReviewFlagRow: Codable, FetchableRecord, PersistableRecord {
     var candidates: String
     var status: String
     var original: String?
+    var sources: String
     var createdAt: Date
 
     static let databaseTableName = "review_flag"
@@ -38,6 +39,7 @@ struct ReviewFlagRow: Codable, FetchableRecord, PersistableRecord {
         candidates = try ReviewFlagStore.json(flag.candidates)
         status = flag.status.rawValue
         original = flag.original
+        sources = try ReviewFlagStore.json(flag.sources)
         createdAt = flag.createdAt
     }
 
@@ -52,7 +54,8 @@ struct ReviewFlagRow: Codable, FetchableRecord, PersistableRecord {
                           basis: try decoder.decode(ReviewBasis.self, from: Data(basis.utf8)), text: text,
                           audioMs: audioMs, kind: kind,
                           candidates: try decoder.decode([String].self, from: Data(candidates.utf8)),
-                          status: status, original: original, createdAt: createdAt)
+                          status: status, original: original,
+                          sources: try decoder.decode([String].self, from: Data(sources.utf8)), createdAt: createdAt)
     }
 }
 
@@ -199,6 +202,16 @@ enum ReviewFlagStore {
         return stored
     }
 
+    /// `unverified_name` items for the stored summary, in the caller's transaction.
+    @discardableResult
+    static func flagUnverifiedNames(_ db: Database, recordingId: UUID, now: Date) throws -> [ReviewFlag] {
+        let document = try document(db, recordingId: recordingId)
+        guard document.summaryId != nil else { return [] }
+        let new = ReviewEngine.unverifiedNames(in: document, glossary: try Glossary.fetch(db),
+                                               recordingId: recordingId, now: now)
+        return try insert(db, new, recordingId: recordingId)
+    }
+
     /// Records changes to the stored transcript: `applied` were written in (offsets in the
     /// stored lines; accepted, undoable), `suggestions` were not (open).
     static func recordChanges(_ db: Database, recordingId: UUID, applied: [ReviewChange],
@@ -321,13 +334,7 @@ extension RecordingLibrary {
     /// (T-M2-57). Returns the items stored; a name already open or kept is not flagged again.
     @discardableResult
     public func flagUnverifiedNames(recordingId: UUID, now: Date = Date()) throws -> [ReviewFlag] {
-        try database.writer.write { db in
-            let document = try ReviewFlagStore.document(db, recordingId: recordingId)
-            guard document.summaryId != nil else { return [] }
-            let new = ReviewEngine.unverifiedNames(in: document, glossary: try Glossary.fetch(db),
-                                                   recordingId: recordingId, now: now)
-            return try ReviewFlagStore.insert(db, new, recordingId: recordingId)
-        }
+        try database.writer.write { db in try ReviewFlagStore.flagUnverifiedNames(db, recordingId: recordingId, now: now) }
     }
 
     // MARK: deciding
@@ -433,7 +440,7 @@ extension RecordingLibrary {
     }
 
     /// Puts back what an automatic change replaced, at that place only, while its text is still
-    /// there; the item becomes `kept` (the place is right as it was). The misheard form it
+    /// there; the item becomes `kept` (the place is right as it was). Each misheard form it
     /// replaced counts one rejection; at 2 it is no longer force-replaced (prd.md §5.15).
     @discardableResult
     public func undoAutomaticChange(flagId: UUID, now: Date = Date()) throws -> ReviewOutcome {
@@ -455,10 +462,21 @@ extension RecordingLibrary {
             try ReviewFlagStore.save(db, flag)
             try ReviewFlagStore.rebaseOthers(db, recordingId: flag.recordingId, except: [flag.id], edits: result.edits,
                                              before: document, document: result.document)
+            // Each misheard form whose force-replacement made it counts one rejection (both, when
+            // two replacements ran into each other); an AI change counts the form it replaced, if
+            // that is a misheard form in the glossary.
             let counted = try Glossary.change(db) { glossary -> Bool in
-                guard glossary.owner(ofAlias: original) != nil else { return false }
-                try glossary.recordRejection(alias: original, now: now)
-                return true
+                var forms: [String] = []
+                for form in flag.sources.isEmpty ? [original] : flag.sources
+                where !forms.contains(where: { same($0, form) }) {
+                    forms.append(form)
+                }
+                var any = false
+                for form in forms where glossary.owner(ofAlias: form) != nil {
+                    try glossary.recordRejection(alias: form, now: now)
+                    any = true
+                }
+                return any
             }
             return ReviewOutcome(.done, changedPlaces: 1, glossaryChanged: counted)
         }

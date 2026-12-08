@@ -436,6 +436,51 @@ struct ReviewFlagStorageTests {
         #expect(try lib.summary(recordingId: id)?.id == c.id)
     }
 
+    // MARK: review round 2 regressions
+
+    /// Two force-replacements that ran into each other are one automatic change; undoing it
+    /// restores the text and counts a rejection of each misheard form.
+    @Test func undoingAChainedChangeCountsEachForm() throws {
+        let (lib, root) = try makeLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = try addRecording(lib)
+        // Longer forms are replaced first: 「甲乙丙」→「丁」, then 「丁戊」 matches across it.
+        try lib.updateGlossary {
+            try $0.addTerm(canonical: "丁", kind: .term, aliases: [("甲乙丙", true)], now: now)
+            try $0.addTerm(canonical: "己", kind: .term, aliases: [("丁戊", true)], now: now)
+        }
+        let corrected = lib.correctedTracked([TranscriptSegment(startMs: 0, text: "甲乙丙戊说")])
+        #expect(corrected.segments.map(\.text) == ["己说"])
+        try lib.saveTranscript(Transcript(recordingId: id, engine: "t", language: "zh-CN",
+                                          segments: corrected.segments, createdAt: now),
+                               automatic: corrected.automatic, now: now)
+        let change = try #require(try lib.reviewFlags(recordingId: id).first(where: \.isUndoable))
+        #expect(change.original == "甲乙丙戊" && change.sources == ["甲乙丙", "丁戊"])
+        #expect(try lib.undoAutomaticChange(flagId: change.id, now: now).glossaryChanged)
+        #expect(try lib.transcript(recordingId: id)?.segments.map(\.text) == ["甲乙丙戊说"])
+        let glossary = try lib.glossary()
+        #expect(glossary.owner(ofAlias: "甲乙丙")?.aliases.first?.rejectedCount == 1)
+        #expect(glossary.owner(ofAlias: "丁戊")?.aliases.first?.rejectedCount == 1)
+    }
+
+    /// The summary and its unverified names are stored in one transaction.
+    @Test func summaryAndItsNamesAreStoredTogether() throws {
+        let (lib, root) = try makeLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = try addRecording(lib)
+        try lib.saveTranscript(transcript(id, ["赵六说"]))
+        let stored = try lib.saveSummary(summary(id, people: ["赵六"]), flaggingNames: true, now: now)
+        let flags = try lib.openReviewFlags(recordingId: id)
+        #expect(flags.map(\.text) == ["赵六"] && flags[0].basis.summaryId == stored.id && flags[0].audioMs == 0)
+        let again = try #require(try lib.saveSummary(summary(id, people: ["钱七"]), ifStill: stored,
+                                                     flaggingNames: true, now: now))
+        #expect(try lib.openReviewFlags(recordingId: id).map(\.text) == ["钱七"])
+        #expect(try lib.openReviewFlags(recordingId: id).first?.basis.summaryId == again.id)
+        // Without it, as for other callers, nothing is flagged.
+        try lib.saveSummary(summary(id, people: ["孙八"]))
+        #expect(try lib.openReviewFlags(recordingId: id).isEmpty)
+    }
+
     // MARK: storage
 
     @Test func itemsAreStoredAsInTheSpec() throws {

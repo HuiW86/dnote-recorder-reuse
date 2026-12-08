@@ -137,6 +137,12 @@ public final class RecordingPlayer: NSObject {
 
     public func stop() {
         cancelSnippet()
+        unload()
+    }
+
+    /// Unloads the player without touching a snippet being started: `load` calls this, and a
+    /// snippet that is loading must not cancel itself (`snippetToken`).
+    private func unload() {
         loadToken += 1
         player?.stop()
         player = nil
@@ -160,7 +166,7 @@ public final class RecordingPlayer: NSObject {
     }
 
     private func load(_ recording: Recording) async throws {
-        stop()
+        unload()
         let token = loadToken
         // A text-only recording (features.md E2) has no file; its empty path names the store.
         guard recording.hasAudio else { throw PlayerError.audioMissing }

@@ -315,6 +315,7 @@ public final class AppDatabase: Sendable {
                 t.column("candidates", .text).notNull()
                 t.column("status", .text).notNull()
                 t.column("original", .text)
+                t.column("sources", .text).notNull().defaults(to: "[]")
                 t.column("created_at", .datetime).notNull()
             }
             try db.create(index: "review_flag_recording", on: "review_flag", columns: ["recording_id"])

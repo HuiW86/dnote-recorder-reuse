@@ -43,7 +43,7 @@ public enum ReviewEngine {
                           basis: pointer.basis, text: text, audioMs: document.lineStartsMs[change.line],
                           kind: .suggestion, candidates: applied ? [change.suggested] : change.candidates,
                           status: applied ? .accepted : .open, original: applied ? change.original : nil,
-                          createdAt: now)
+                          sources: applied ? change.sources : [], createdAt: now)
     }
 
     /// `unverified_name` items for the summary's `people` (fields `people[i]`) that are not a

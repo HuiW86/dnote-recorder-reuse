@@ -228,18 +228,44 @@ struct ReviewEngineTests {
         // so undoing it gives back exactly what was transcribed.
         let chained = glossary.applyForcedTracked(to: "老王监督")
         #expect(chained.text == glossary.applyForced(to: "老王监督") && chained.text == "王总督")
-        #expect(chained.changes == [ForcedChange(start: 0, alias: "老王监", canonical: "王总")])
+        #expect(chained.changes == [ForcedChange(start: 0, alias: "老王监", canonical: "王总",
+                                                 sources: ["老王", "王总监"])])
         let longer = try Glossary.migrating(vocabulary: [("老王", "王总"), ("王总监", "王监"), ("汇款", "回款")],
                                             now: now)
         let rewritten = longer.applyForcedTracked(to: "老王监好，汇款，老王")
         #expect(rewritten.text == longer.applyForced(to: "老王监好，汇款，老王"))
         #expect(rewritten.text == "王监好，回款，王总")
-        #expect(rewritten.changes == [ForcedChange(start: 0, alias: "老王监", canonical: "王监"),
+        #expect(rewritten.changes == [ForcedChange(start: 0, alias: "老王监", canonical: "王监",
+                                                   sources: ["老王", "王总监"]),
                                       ForcedChange(start: 4, alias: "汇款", canonical: "回款"),
                                       ForcedChange(start: 7, alias: "老王", canonical: "王总")])
         // Replaced and replaced back: no change at all.
         let roundTrip = try Glossary.migrating(vocabulary: [("甲乙", "丙丁"), ("丙丁", "甲乙")], now: now)
         #expect(roundTrip.applyForcedTracked(to: "甲乙").changes.isEmpty)
+    }
+
+    /// Round 2 review: a form Foundation matches as canonically equivalent (é composed in the
+    /// glossary, e + U+0301 in the text) is recorded from the same match that wrote the text, so
+    /// every change is listed and putting each `alias` back gives the text exactly as it was.
+    @Test func forcedReplacementRecordsCanonicallyEquivalentMatches() throws {
+        let glossary = try Glossary.migrating(vocabulary: [("老王", "王总"), ("\u{e9}", "X")], now: now)
+        for text in ["老王e\u{301}", "e\u{301}老王\u{e9}", "老王说café与cafe\u{301}"] {
+            let result = glossary.applyForcedTracked(to: text)
+            #expect(result.text.unicodeScalars.elementsEqual(glossary.applyForced(to: text).unicodeScalars))
+            if !result.text.unicodeScalars.elementsEqual(text.unicodeScalars) { #expect(!result.changes.isEmpty) }
+            // Undo every change from the end: the original text, scalar for scalar.
+            var scalars = Array(result.text.unicodeScalars)
+            for change in result.changes.reversed() {
+                let range = change.start..<change.start + change.canonical.unicodeScalars.count
+                #expect(scalars[range].elementsEqual(change.canonical.unicodeScalars))
+                scalars.replaceSubrange(range, with: change.alias.unicodeScalars)
+            }
+            var restored = String.UnicodeScalarView()
+            restored.append(contentsOf: scalars)
+            #expect(String(restored).unicodeScalars.elementsEqual(text.unicodeScalars))
+        }
+        let first = glossary.applyForcedTracked(to: "老王e\u{301}").changes
+        #expect(first.map(\.sources) == [["老王"], ["\u{e9}"]] || first.map(\.sources) == [["老王"]])
         #expect(Glossary().applyForcedTracked(to: "原样").changes.isEmpty)
     }
 

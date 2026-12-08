@@ -594,12 +594,13 @@ public final class RecordingDetailModel {
                         }
                     })
                 // What was stored, with the user's tag rules applied (a deleted tag stays gone).
-                guard let stored = try library.saveSummary(draft.record(recordingId: recording.id), ifStill: asked) else {
+                guard let stored = try library.saveSummary(draft.record(recordingId: recording.id), ifStill: asked,
+                                                           flaggingNames: true) else {
                     keptChangedSummary()
                     return
                 }
                 summary = stored
-                flagUnverifiedNames()
+                reloadReviewFlags()
                 applySummaryTitle(stored)
             } catch let error as AssistantError {
                 toast = Toast(AssistantSettingsModel.text(for: error))
@@ -624,12 +625,13 @@ public final class RecordingDetailModel {
                 endSummaryProgress(run)
             }
             do {
-                guard let stored = try library.saveSummary(try await make(recording, transcript, scene), ifStill: asked) else {
+                guard let stored = try library.saveSummary(try await make(recording, transcript, scene), ifStill: asked,
+                                                           flaggingNames: true) else {
                     keptChangedSummary()
                     return
                 }
                 summary = stored
-                flagUnverifiedNames()
+                reloadReviewFlags()
                 applySummaryTitle(stored)
             } catch is CancellationError {
                 // Left the page.
@@ -952,12 +954,6 @@ public final class RecordingDetailModel {
         if outcome.applied > 0 { parts.append("已自动改 \(outcome.applied) 处，可撤销") }
         if outcome.suggestions > 0 { parts.append("\(outcome.suggestions) 处待核对") }
         return parts.joined(separator: "，")
-    }
-
-    /// Names in the new summary's `people` the glossary does not have (T-M2-57).
-    private func flagUnverifiedNames() {
-        _ = try? library.flagUnverifiedNames(recordingId: recordingId)
-        reloadReviewFlags()
     }
 
     /// Other places in this recording with the item's text, each with context; those that are
