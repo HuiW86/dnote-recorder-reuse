@@ -243,6 +243,8 @@ public final class RecordingPlayer: NSObject {
 extension RecordingPlayer: AVAudioPlayerDelegate {
     nonisolated public func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         MainActor.assumeIsolated {
+            // A snippet that ran to the end of the file is over too.
+            cancelSnippet()
             self.player?.currentTime = 0
             state = .idle
         }
