@@ -1,4 +1,5 @@
 import Foundation
+import Glossary
 import MeetingDocuments
 import SwiftUI
 
@@ -575,6 +576,13 @@ nonisolated struct Recording: Identifiable, Equatable, Codable {
         return rest.isEmpty ? nil : rest
     }
     var textOnly = false
+    /// 待核对的项（X23，prd.md §5.16）：这条录音的人名、术语核对项，规则在 `Glossary.ReviewBook`（ReviewMac.swift）。
+    var reviewFlags: [ReviewFlag] = []
+    /// 文字稿是第几版：每次转写（含重新转写）换上新的分句就加一，旧版上的核对项随之失效。
+    /// 润色只写 `Segment.clean`，不动核对项指向的原文，所以不加。
+    var transcriptGeneration = 0
+    /// 这份纪要的编号：每次整理出新纪要换一个，旧纪要上的核对项随之失效。有纪要时不为空（旧记录读进来时补上）。
+    var summaryId: UUID?
     /// 重点标记：录音时在录音豆上按过标记键、或在豆仓里点过「标重点」的时刻（秒）。
     var marks: [TimeInterval] = []
     var videos: [VideoClip] = []
@@ -595,6 +603,7 @@ nonisolated struct Recording: Identifiable, Equatable, Codable {
     private enum CodingKeys: String, CodingKey {
         case id, systemSpeechDraft, size, date, duration, title, titleEdited, tagsEdited, downloaded, onDevice, transcript, segments, transcribedBy, speakers, rewrites
         case scene, sceneLocked, summary, sections, outline, todos, tags, people, analyzedBy, starred, origin, source, cardRecording, project, translation, textOnly, marks, videos, typedInto, studyMode, study
+        case reviewFlags, transcriptGeneration, summaryId
     }
 
     /// 每个字段都容错读取：以后加字段，旧的记录文件照样能打开。
@@ -636,6 +645,10 @@ nonisolated struct Recording: Identifiable, Equatable, Codable {
         typedInto = try? c.decodeIfPresent(String.self, forKey: .typedInto)
         studyMode = (try? c.decodeIfPresent(Bool.self, forKey: .studyMode)) ?? false
         study = try? c.decodeIfPresent(Study.self, forKey: .study)
+        reviewFlags = (try? c.decodeIfPresent([ReviewFlag].self, forKey: .reviewFlags)) ?? []
+        transcriptGeneration = (try? c.decodeIfPresent(Int.self, forKey: .transcriptGeneration)) ?? 0
+        // Older records have a summary but no id: give it one, so its names can be checked.
+        summaryId = (try? c.decodeIfPresent(UUID.self, forKey: .summaryId)) ?? (summary == nil ? nil : UUID())
     }
 }
 

@@ -160,6 +160,8 @@ final class BeanStore {
     var analysisLive: [UInt32: AnalysisProgress] = [:]
 
     // 播放
+    /// The review item whose 「听原声（前后 3 秒）」 is playing (Review.swift); nil otherwise.
+    var snippetFlag: UUID?
     var playingID: UInt32?
     var isPlaying = false
     var playhead: TimeInterval = 0
@@ -1115,6 +1117,7 @@ final class BeanStore {
     // MARK: 播放
 
     func togglePlay(_ id: UInt32) {
+        snippetFlag = nil
         if playingID == id, let player {
             if player.isPlaying { player.pause(); isPlaying = false } else { player.play(); isPlaying = true; tick() }
             return
@@ -1140,6 +1143,13 @@ final class BeanStore {
     }
 
     func seek(_ time: TimeInterval) { player?.currentTime = time; playhead = time }
+
+    /// Pauses where it is (「停止播放」 of 听原声); no-op when nothing plays.
+    func pausePlayback() {
+        stopAt = nil
+        guard let player, player.isPlaying else { return }
+        player.pause(); isPlaying = false
+    }
 
     // MARK: 逐句回听（文字稿里点句子、单句循环、这句再听）
 
@@ -1234,6 +1244,7 @@ final class BeanStore {
 
     /// 从文字稿的某一句开始播。
     func play(_ id: UInt32, at time: TimeInterval) {
+        snippetFlag = nil
         // 跳到循环那句外面去了：不再循环 / 不再到句尾停
         if let s = loopSpan, !s.contains(time) { endLoop() }
         stopAt = nil          // 「这句再听」的停点只对那一次有效；playSpan 会在跳过去之后重新设

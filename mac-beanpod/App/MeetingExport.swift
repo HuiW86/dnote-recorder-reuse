@@ -51,15 +51,20 @@ struct MeetingDocumentMenu: View {
     @Environment(BeanStore.self) private var store
     let label: String
     let title: String
-    let text: String
+    /// Read when the export runs, so a review done just before it (外发软关卡) is in the file.
+    let text: () -> String
+    /// 外发软关卡 (X23): runs the export at once, or after the review list.
+    var gate: (@escaping () -> Void) -> Void = { $0() }
 
     var body: some View {
         Menu(label) {
             ForEach(MeetingDocumentFormat.allCases, id: \.self) { format in
-                Button(format.label) { store.exportMeetingDocument(title: title, text: text, format: format) }
+                Button(format.label) {
+                    gate { store.exportMeetingDocument(title: title, text: text(), format: format) }
+                }
             }
         }
-        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        .disabled(text().trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 }
 
@@ -152,6 +157,8 @@ extension BeanStore {
 struct MeetingMapPane: View {
     @Environment(BeanStore.self) private var store
     let recording: Recording
+    /// 外发软关卡 (X23) before the PNG is exported.
+    var gate: (OutgoingKind, @escaping () -> Void) -> Void = { $1() }
     @State private var image: NSImage?
     @State private var error: String?
     @State private var fullSize = false
@@ -176,7 +183,10 @@ struct MeetingMapPane: View {
             } else if let image {
                 HStack {
                     Button(fullSize ? "适合宽度" : "查看原图") { fullSize.toggle() }
-                    Button("导出思维导图 PNG…") { store.exportMeetingMap(recording) }
+                    Button("导出思维导图 PNG…") {
+                        let id = recording.id
+                        gate(.export) { if let r = store.recording(id) { store.exportMeetingMap(r) } }
+                    }
                 }
                 if fullSize {
                     ScrollView(.horizontal) { Image(nsImage: image).accessibilityLabel(mapDescription) }

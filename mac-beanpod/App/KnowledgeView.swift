@@ -10,6 +10,8 @@ struct KnowledgeView: View {
 
     /// 上一个问的是什么，显示在回答上面。
     @State private var asked = ""
+    /// 外发软关卡 (X23) of the bulk Markdown export: the items still open across the recordings.
+    @State private var exportGate: BulkReviewGate?
 
     private var searching: Bool { !query.isEmpty || !filter.isEmpty }
 
@@ -62,10 +64,28 @@ struct KnowledgeView: View {
         .navigationSubtitle(analyzed.isEmpty ? "" : "来自 \(analyzed.count) 条录音")
         .searchable(text: $query, prompt: "找原话：搜标题、要点和文字稿")
         .toolbar {
-            Button("导出 Markdown", systemImage: "square.and.arrow.up") { store.exportMarkdown(store.recordings.filter(\.isAnalyzed)) }
+            Button("导出 Markdown", systemImage: "square.and.arrow.up") { exportAll() }
                 .disabled(!store.recordings.contains(where: \.isAnalyzed))
                 .help("每条录音导出成一个 Markdown 文件，可以放进 Obsidian 等笔记库")
         }
+        .alert(exportGate?.gate.title ?? "", isPresented: Binding(get: { exportGate != nil }, set: { if !$0 { exportGate = nil } }),
+               presenting: exportGate) { pending in
+            Button(pending.gate.reviewButton) {
+                if let first = store.recording(pending.first) { nav.open(first) }
+            }
+            Button(pending.gate.proceedButton) { store.exportMarkdown(store.recordings.filter(\.isAnalyzed)) }
+            Button("取消", role: .cancel) {}
+        } message: { pending in
+            Text(ReviewGate.message + String(localized: "分布在 \(pending.recordings) 条录音里。"))
+        }
+    }
+
+    /// Every analysed recording as Markdown; while some have open review items, the 外发软关卡
+    /// asks first (「核对后再导出」 opens the first of them). The files are written from the
+    /// recordings as they are when the export runs.
+    private func exportAll() {
+        let gate = BulkReviewGate.make(store.recordings.filter(\.isAnalyzed))
+        if let gate { exportGate = gate } else { store.exportMarkdown(store.recordings.filter(\.isAnalyzed)) }
     }
 
     private func submit(_ q: String) {

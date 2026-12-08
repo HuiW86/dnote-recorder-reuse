@@ -130,6 +130,9 @@ final class AppSettings {
     nonisolated static func qwenContext(enabled: Bool, hotwords: [String]) -> String? {
         enabled ? Hotwords.prompt(hotwords, .qwenContext) : nil
     }
+    /// 转写后自动检查术语（X23，ADR-015 第 3 条）：词库里有可能听错的词时，把那几句交给分析模型裁决。默认开；
+    /// 没有候选时不发任何请求。关掉后只能在文字稿里手动「检查术语」。
+    var autoTermCheck: Bool { didSet { save("autoTermCheck", autoTermCheck) } }
     /// 实时字幕里去掉语气词。
     var liveTidy: Bool { didSet { save("liveTidy", liveTidy) } }
     var liveFontSize: Double { didSet { save("liveFontSize", liveFontSize) } }
@@ -203,6 +206,7 @@ final class AppSettings {
         liveFontSize = d.object(forKey: "liveFontSize") as? Double ?? 22
         liveTidy = d.object(forKey: "liveTidy") as? Bool ?? true
         qwenHotwords = d.object(forKey: "qwenHotwords") as? Bool ?? false
+        autoTermCheck = d.object(forKey: "autoTermCheck") as? Bool ?? true
         dictationEnabled = d.object(forKey: "dictationEnabled") as? Bool ?? false
         dictationPolish = d.object(forKey: "dictationPolish") as? Bool ?? false
         dictationSave = d.object(forKey: "dictationSave") as? Bool ?? true
