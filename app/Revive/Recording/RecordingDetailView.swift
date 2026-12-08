@@ -90,6 +90,11 @@ private struct RecordingDetailContent: View {
     @State private var reviewing: ReviewSheetModel?
 
     var body: some View {
+        withSheets(withUpdates(withAlerts(page.toolbar { toolbarContent })))
+    }
+
+    /// The page, or why there is none.
+    private var page: some View {
         Group {
             if model.recording == nil {
                 ContentUnavailableView("这条录音已删除", systemImage: "trash")
@@ -107,105 +112,121 @@ private struct RecordingDetailContent: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if model.recording != nil {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    // Said in words, not only a spinner (#153).
-                    if model.isExporting || documentExport.preparing {
-                        busyLabel("正在导出")
-                    } else if model.isRetitling {
-                        busyLabel("正在起标题")
-                    } else if model.isCheckingTerms {
-                        busyLabel(ReviewText.checkingTerms)
-                    }
-                    // The two things done most on a recording, one tap each (#153); the rest is in ⋯.
-                    Button {
-                        model.toggleStar()
-                    } label: {
-                        Image(systemName: model.isStarred ? "star.fill" : "star")
-                            .motionSymbolReplace()
-                    }
-                    .accessibilityLabel(model.isStarred ? "取消星标" : "标星")
-                    if hasSomethingToShare {
-                        shareMenu
-                    }
-                    moreMenu
+    }
+
+    @ToolbarContentBuilder private var toolbarContent: some ToolbarContent {
+        if model.recording != nil {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                // Said in words, not only a spinner (#153).
+                if model.isExporting || documentExport.preparing {
+                    busyLabel("正在导出")
+                } else if model.isRetitling {
+                    busyLabel("正在起标题")
+                } else if model.isCheckingTerms {
+                    busyLabel(ReviewText.checkingTerms)
+                }
+                // The two things done most on a recording, one tap each (#153); the rest is in ⋯.
+                Button {
+                    model.toggleStar()
+                } label: {
+                    Image(systemName: model.isStarred ? "star.fill" : "star")
+                        .motionSymbolReplace()
+                }
+                .accessibilityLabel(model.isStarred ? "取消星标" : "标星")
+                if hasSomethingToShare {
+                    shareMenu
+                }
+                moreMenu
+            }
+        }
+    }
+
+    /// 修改这一句, 新建文件夹, 重命名.
+    private func withAlerts(_ view: some View) -> some View {
+        view
+            .alert("修改这一句", isPresented: Binding(get: { editingLine != nil }, set: { if !$0 { editingLine = nil } })) {
+                TextField("文字", text: $lineText, axis: .vertical)
+                Button("保存") { if let index = editingLine { model.editLine(index, to: lineText) } }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("改正听错的词后，会记进「术语与人名」，以后转写时优先识别。")
+            }
+            .alert("新建文件夹", isPresented: $newFolder) {
+                TextField("文件夹名称", text: $folderName)
+                Button("新建并移入") { model.moveToNewFolder(named: folderName) }
+                Button("取消", role: .cancel) {}
+            }
+            .alert("重命名", isPresented: $renaming) {
+                TextField("录音名称", text: $newTitle)
+                Button("保存") { model.rename(to: newTitle) }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("留空则恢复为录音时间。")
+            }
+    }
+
+    /// Reloads after work done while the page is open, the page closing after a delete, and toasts.
+    private func withUpdates(_ view: some View) -> some View {
+        view
+            .onChange(of: model.isTranscribing) { _, running in
+                if !running { model.reloadTranscript() }
+            }
+            // A summary made by 录完自动整理 while the page is open (features.md X22).
+            .onChange(of: model.isSummarizing) { _, running in
+                if !running { model.reloadSummary() }
+            }
+            .onChange(of: model.isDeleted) { _, deleted in
+                guard deleted else { return }
+                onDeleted(model.recordingId)
+                dismiss()
+            }
+            // The only toast here with "撤销" follows 让 AI 重新起标题.
+            .toast($model.toast) { model.undoRetitle() }
+    }
+
+    /// Share sheets, 生词, AI answers, confirmations, and 核对 (X23).
+    private func withSheets(_ view: some View) -> some View {
+        view
+            .sheet(isPresented: Binding(get: { shareURL != nil }, set: { if !$0 { shareURL = nil } }),
+                   onDismiss: { RecordingExporter.cleanUp() }) {
+                if let shareURL { ShareSheet(url: shareURL).presentationDetents([.medium, .large]) }
+            }
+            .modifier(DocumentSharePresentation(export: documentExport))
+            .sheet(isPresented: $showsWords) {
+                WordListSheet(model: model)
+            }
+            .sheet(item: $model.assistantOutput) { output in
+                AssistantOutputSheet(output: output)
+            }
+            // Doing it again would replace the user's own fixes or ticks (#153): asked first.
+            .confirmationDialog(model.replacementText?.title ?? "",
+                                isPresented: Binding(get: { model.replacementToConfirm != nil },
+                                                     set: { if !$0 { model.replacementToConfirm = nil } }),
+                                titleVisibility: .visible) {
+                Button(model.replacementText?.button ?? "", role: .destructive) { model.confirmReplacement() }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text(model.replacementText?.message ?? "")
+            }
+            // Closing it lets a task that waited for a sign-in or a service go ahead (#153).
+            .sheet(item: $model.aiPrompt, onDismiss: { model.promptClosed() }) { prompt in
+                AIPathSheet(model: model, prompt: prompt, env: env)
+            }
+            // The export or copy chosen in the list runs once it has gone: a share sheet cannot
+            // open over another sheet.
+            .sheet(item: $reviewList, onDismiss: {
+                guard let run = afterReviewList else { return }
+                afterReviewList = nil
+                run()
+            }) { request in
+                ReviewListSheet(model: model, request: request) {
+                    afterReviewList = request.run
+                    reviewList = nil
                 }
             }
-        }
-        .alert("修改这一句", isPresented: Binding(get: { editingLine != nil }, set: { if !$0 { editingLine = nil } })) {
-            TextField("文字", text: $lineText, axis: .vertical)
-            Button("保存") { if let index = editingLine { model.editLine(index, to: lineText) } }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("改正听错的词后，会记进「术语与人名」，以后转写时优先识别。")
-        }
-        .alert("新建文件夹", isPresented: $newFolder) {
-            TextField("文件夹名称", text: $folderName)
-            Button("新建并移入") { model.moveToNewFolder(named: folderName) }
-            Button("取消", role: .cancel) {}
-        }
-        .alert("重命名", isPresented: $renaming) {
-            TextField("录音名称", text: $newTitle)
-            Button("保存") { model.rename(to: newTitle) }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("留空则恢复为录音时间。")
-        }
-        .sheet(isPresented: Binding(get: { shareURL != nil }, set: { if !$0 { shareURL = nil } }),
-               onDismiss: { RecordingExporter.cleanUp() }) {
-            if let shareURL { ShareSheet(url: shareURL).presentationDetents([.medium, .large]) }
-        }
-        .modifier(DocumentSharePresentation(export: documentExport))
-        .onChange(of: model.isTranscribing) { _, running in
-            if !running { model.reloadTranscript() }
-        }
-        // A summary made by 录完自动整理 while the page is open (features.md X22).
-        .onChange(of: model.isSummarizing) { _, running in
-            if !running { model.reloadSummary() }
-        }
-        .onChange(of: model.isDeleted) { _, deleted in
-            guard deleted else { return }
-            onDeleted(model.recordingId)
-            dismiss()
-        }
-        // The only toast here with "撤销" follows 让 AI 重新起标题.
-        .toast($model.toast) { model.undoRetitle() }
-        .sheet(isPresented: $showsWords) {
-            WordListSheet(model: model)
-        }
-        .sheet(item: $model.assistantOutput) { output in
-            AssistantOutputSheet(output: output)
-        }
-        // Doing it again would replace the user's own fixes or ticks (#153): asked first.
-        .confirmationDialog(model.replacementText?.title ?? "",
-                            isPresented: Binding(get: { model.replacementToConfirm != nil },
-                                                 set: { if !$0 { model.replacementToConfirm = nil } }),
-                            titleVisibility: .visible) {
-            Button(model.replacementText?.button ?? "", role: .destructive) { model.confirmReplacement() }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text(model.replacementText?.message ?? "")
-        }
-        // Closing it lets a task that waited for a sign-in or a service go ahead (#153).
-        .sheet(item: $model.aiPrompt, onDismiss: { model.promptClosed() }) { prompt in
-            AIPathSheet(model: model, prompt: prompt, env: env)
-        }
-        // The export or copy chosen in the list runs once it has gone: a share sheet cannot
-        // open over another sheet.
-        .sheet(item: $reviewList, onDismiss: {
-            guard let run = afterReviewList else { return }
-            afterReviewList = nil
-            run()
-        }) { request in
-            ReviewListSheet(model: model, request: request) {
-                afterReviewList = request.run
-                reviewList = nil
+            .sheet(item: $reviewing, onDismiss: { model.reloadReviewFlags() }) { sheet in
+                ReviewSheet(model: sheet)
             }
-        }
-        .sheet(item: $reviewing, onDismiss: { model.reloadReviewFlags() }) { sheet in
-            ReviewSheet(model: sheet)
-        }
     }
 
     /// 外发软关卡 (ADR-015 item 2, T-M2-57): with open items, sharing, exporting or copying text
@@ -719,157 +740,183 @@ extension RecordingDetailContent {
     }
 
     /// 纪要 (features.md G1): made by the user's own AI service from the transcript.
-    @ViewBuilder fileprivate var summarySection: some View {
+    fileprivate var summarySection: some View {
         Section {
             if let summary = model.summary {
                 // One card per part (design-spec.md §3 纪要卡片): 摘要, the sections, 待办, 大纲, 金句.
-                VStack(alignment: .leading, spacing: 10) {
-                    CardHeading(title: "摘要", symbol: "text.alignleft")
-                    if !summary.title.isEmpty {
-                        Text(highlight(summary.title, .field("title"))).font(.headline).foregroundStyle(Theme.ink)
-                    }
-                    Text(highlight(summary.summary, .field("summary")))
-                        .foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
-                    if !summary.tags.isEmpty || !summary.people.isEmpty {
-                        FlowLayout {
-                            ForEach(Array(summary.people.enumerated()), id: \.offset) { index, person in
-                                // A name not in the glossary (unverified_name): marked, and a tap opens it.
-                                if let flag = highlight.flags(in: .field("people[\(index)]")).first {
-                                    Button { openReview(flag) } label: {
-                                        Chip(text: person, symbol: "person.fill.questionmark", flagged: true)
-                                    }
-                                    .buttonStyle(.borderless)
-                                    .accessibilityLabel("\(person)，待核对")
-                                    .accessibilityHint("核对这个人名")
-                                } else {
-                                    Chip(text: person, symbol: "person")
-                                }
-                            }
-                            ForEach(summary.tags, id: \.self) { tag in
-                                Chip(text: "# " + tag.trimmingCharacters(in: CharacterSet(charactersIn: "# ")), symbol: nil)
-                            }
-                        }
-                        .padding(.top, 2)
-                    }
-                }
-                .card()
-                .calloutRow()
+                summaryAbstractCard(summary)
                 ForEach(Array(summary.sections.enumerated()), id: \.offset) { index, section in
                     SummarySectionCard(section: section, path: "sections[\(index)]")
                         .card()
                         .calloutRow()
                 }
-                if !summary.todos.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
-                        CardHeading(title: "待办", symbol: "checklist")
-                            .padding(.bottom, 4)
-                        ForEach(Array(summary.todos.enumerated()), id: \.offset) { index, todo in
-                            Button { withMotion(Motion.tap) { model.setTodo(index, done: !todo.done) } } label: {
-                                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                                    Image(systemName: todo.done ? "checkmark.square.fill" : "square")
-                                        .foregroundStyle(todo.done ? Theme.accent : Theme.inkMuted)
-                                        .motionSymbolReplace()
-                                    Text(highlight(todo.text, .field("todos[\(index)]"), rendered: RichText.todo(todo.text),
-                                                   links: false))
-                                        .foregroundStyle(todo.done ? Theme.inkMuted : Theme.ink)
-                                        .strikethrough(todo.done, color: Theme.inkMuted)
-                                        .multilineTextAlignment(.leading)
-                                }
-                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.borderless)
-                            .accessibilityAddTraits(todo.done ? .isSelected : [])
-                        }
-                    }
-                    .card()
-                    .calloutRow()
-                }
-                // G1 大纲: topics in the order discussed, with their points; also as a mind map.
-                if !summary.outline.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            CardHeading(title: "大纲", symbol: "list.number")
-                            Spacer()
-                            Button("思维导图", systemImage: "point.3.connected.trianglepath.dotted") { pane = .mindMap }
-                                .font(.subheadline)
-                                .buttonStyle(.borderless)
-                        }
-                        ForEach(Array(summary.outline.enumerated()), id: \.offset) { index, item in
-                            Text(AttributedString("\(index + 1). ") + highlight(item.title, .field("outline[\(index)].title")))
-                                .foregroundStyle(Theme.ink)
-                            ForEach(Array(item.points.enumerated()), id: \.offset) { j, point in
-                                Text(AttributedString("· ") + highlight(point, .field("outline[\(index)].points[\(j)]")))
-                                    .foregroundStyle(Theme.inkMuted)
-                                    .padding(.leading, 16)
-                            }
-                        }
-                    }
-                    .card()
-                    .calloutRow()
-                }
-                // G1 金句: sentences quoted as said.
-                if !summary.quotes.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
-                        CardHeading(title: "金句", symbol: "quote.opening")
-                        ForEach(Array(summary.quotes.enumerated()), id: \.offset) { index, quote in
-                            Text(highlight(quote, .field("quotes[\(index)]")))
-                                .italic()
-                                .foregroundStyle(Theme.ink)
-                                .padding(.leading, 10)
-                                .overlay(alignment: .leading) {
-                                    Rectangle().fill(Theme.accent).frame(width: 2)
-                                }
-                                .textSelection(.enabled)
-                        }
-                    }
-                    .card()
-                    .calloutRow()
-                }
+                summaryTodosCard(summary)
+                summaryOutlineCard(summary)
+                summaryQuotesCard(summary)
             }
-            if model.isSummarizing {
-                SummaryLiveCard(progress: model.summaryProgress, startedAt: model.summaryStartedAt)
-                    .card()
-                    .calloutRow()
-            } else if model.canSummarize {
-                if model.summary == nil {
-                    // The next step on a page with text but no summary: as loud as 转成文字.
-                    VStack(alignment: .leading, spacing: 14) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("还没有纪要")
-                                .font(.headline)
-                                .foregroundStyle(Theme.ink)
-                                .accessibilityAddTraits(.isHeader)
-                            Text("把文字稿整理成摘要、要点和待办。")
-                                .font(.subheadline)
-                                .foregroundStyle(Theme.inkMuted)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        Button { model.summarizeAgain() } label: { Label("生成纪要", systemImage: "sparkles") }
-                            .buttonStyle(.primary)
-                    }
-                    .card()
-                    .calloutRow()
-                } else {
-                    Button("重新生成纪要", systemImage: "arrow.clockwise") { model.summarizeAgain() }
-                        .font(.subheadline)
-                }
-            } else if let hint = model.summaryHint {
-                Text(hint).font(.subheadline).foregroundStyle(Theme.inkMuted)
-            } else if model.transcript == nil, model.canTranscribe {
-                // No text yet: the one step that leads to a summary, right here.
-                TranscribeCallout(model: model, reason: "先转成文字，才能生成纪要和待办。") {
-                    // Stays on this pane: the card shows the progress in place (#178).
-                    model.transcribe()
-                }
-                .calloutRow()
-            }
+            summaryNextStep
         } footer: {
             // Only next to a 生成纪要 that is on the page.
             if model.canSummarize || model.summary != nil { Text(model.summaryFootnote) }
         }
         .listRowBackground(Color.clear)
         .listSectionSeparator(.hidden)
+    }
+
+    /// 摘要: the title, the summary, then 人物 and tags.
+    private func summaryAbstractCard(_ summary: Summary) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            CardHeading(title: "摘要", symbol: "text.alignleft")
+            if !summary.title.isEmpty {
+                Text(highlight(summary.title, .field("title"))).font(.headline).foregroundStyle(Theme.ink)
+            }
+            Text(highlight(summary.summary, .field("summary")))
+                .foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
+            if !summary.tags.isEmpty || !summary.people.isEmpty {
+                FlowLayout {
+                    peopleChips(summary)
+                    ForEach(summary.tags, id: \.self) { tag in
+                        Chip(text: "# " + tag.trimmingCharacters(in: CharacterSet(charactersIn: "# ")), symbol: nil)
+                    }
+                }
+                .padding(.top, 2)
+            }
+        }
+        .card()
+        .calloutRow()
+    }
+
+    /// 人物: a name not in the glossary (unverified_name) is marked, and a tap opens it.
+    @ViewBuilder private func peopleChips(_ summary: Summary) -> some View {
+        ForEach(Array(summary.people.enumerated()), id: \.offset) { index, person in
+            if let flag = highlight.flags(in: .field("people[\(index)]")).first {
+                Button { openReview(flag) } label: {
+                    Chip(text: person, symbol: "person.fill.questionmark", flagged: true)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("\(person)，待核对")
+                .accessibilityHint("核对这个人名")
+            } else {
+                Chip(text: person, symbol: "person")
+            }
+        }
+    }
+
+    @ViewBuilder private func summaryTodosCard(_ summary: Summary) -> some View {
+        if !summary.todos.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                CardHeading(title: "待办", symbol: "checklist")
+                    .padding(.bottom, 4)
+                ForEach(Array(summary.todos.enumerated()), id: \.offset) { index, todo in
+                    Button { withMotion(Motion.tap) { model.setTodo(index, done: !todo.done) } } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Image(systemName: todo.done ? "checkmark.square.fill" : "square")
+                                .foregroundStyle(todo.done ? Theme.accent : Theme.inkMuted)
+                                .motionSymbolReplace()
+                            Text(highlight(todo.text, .field("todos[\(index)]"), rendered: RichText.todo(todo.text),
+                                           links: false))
+                                .foregroundStyle(todo.done ? Theme.inkMuted : Theme.ink)
+                                .strikethrough(todo.done, color: Theme.inkMuted)
+                                .multilineTextAlignment(.leading)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityAddTraits(todo.done ? .isSelected : [])
+                }
+            }
+            .card()
+            .calloutRow()
+        }
+    }
+
+    @ViewBuilder private func summaryOutlineCard(_ summary: Summary) -> some View {
+        // G1 大纲: topics in the order discussed, with their points; also as a mind map.
+        if !summary.outline.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    CardHeading(title: "大纲", symbol: "list.number")
+                    Spacer()
+                    Button("思维导图", systemImage: "point.3.connected.trianglepath.dotted") { pane = .mindMap }
+                        .font(.subheadline)
+                        .buttonStyle(.borderless)
+                }
+                ForEach(Array(summary.outline.enumerated()), id: \.offset) { index, item in
+                    Text(AttributedString("\(index + 1). ") + highlight(item.title, .field("outline[\(index)].title")))
+                        .foregroundStyle(Theme.ink)
+                    ForEach(Array(item.points.enumerated()), id: \.offset) { j, point in
+                        Text(AttributedString("· ") + highlight(point, .field("outline[\(index)].points[\(j)]")))
+                            .foregroundStyle(Theme.inkMuted)
+                            .padding(.leading, 16)
+                    }
+                }
+            }
+            .card()
+            .calloutRow()
+        }
+    }
+
+    @ViewBuilder private func summaryQuotesCard(_ summary: Summary) -> some View {
+        // G1 金句: sentences quoted as said.
+        if !summary.quotes.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                CardHeading(title: "金句", symbol: "quote.opening")
+                ForEach(Array(summary.quotes.enumerated()), id: \.offset) { index, quote in
+                    Text(highlight(quote, .field("quotes[\(index)]")))
+                        .italic()
+                        .foregroundStyle(Theme.ink)
+                        .padding(.leading, 10)
+                        .overlay(alignment: .leading) {
+                            Rectangle().fill(Theme.accent).frame(width: 2)
+                        }
+                        .textSelection(.enabled)
+                }
+            }
+            .card()
+            .calloutRow()
+        }
+    }
+
+    /// 生成纪要 or its progress, or what is missing for it.
+    @ViewBuilder private var summaryNextStep: some View {
+        if model.isSummarizing {
+            SummaryLiveCard(progress: model.summaryProgress, startedAt: model.summaryStartedAt)
+                .card()
+                .calloutRow()
+        } else if model.canSummarize {
+            if model.summary == nil {
+                // The next step on a page with text but no summary: as loud as 转成文字.
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("还没有纪要")
+                            .font(.headline)
+                            .foregroundStyle(Theme.ink)
+                            .accessibilityAddTraits(.isHeader)
+                        Text("把文字稿整理成摘要、要点和待办。")
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.inkMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Button { model.summarizeAgain() } label: { Label("生成纪要", systemImage: "sparkles") }
+                        .buttonStyle(.primary)
+                }
+                .card()
+                .calloutRow()
+            } else {
+                Button("重新生成纪要", systemImage: "arrow.clockwise") { model.summarizeAgain() }
+                    .font(.subheadline)
+            }
+        } else if let hint = model.summaryHint {
+            Text(hint).font(.subheadline).foregroundStyle(Theme.inkMuted)
+        } else if model.transcript == nil, model.canTranscribe {
+            // No text yet: the one step that leads to a summary, right here.
+            TranscribeCallout(model: model, reason: "先转成文字，才能生成纪要和待办。") {
+                // Stays on this pane: the card shows the progress in place (#178).
+                model.transcribe()
+            }
+            .calloutRow()
+        }
     }
 
     private var mindMapSection: some View {
@@ -898,169 +945,120 @@ extension RecordingDetailContent {
     }
 
     /// 文字稿 (features.md X9): made on this phone; tapping a line plays from there.
-    @ViewBuilder fileprivate var transcriptSection: some View {
+    fileprivate var transcriptSection: some View {
         Section {
-            if let looping = model.loopingIndex {
-                // 单句循环 (features.md X20): what is looping and how to stop it.
-                HStack(spacing: 8) {
-                    Label("正在循环第 \(looping + 1) 句", systemImage: "repeat.1")
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.accent)
-                    Spacer()
-                    Button("停止循环") { model.stopLoop() }
-                        .font(.subheadline)
-                }
+            loopingBanner
+            transcriptLines
+            transcriptControls
                 .listRowBackground(Color.clear)
-            }
-            if let transcript = model.transcript {
-                let marks = highlight
-                ForEach(Array(transcript.segments.enumerated()), id: \.offset) { index, segment in
-                    let playing = index == playingLine
-                    let looping = index == model.loopingIndex
-                    let lineFlags = marks.flags(in: .line(index))
-                    let line = Button { model.play(from: segment) } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            // An imported text has no times (features.md E2).
-                            if model.hasAudio {
-                                Text(model.timeText(segment))
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(playing ? Theme.accent : Theme.inkMuted)
-                            }
-                            // The line plays on a tap, so its marks are not links: the chips below open them.
-                            Text(marks(segment.text, .line(index), links: false))
-                                .foregroundStyle(Theme.ink)
-                                .multilineTextAlignment(.leading)
-                            if looping {
-                                Spacer(minLength: 0)
-                                Image(systemName: "repeat.1")
-                                    .font(.caption)
-                                    .foregroundStyle(Theme.accent)
-                                    .accessibilityHidden(true)
-                            }
-                        }
-                        // The whole width plays, also when the row holds the chips as well.
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                    }
-                    Group {
-                        if lineFlags.isEmpty {
-                            line
-                        } else {
-                            // Two kinds of button in one row: each takes only its own taps.
-                            VStack(alignment: .leading, spacing: 8) {
-                                line.buttonStyle(.borderless)
-                                ReviewChips(flags: lineFlags) { openReview($0) }
-                            }
-                        }
-                    }
-                    .id(TranscriptLineID(index: index))
-                    .listRowBackground(playing ? Theme.accentWash : Color.clear)
-                    .accessibilityValue(looping ? "正在循环" : playing ? "正在播放" : "")
-                    .accessibilityHint(model.hasAudio ? "从这里播放" : "")
-                    .contextMenu {
-                        ForEach(lineFlags) { flag in
-                            Button("核对「\(flag.text)」", systemImage: "questionmark.circle") { openReview(flag) }
-                        }
-                        if model.hasAudio {
-                            Button(looping ? "停止循环" : "单句循环", systemImage: "repeat.1") {
-                                model.toggleLoop(lineAt: index)
-                            }
-                        }
-                        if model.canRewrite {
-                            Button("解释这一句", systemImage: "text.bubble") { model.explainLine(index) }
-                                .disabled(model.isAsking)
-                        }
-                        if !model.isPolishing {
-                            Button("修改这一句", systemImage: "pencil") {
-                                lineText = segment.text
-                                editingLine = index
-                            }
-                        }
-                    }
-                    .accessibilityAction(named: looping ? "停止循环" : "单句循环") {
-                        guard model.hasAudio else { return }
-                        model.toggleLoop(lineAt: index)
-                    }
-                    .accessibilityAction(named: "解释这一句") {
-                        guard model.canRewrite, !model.isAsking else { return }
-                        model.explainLine(index)
-                    }
-                    .accessibilityAction(named: "修改这一句") {
-                        guard !model.isPolishing else { return }
-                        lineText = segment.text
-                        editingLine = index
-                    }
-                }
-            }
-            Group {
-                if model.transcript == nil, model.canTranscribe || model.isTranscribing {
-                    TranscribeCallout(model: model, reason: "转好后点哪句就从哪句播，也能搜索和生成纪要。") {
-                        model.transcribeAgain()
-                    }
-                    .calloutRow()
-                } else if model.isTranscribing {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(model.transcriptionProgressText)
-                                .font(.subheadline)
-                                .foregroundStyle(Theme.inkMuted)
-                            // #75: learned from earlier runs on this phone; refreshed every few seconds.
-                            TimelineView(.periodic(from: .now, by: 5)) { _ in
-                                if let remaining = model.transcriptionRemainingText {
-                                    Text(remaining).font(.caption).foregroundStyle(Theme.inkMuted)
-                                }
-                            }
-                        }
-                    }
-                } else if model.canTranscribe {
-                    Button("重新转写", systemImage: "arrow.clockwise") { model.transcribeAgain() }
-                        .font(.subheadline)
-                }
-                // 检查术语 (X23): against the glossary, through the user's AI service.
-                if model.isCheckingTerms {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                        Text(ReviewText.checkingTerms).font(.subheadline).foregroundStyle(Theme.inkMuted)
-                    }
-                } else if model.canCheckTerms {
-                    Button(ReviewText.checkTerms, systemImage: "text.magnifyingglass") { model.checkTerms() }
-                        .font(.subheadline)
-                }
-                // 逐句润色 (#75): optional, through the user's AI service; the transcribed text is kept.
-                if model.isPolishing {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                        Text("正在用你的 AI 服务润色文字稿").font(.subheadline).foregroundStyle(Theme.inkMuted)
-                    }
-                } else if model.transcript?.isPolished == true {
-                    Button("恢复原文") { model.restoreOriginal() }
-                } else if model.canPolish {
-                    Button("润色文字稿（去掉语气词，句子和时间不变）") { model.polish() }
-                }
-                // 单词分级 (X20): for a transcript mostly in a foreign language.
-                if model.transcriptIsForeign {
-                    if model.isListingWords {
-                        HStack(spacing: 8) {
-                            ProgressView()
-                            Text("正在用你的 AI 服务挑生词").font(.subheadline).foregroundStyle(Theme.inkMuted)
-                        }
-                    } else if let list = model.wordList {
-                        Button("生词 \(list.words.count) 个") { showsWords = true }
-                    } else if model.canListWords {
-                        Button("列出生词（按 A1～C2 分级）") { model.listWords() }
-                    }
-                }
-                if !model.choosesPaths, !model.isTranscribing, !model.canTranscribe, model.transcript == nil {
-                    Text("在设置里打开本机转写，或者给你的 AI 服务填上转写模型，就能把这条录音转成文字。")
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.inkMuted)
-                }
+        } footer: {
+            transcriptFooter
+        }
+        .listSectionSeparator(.hidden)
+    }
+
+    /// 单句循环 (features.md X20): what is looping and how to stop it.
+    @ViewBuilder private var loopingBanner: some View {
+        if let looping = model.loopingIndex {
+            HStack(spacing: 8) {
+                Label("正在循环第 \(looping + 1) 句", systemImage: "repeat.1")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.accent)
+                Spacer()
+                Button("停止循环") { model.stopLoop() }
+                    .font(.subheadline)
             }
             .listRowBackground(Color.clear)
-        } footer: {
-            // An empty footer still draws a band in the system background (2026-11-30 shots).
-            if hasTranscriptFooter {
+        }
+    }
+
+    /// One row per line; a row with open review items also has their 「核对「…」」 buttons.
+    @ViewBuilder private var transcriptLines: some View {
+        if let transcript = model.transcript {
+            let marks = highlight
+            ForEach(Array(transcript.segments.enumerated()), id: \.offset) { index, segment in
+                let playing = index == playingLine
+                TranscriptLineRow(model: model, index: index, segment: segment, playing: playing,
+                                  flags: marks.flags(in: .line(index)),
+                                  text: marks(segment.text, .line(index), links: false),
+                                  review: { openReview($0) },
+                                  edit: { lineText = segment.text; editingLine = index })
+                    .id(TranscriptLineID(index: index))
+                    .listRowBackground(playing ? Theme.accentWash : Color.clear)
+            }
+        }
+    }
+
+    /// 转成文字 or its progress, 检查术语, 润色, 生词, and what to do when none is possible.
+    @ViewBuilder private var transcriptControls: some View {
+        if model.transcript == nil, model.canTranscribe || model.isTranscribing {
+            TranscribeCallout(model: model, reason: "转好后点哪句就从哪句播，也能搜索和生成纪要。") {
+                model.transcribeAgain()
+            }
+            .calloutRow()
+        } else if model.isTranscribing {
+            HStack(spacing: 8) {
+                ProgressView()
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.transcriptionProgressText)
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.inkMuted)
+                    // #75: learned from earlier runs on this phone; refreshed every few seconds.
+                    TimelineView(.periodic(from: .now, by: 5)) { _ in
+                        if let remaining = model.transcriptionRemainingText {
+                            Text(remaining).font(.caption).foregroundStyle(Theme.inkMuted)
+                        }
+                    }
+                }
+            }
+        } else if model.canTranscribe {
+            Button("重新转写", systemImage: "arrow.clockwise") { model.transcribeAgain() }
+                .font(.subheadline)
+        }
+        // 检查术语 (X23): against the glossary, through the user's AI service.
+        if model.isCheckingTerms {
+            HStack(spacing: 8) {
+                ProgressView()
+                Text(ReviewText.checkingTerms).font(.subheadline).foregroundStyle(Theme.inkMuted)
+            }
+        } else if model.canCheckTerms {
+            Button(ReviewText.checkTerms, systemImage: "text.magnifyingglass") { model.checkTerms() }
+                .font(.subheadline)
+        }
+        // 逐句润色 (#75): optional, through the user's AI service; the transcribed text is kept.
+        if model.isPolishing {
+            HStack(spacing: 8) {
+                ProgressView()
+                Text("正在用你的 AI 服务润色文字稿").font(.subheadline).foregroundStyle(Theme.inkMuted)
+            }
+        } else if model.transcript?.isPolished == true {
+            Button("恢复原文") { model.restoreOriginal() }
+        } else if model.canPolish {
+            Button("润色文字稿（去掉语气词，句子和时间不变）") { model.polish() }
+        }
+        // 单词分级 (X20): for a transcript mostly in a foreign language.
+        if model.transcriptIsForeign {
+            if model.isListingWords {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("正在用你的 AI 服务挑生词").font(.subheadline).foregroundStyle(Theme.inkMuted)
+                }
+            } else if let list = model.wordList {
+                Button("生词 \(list.words.count) 个") { showsWords = true }
+            } else if model.canListWords {
+                Button("列出生词（按 A1～C2 分级）") { model.listWords() }
+            }
+        }
+        if !model.choosesPaths, !model.isTranscribing, !model.canTranscribe, model.transcript == nil {
+            Text("在设置里打开本机转写，或者给你的 AI 服务填上转写模型，就能把这条录音转成文字。")
+                .font(.subheadline)
+                .foregroundStyle(Theme.inkMuted)
+        }
+    }
+
+    /// An empty footer still draws a band in the system background (2026-11-30 shots).
+    @ViewBuilder private var transcriptFooter: some View {
+        if hasTranscriptFooter {
             VStack(alignment: .leading, spacing: 4) {
                 if let transcript = model.transcript, !transcript.segments.isEmpty {
                     // The long press is otherwise invisible.
@@ -1077,14 +1075,106 @@ extension RecordingDetailContent {
                     Text("检查术语时，只把匹配到词库的句子发给你的 AI 服务，不发整篇文字稿或音频。")
                 }
             }
-            }
         }
-        .listSectionSeparator(.hidden)
     }
 
     private var hasTranscriptFooter: Bool {
         !(model.transcript?.segments.isEmpty ?? true) || (model.canTranscribe && model.transcript != nil)
             || model.canPolish || model.transcript?.isPolished == true || model.canCheckTerms
+    }
+}
+
+/// One transcript line: its time and text (marks included); a tap plays from it. With open
+/// review items the line's own button is borderless, so the 「核对「…」」 buttons under it take
+/// their own taps. The long press has the line's actions.
+private struct TranscriptLineRow: View {
+    let model: RecordingDetailModel
+    let index: Int
+    let segment: TranscriptSegment
+    let playing: Bool
+    /// Open review items in this line.
+    let flags: [ReviewFlag]
+    /// The line's text with its marks.
+    let text: AttributedString
+    let review: (ReviewFlag) -> Void
+    /// 修改这一句.
+    let edit: () -> Void
+
+    private var looping: Bool { index == model.loopingIndex }
+
+    var body: some View {
+        content
+            .accessibilityValue(looping ? "正在循环" : playing ? "正在播放" : "")
+            .accessibilityHint(model.hasAudio ? "从这里播放" : "")
+            .contextMenu { menu }
+            .accessibilityAction(named: looping ? "停止循环" : "单句循环") {
+                guard model.hasAudio else { return }
+                model.toggleLoop(lineAt: index)
+            }
+            .accessibilityAction(named: "解释这一句") {
+                guard model.canRewrite, !model.isAsking else { return }
+                model.explainLine(index)
+            }
+            .accessibilityAction(named: "修改这一句") {
+                guard !model.isPolishing else { return }
+                edit()
+            }
+    }
+
+    @ViewBuilder private var content: some View {
+        if flags.isEmpty {
+            line
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                line.buttonStyle(.borderless)
+                ReviewChips(flags: flags, open: review)
+            }
+        }
+    }
+
+    private var line: some View {
+        Button { model.play(from: segment) } label: { label }
+    }
+
+    private var label: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            // An imported text has no times (features.md E2).
+            if model.hasAudio {
+                Text(model.timeText(segment))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(playing ? Theme.accent : Theme.inkMuted)
+            }
+            // The line plays on a tap, so its marks are not links: the buttons below open them.
+            Text(text)
+                .foregroundStyle(Theme.ink)
+                .multilineTextAlignment(.leading)
+            if looping {
+                Spacer(minLength: 0)
+                Image(systemName: "repeat.1")
+                    .font(.caption)
+                    .foregroundStyle(Theme.accent)
+                    .accessibilityHidden(true)
+            }
+        }
+        // The whole width plays, also when the row holds the buttons as well.
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder private var menu: some View {
+        ForEach(flags) { flag in
+            Button("核对「\(flag.text)」", systemImage: "questionmark.circle") { review(flag) }
+        }
+        if model.hasAudio {
+            Button(looping ? "停止循环" : "单句循环", systemImage: "repeat.1") { model.toggleLoop(lineAt: index) }
+        }
+        if model.canRewrite {
+            Button("解释这一句", systemImage: "text.bubble") { model.explainLine(index) }
+                .disabled(model.isAsking)
+        }
+        if !model.isPolishing {
+            Button("修改这一句", systemImage: "pencil", action: edit)
+        }
     }
 }
 
