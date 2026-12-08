@@ -45,7 +45,7 @@ iOS、Mac、CLI/MCP 和后端的构建与验证方式见[首跑指南](docs/arch
 | `backend/` | FastAPI 服务、后台任务进程与 PostgreSQL 迁移，见[后端接口与运行说明](backend/README.md) |
 | `client/` | Python 命令行客户端：协议库 + OGG 封装，真机验证用；`probe_*.py` 是真机探测脚本 |
 | `ios-prototype/` | iOS 可行性原型（Swift），阶段 0 验证用，不再开发；保留是为了能复现 `evidence/v7-ios/`（硬规则 6） |
-| `scripts/` | `check-m1-rules.sh`：禁发命令字与 M1 模块不联网的静态检查；`check_evidence.py`：证据脱敏检查；`check-theme.sh`：界面颜色只取 Theme（两个 CI 都跑）；`shots.sh`：模拟器截图；`build_privacy_page.py`：生成公开隐私政策页 |
+| `scripts/` | `check-m1-rules.sh`：禁发命令字与 M1 模块不联网的静态检查（client-ci、app-ci、mac-pod-ci 都跑）；`check_evidence.py`：证据脱敏检查（client-ci 跑）；`check-theme.sh`、`check-motion.sh`、`check-test-clocks.sh`：iOS 界面只取 Theme 颜色、只用统一动效、重试测试不赛跑时钟（app-ci 跑）；`check-brand.sh`：Mac 版不漏旧品牌名（mac-pod-ci 跑）；`shots.sh`：模拟器截图；`build_privacy_page.py`：生成公开隐私政策页 |
 | `design/` | App 图标原图 |
 | `evidence/` | 真机验证证据（按验证编号分目录） |
 | `HANDOFF.md` | 最近一次开发会话的交接：做完了什么、下一步、风险 |
@@ -62,6 +62,7 @@ iOS、Mac、CLI/MCP 和后端的构建与验证方式见[首跑指南](docs/arch
 | `docs/competitor-analysis.md` | 竞品分析 |
 | `docs/craft-anything-evaluation.md` | craft-anything 对官方 App 的二次分析；快传 TCP 命令集与固件画像 |
 | `docs/HANDOFF.md` | 逆向阶段的交接文档（历史文档）：设备背景、逆向方法 |
+| `AUDIT.md` | 2026-12-08 工程健康审计：发现的问题（按高 / 中 / 低危）、基线检查结果、待人工确认与未验证项 |
 
 ## 状态
 
