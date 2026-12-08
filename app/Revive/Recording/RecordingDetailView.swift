@@ -1,5 +1,6 @@
 import AppModel
 import Assistant
+import Glossary
 import Library
 import OSLog
 import Player

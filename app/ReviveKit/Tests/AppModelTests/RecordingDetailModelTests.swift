@@ -316,9 +316,12 @@ struct RecordingDetailModelTests {
         await waitUntil("force-replaced") { model.transcript?.segments.first?.text == "回款要加快" && !model.isTranscribing }
 
         corrections.reload()
+        // Deleting a misheard form keeps its term; deleting the term removes it.
         corrections.deleteAlias("汇款")
         #expect(corrections.terms.first?.aliases.isEmpty == true)
-        #expect(try f.library.glossary().terms.isEmpty)  // the learned term went with its only form
+        #expect(try f.library.glossary().terms.map(\.canonical) == ["回款"])
+        corrections.deleteTerm(try #require(corrections.terms.first))
+        #expect(corrections.terms.isEmpty && (try f.library.glossary().terms.isEmpty))
     }
 
     /// #153: doing it again asks first only when it would replace the user's own work.
