@@ -48,6 +48,9 @@ public final class RecordingPlayer: NSObject {
     @ObservationIgnored private var snippetTask: Task<Void, Never>?
     /// Where the snippet playing now ends, in seconds; nil when none is playing.
     public private(set) var snippetEnd: TimeInterval?
+    /// Bumped by every pause, stop and play, so a snippet still loading (decoding) when one of
+    /// them comes in does not start afterwards.
+    @ObservationIgnored private var snippetToken = 0
 
     public init(library: RecordingLibrary) {
         self.library = library
@@ -72,9 +75,12 @@ public final class RecordingPlayer: NSObject {
         guard recording.hasAudio else { throw PlayerError.audioMissing }
         guard !microphoneInUse() else { throw PlayerError.microphoneBusy }
         cancelSnippet()
+        let token = snippetToken
         if recordingId != recording.id || player == nil {
             try await load(recording)
         }
+        // Paused, stopped or played otherwise while the file was decoding: do not start now.
+        guard token == snippetToken else { throw CancellationError() }
         let range = ReviewEngine.snippetRange(centerMs: centerMs, paddingMs: Int(paddingSeconds * 1000),
                                               durationMs: Int(duration * 1000))
         try await start(recording, from: Double(range.lowerBound) / 1000)
@@ -95,6 +101,7 @@ public final class RecordingPlayer: NSObject {
     }
 
     private func cancelSnippet() {
+        snippetToken += 1
         snippetTask?.cancel()
         snippetTask = nil
         snippetEnd = nil

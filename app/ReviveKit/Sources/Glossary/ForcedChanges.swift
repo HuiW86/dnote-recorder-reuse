@@ -1,7 +1,9 @@
 import Foundation
 
-/// One force-replacement in a text: `canonical` now stands at `start` (Unicode scalars) where
-/// the misheard form `alias` was.
+/// One stretch force-replacement changed: `canonical` now stands at `start` (Unicode scalars)
+/// where `alias` stood in the text before any replacement. Usually one misheard form and its
+/// term; when a later form matched across an earlier replacement, the two are one change, and
+/// `alias` is the whole original stretch, so putting it back restores the text exactly.
 public struct ForcedChange: Equatable, Sendable {
     public var start: Int
     public var alias: String
@@ -21,20 +23,24 @@ public struct ForcedChange: Equatable, Sendable {
 extension Glossary {
     /// `applyForced(to:)` and where it changed the text, so each change can be recorded as an
     /// automatic change and undone (prd.md §5.16; undoing counts against the alias,
-    /// `recordRejection`). The text is always exactly what `applyForced` returns. A change that
-    /// a later alias rewrote again is not listed (putting back its alias would not give back the
-    /// text before), and if Foundation's replacement ever differs from a literal one on this
-    /// text (canonically equivalent forms), no change is listed for it at all.
+    /// `recordRejection`). The text is always exactly what `applyForced` returns. Changes that
+    /// touch one another are one change with the original stretch they replaced. If Foundation's
+    /// replacement ever differs from a literal one on this text (canonically equivalent forms),
+    /// no change is listed at all rather than a wrong one.
     public func applyForcedTracked(to text: String) -> (text: String, changes: [ForcedChange]) {
+        // Stretches of the current text that differ from the original: where, and what was there.
+        struct Span {
+            var start: Int
+            var length: Int
+            var original: [Unicode.Scalar]
+        }
         var current = text
-        var changes: [ForcedChange] = []
+        var spans: [Span] = []
         var tracked = true
         for (alias, canonical) in forcedAliases {
             let next = current.replacingOccurrences(of: alias.text, with: canonical)
-            guard tracked else {
-                current = next
-                continue
-            }
+            defer { current = next }
+            guard tracked else { continue }
             let scalars = Array(current.unicodeScalars)
             let needle = Array(alias.text.unicodeScalars)
             let replacement = Array(canonical.unicodeScalars)
@@ -58,37 +64,50 @@ extension Glossary {
             literal.append(contentsOf: scalars[cursor...])
             guard same(String(literal), next) else {
                 tracked = false
-                changes = []
-                current = next
+                spans = []
                 continue
             }
-            if !hits.isEmpty {
-                let delta = replacement.count - needle.count
-                // Earlier changes move past the new hits. A hit that cuts into an earlier change
-                // drops both: putting back either alias would not give back the text before.
-                var cut = Set<Int>()
-                changes = changes.compactMap { change in
-                    let range = change.start..<change.start + change.canonical.unicodeScalars.count
-                    var shift = 0
-                    var keep = true
-                    for hit in hits {
-                        if (hit..<hit + needle.count).overlaps(range) {
-                            cut.insert(hit)
-                            keep = false
-                        }
-                        if hit < range.lowerBound { shift += delta }
-                    }
-                    guard keep else { return nil }
-                    var moved = change
-                    moved.start += shift
-                    return moved
-                }
-                for (n, hit) in hits.enumerated() where !cut.contains(hit) {
-                    changes.append(ForcedChange(start: hit + n * delta, alias: alias.text, canonical: canonical))
+            guard !hits.isEmpty else { continue }
+            let delta = replacement.count - needle.count
+            // Hits and earlier spans, grouped where they overlap; each group becomes one span.
+            var items = hits.map { (lo: $0, hi: $0 + needle.count, span: Int?.none) }
+            items += spans.indices.map { (lo: spans[$0].start, hi: spans[$0].start + spans[$0].length, span: Optional($0)) }
+            items.sort { $0.lo < $1.lo }
+            var groups: [(lo: Int, hi: Int, hits: Int, spans: [Int])] = []
+            for item in items {
+                if let last = groups.last, item.lo < last.hi {
+                    groups[groups.count - 1].hi = max(last.hi, item.hi)
+                    if let s = item.span { groups[groups.count - 1].spans.append(s) } else { groups[groups.count - 1].hits += 1 }
+                } else {
+                    groups.append((item.lo, item.hi, item.span == nil ? 1 : 0, item.span.map { [$0] } ?? []))
                 }
             }
-            current = next
+            var newSpans: [Span] = []
+            var hitsBefore = 0
+            for group in groups {
+                var original: [Unicode.Scalar] = []
+                var at = group.lo
+                for s in group.spans.sorted(by: { spans[$0].start < spans[$1].start }) {
+                    original += scalars[at..<spans[s].start]
+                    original += spans[s].original
+                    at = spans[s].start + spans[s].length
+                }
+                original += scalars[at..<group.hi]
+                newSpans.append(Span(start: group.lo + hitsBefore * delta,
+                                     length: group.hi - group.lo + group.hits * delta, original: original))
+                hitsBefore += group.hits
+            }
+            spans = newSpans
         }
-        return (current, changes.sorted { $0.start < $1.start })
+        let final = Array(current.unicodeScalars)
+        let changes = spans.compactMap { span -> ForcedChange? in
+            let now = final[span.start..<span.start + span.length]
+            guard !now.elementsEqual(span.original) else { return nil }
+            var alias = String.UnicodeScalarView(), canonical = String.UnicodeScalarView()
+            alias.append(contentsOf: span.original)
+            canonical.append(contentsOf: now)
+            return ForcedChange(start: span.start, alias: String(alias), canonical: String(canonical))
+        }
+        return (current, changes)
     }
 }

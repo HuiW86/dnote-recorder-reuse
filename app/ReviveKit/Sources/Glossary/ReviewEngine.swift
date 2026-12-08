@@ -129,8 +129,8 @@ public enum ReviewEngine {
         }
     }
 
-    /// Writes `replacement` at `primary`, and at each of `others` that still holds its text and
-    /// does not overlap a place before it. Nil when `primary` is not valid: then nothing changes
+    /// Writes `replacement` at `primary`, and at each of `others` that has the same text, still
+    /// holds it and does not overlap a place before it. Nil when `primary` is not valid: then nothing changes
     /// anywhere (the item is stale). Every place is checked against `document` as given, so the
     /// order of `others` does not move any of them.
     public static func apply(_ replacement: String, at primary: ReviewPointer, alsoAt others: [ReviewPointer] = [],
@@ -142,7 +142,9 @@ public enum ReviewEngine {
             let clash = chosen.contains {
                 $0.location.unit == other.location.unit && $0.range.overlaps(other.range)
             }
-            if !clash && isValid(other, in: document) { chosen.append(other) } else { skipped.append(other) }
+            // Only places holding the item's own text: a valid pointer to another word is not
+            // one of its places and must not be overwritten with this spelling.
+            if !clash && same(other.text, primary.text) && isValid(other, in: document) { chosen.append(other) } else { skipped.append(other) }
         }
         var result = document
         var edits: [ReviewUnit: [Edit]] = [:]
@@ -215,7 +217,8 @@ public enum ReviewEngine {
                 let isOwn = own.location.unit == unit && own.range.overlaps(pointer.range)
                 if !isOwn {
                     let match = flags.first {
-                        $0.id != flag.id && $0.status == .open && $0.pointer.isSamePlace(as: pointer)
+                        $0.id != flag.id && $0.status == .open && $0.basis == basis
+                            && $0.pointer.isSamePlace(as: pointer)
                     }
                     let before = scalars[max(0, i - contextScalars)..<i]
                     let after = scalars[(i + needle.count)..<min(scalars.count, i + needle.count + contextScalars)]

@@ -680,7 +680,9 @@ public final class RecordingLibrary: Sendable {
             try ReviewFlagStore.recordChanges(db, recordingId: transcript.recordingId, applied: automatic,
                                               suggestions: [], now: now)
         }
-        return transcript
+        // As read back: the database keeps dates to the millisecond, so a later `ifStill:` check
+        // against this value compares equal only to what was actually stored.
+        return try Transcript.fetchOne(db, key: transcript.recordingId) ?? transcript
     }
 
     /// A transcription done again (#153): stored only if the transcript is still the one it was
@@ -840,9 +842,11 @@ public final class RecordingLibrary: Sendable {
     private static func storeSummary(_ db: Database, _ summary: Summary) throws -> Summary {
         var summary = summary
         summary.tags = TagRule.apply(try TagRule.fetchAll(db), to: summary.tags)
-        if try Summary.filter(Column("id") == summary.id).fetchCount(db) > 0 { summary.id = UUID() }
+        // Always a new id, even for a draft that carries an earlier summary's: review items made
+        // against any earlier summary must never match this one.
+        summary.id = UUID()
         try summary.save(db)
-        return summary
+        return try Summary.fetchOne(db, key: summary.recordingId) ?? summary
     }
 
     /// A summary made again (#153): stored only if the stored summary is still the one it was

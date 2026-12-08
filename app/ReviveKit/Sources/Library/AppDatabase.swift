@@ -283,7 +283,8 @@ public final class AppDatabase: Sendable {
         // `transcript.generation` counts versions of the whole text (1 for what is there now);
         // `summary.id` tells one summary from the next made for the same recording. SQLite cannot
         // add a NOT NULL column without a constant default, so `summary.id` is filled in for
-        // every row here and always written by `Summary` (non-optional), and unique.
+        // every row here, always written by `Summary` (non-optional), unique, and kept non-null
+        // by triggers.
         migrator.registerMigration("v20") { db in
             try db.alter(table: "transcript") { t in
                 t.add(column: "generation", .integer).notNull().defaults(to: 1)
@@ -295,6 +296,13 @@ public final class AppDatabase: Sendable {
                 try db.execute(sql: "UPDATE summary SET id = ? WHERE recording_id = ?", arguments: [UUID(), recordingId])
             }
             try db.create(index: "summary_id", on: "summary", columns: ["id"], unique: true)
+            // The NOT NULL that ALTER TABLE cannot add, enforced for every later write.
+            for event in ["INSERT", "UPDATE"] {
+                try db.execute(sql: """
+                    CREATE TRIGGER summary_id_not_null_\(event.lowercased()) BEFORE \(event) ON summary
+                    WHEN NEW.id IS NULL BEGIN SELECT RAISE(ABORT, 'summary.id may not be NULL'); END
+                    """)
+            }
             try db.create(table: "review_flag") { t in
                 t.primaryKey("id", .blob)
                 t.column("recording_id", .blob).notNull().references("recording", onDelete: .cascade)

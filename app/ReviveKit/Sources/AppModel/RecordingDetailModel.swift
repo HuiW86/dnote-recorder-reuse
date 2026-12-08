@@ -868,6 +868,9 @@ public final class RecordingDetailModel {
     public private(set) var reviewFlags: [ReviewFlag] = []
     /// The AI adjudication is running for this page (after a transcription or 「检查术语」).
     public private(set) var isCheckingTerms = false
+    /// A transcript stored while a check was running, to check once that one ends: the running
+    /// check is for the version before and will not store anything over this one.
+    @ObservationIgnored private var pendingTermCheck: (transcript: Transcript, config: ServiceConfig, byHand: Bool)?
 
     /// The items waiting for a person: the 核对单 and the yellow marks.
     public var openReviewFlags: [ReviewFlag] { reviewFlags.filter { $0.status == .open } }
@@ -901,14 +904,26 @@ public final class RecordingDetailModel {
     /// 转写后自动检查术语, unless turned off in settings (`Preferences.autoTermCheck`; on when
     /// the page has no settings) or there is no service. Silent: nobody asked on screen.
     private func autoCheckTerms(_ transcript: Transcript) {
-        guard preferences?.autoTermCheck ?? true, let config = assistant?.current(), !isCheckingTerms else { return }
+        guard preferences?.autoTermCheck ?? true, let config = assistant?.current() else { return }
         runTermCheck(transcript, config: config, byHand: false)
     }
 
+    /// Runs one check at a time; a newer transcript arriving meanwhile is checked right after
+    /// (the newest only).
     private func runTermCheck(_ transcript: Transcript, config: ServiceConfig, byHand: Bool) {
+        guard !isCheckingTerms else {
+            pendingTermCheck = (transcript, config, byHand)
+            return
+        }
         isCheckingTerms = true
         Task {
-            defer { isCheckingTerms = false }
+            defer {
+                isCheckingTerms = false
+                if let next = pendingTermCheck {
+                    pendingTermCheck = nil
+                    runTermCheck(next.transcript, config: next.config, byHand: next.byHand)
+                }
+            }
             do {
                 let outcome = try await TermCheck.run(transcript, library: library, corrector: termCorrector,
                                                       config: config)

@@ -342,6 +342,100 @@ struct ReviewFlagStorageTests {
         #expect(try lib.transcript(recordingId: id)?.segments[0].text == "阿里斌和Kilo和李彬")
     }
 
+    // MARK: review round 1 regressions
+
+    /// The transcript `saveTranscript` returns is what is stored (dates to the millisecond), so a
+    /// term check started on it is stored, not refused as changed meanwhile.
+    @Test func storedTranscriptIsUsableAsTheCheckBasis() throws {
+        let (lib, root) = try makeLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = try addRecording(lib)
+        var fresh = transcript(id, ["我问了李斌"])
+        fresh.createdAt = Date(timeIntervalSince1970: 1_800_000_000.123456)
+        let stored = try lib.saveTranscript(fresh)
+        #expect(stored == (try lib.transcript(recordingId: id)))
+        let viaIfStill = try #require(try lib.storeTranscript(fresh, ifStill: stored))
+        #expect(viaIfStill == (try lib.transcript(recordingId: id)))
+        #expect(try lib.saveTermCheck(recordingId: id, ifStill: viaIfStill, applied: [],
+                                      suggestions: [ReviewChange(line: 0, start: 3, original: "李斌", suggested: "李彬")],
+                                      now: now) != nil)
+        #expect(try lib.openReviewFlags(recordingId: id).count == 1)
+    }
+
+    /// An item already out of date is not moved onto the new version when another item in the
+    /// same line is accepted: it stays void.
+    @Test func outOfDateItemsAreNotRevivedByAnEditInTheirLine() throws {
+        let (lib, root) = try makeLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = try addRecording(lib)
+        try lib.saveTranscript(transcript(id, ["李斌和李斌"]))
+        let old = try #require(try suggest(lib, id, [ReviewChange(line: 0, start: 3, original: "李斌",
+                                                                  suggested: "李彬")]).first)
+        // Transcribed again to the same text (generation 2); the old item is not refreshed yet.
+        try lib.saveTranscript(transcript(id, ["李斌和李斌"]))
+        let current = try #require(try lib.transcript(recordingId: id))
+        try lib.saveTermCheck(recordingId: id, ifStill: current, applied: [],
+                              suggestions: [ReviewChange(line: 0, start: 0, original: "李斌", suggested: "李彬")],
+                              now: now)
+        let new = try #require(try lib.openReviewFlags(recordingId: id).first)
+        #expect(try lib.acceptReview(flagId: new.id, spelling: "李彬", writeBack: false, now: now).result == .done)
+        let all = try lib.reviewFlags(recordingId: id)
+        #expect(all.first { $0.id == old.id }?.status == .stale)
+        #expect(try lib.transcript(recordingId: id)?.segments[0].text == "李彬和李斌")
+    }
+
+    /// A summary made again with the same name flags it again, though an item of the summary
+    /// before (not yet marked stale) points at the same field with the same text.
+    @Test func aNewSummaryFlagsItsNamesAgain() throws {
+        let (lib, root) = try makeLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = try addRecording(lib)
+        try lib.saveSummary(summary(id, people: ["赵六"]))
+        let first = try lib.flagUnverifiedNames(recordingId: id, now: now)
+        try lib.saveSummary(summary(id, people: ["赵六"]))
+        let second = try lib.flagUnverifiedNames(recordingId: id, now: now)
+        #expect(first.count == 1 && second.count == 1 && first[0].id != second[0].id)
+        #expect(try lib.openReviewFlags(recordingId: id).map(\.id) == [second[0].id])
+        // A kept name stays kept across summaries.
+        #expect(try lib.keepReview(flagId: second[0].id, writeBack: false, now: now).result == .done)
+        try lib.saveSummary(summary(id, people: ["赵六"]))
+        #expect(try lib.flagUnverifiedNames(recordingId: id, now: now).isEmpty)
+    }
+
+    /// A ticked place with other text is not one of the item's places and is left alone.
+    @Test func placesWithOtherTextAreNotWritten() throws {
+        let (lib, root) = try makeLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = try addRecording(lib)
+        try lib.saveTranscript(transcript(id, ["我问了李斌", "王芳说好"]))
+        let flag = try #require(try suggest(lib, id, [ReviewChange(line: 0, start: 3, original: "李斌",
+                                                                   suggested: "李彬")]).first)
+        let document = try lib.reviewDocument(recordingId: id)
+        let other = try #require(ReviewEngine.pointer(at: .line(1, start: 0, length: 2), text: "王芳", in: document))
+        let outcome = try lib.acceptReview(flagId: flag.id, spelling: "李彬", alsoAt: [other], writeBack: false,
+                                           now: now)
+        #expect(outcome == ReviewOutcome(.done, changedPlaces: 1, skippedPlaces: 1))
+        #expect(try lib.transcript(recordingId: id)?.segments.map(\.text) == ["我问了李彬", "王芳说好"])
+    }
+
+    /// Every save gets a new summary id, even for a draft carrying an earlier one; the column
+    /// never holds NULL.
+    @Test func summaryIdsAreNeverReusedNorNull() throws {
+        let (lib, root) = try makeLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = try addRecording(lib)
+        let a = try lib.saveSummary(summary(id, people: []))
+        let b = try lib.saveSummary(summary(id, people: []))
+        var draft = summary(id, people: [])
+        draft.id = a.id
+        let c = try lib.saveSummary(draft)
+        #expect(Set([a.id, b.id, c.id]).count == 3)
+        #expect(throws: (any Error).self) {
+            try lib.database.writer.write { try $0.execute(sql: "UPDATE summary SET id = NULL") }
+        }
+        #expect(try lib.summary(recordingId: id)?.id == c.id)
+    }
+
     // MARK: storage
 
     @Test func itemsAreStoredAsInTheSpec() throws {

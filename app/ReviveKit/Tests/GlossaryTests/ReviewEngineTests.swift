@@ -224,13 +224,22 @@ struct ReviewEngineTests {
                                    ForcedChange(start: 3, alias: "汇款", canonical: "回款"),
                                    ForcedChange(start: 8, alias: "老王", canonical: "王总")])
 
-        // 「老王」→「王总」, then 「王总监」 matches across it: neither is listed.
+        // 「老王」→「王总」, then 「王总监」 matches across it: one change, from the original stretch,
+        // so undoing it gives back exactly what was transcribed.
         let chained = glossary.applyForcedTracked(to: "老王监督")
-        #expect(chained.text == glossary.applyForced(to: "老王监督"))
-        let longer = try Glossary.migrating(vocabulary: [("老王", "王总"), ("王总监", "王监")], now: now)
-        let rewritten = longer.applyForcedTracked(to: "老王监好，汇款")
-        #expect(rewritten.text == longer.applyForced(to: "老王监好，汇款"))
-        #expect(rewritten.changes.isEmpty)
+        #expect(chained.text == glossary.applyForced(to: "老王监督") && chained.text == "王总督")
+        #expect(chained.changes == [ForcedChange(start: 0, alias: "老王监", canonical: "王总")])
+        let longer = try Glossary.migrating(vocabulary: [("老王", "王总"), ("王总监", "王监"), ("汇款", "回款")],
+                                            now: now)
+        let rewritten = longer.applyForcedTracked(to: "老王监好，汇款，老王")
+        #expect(rewritten.text == longer.applyForced(to: "老王监好，汇款，老王"))
+        #expect(rewritten.text == "王监好，回款，王总")
+        #expect(rewritten.changes == [ForcedChange(start: 0, alias: "老王监", canonical: "王监"),
+                                      ForcedChange(start: 4, alias: "汇款", canonical: "回款"),
+                                      ForcedChange(start: 7, alias: "老王", canonical: "王总")])
+        // Replaced and replaced back: no change at all.
+        let roundTrip = try Glossary.migrating(vocabulary: [("甲乙", "丙丁"), ("丙丁", "甲乙")], now: now)
+        #expect(roundTrip.applyForcedTracked(to: "甲乙").changes.isEmpty)
         #expect(Glossary().applyForcedTracked(to: "原样").changes.isEmpty)
     }
 

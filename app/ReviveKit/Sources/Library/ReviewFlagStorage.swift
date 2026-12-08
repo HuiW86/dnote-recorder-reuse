@@ -143,14 +143,18 @@ enum ReviewFlagStore {
         }
     }
 
-    /// Moves the recording's other items past `edits` (now in `document`): an open item an edit
-    /// touches becomes stale; others keep their old place (their own check then fails).
+    /// Moves the recording's other items past `edits` (made to `before`, now in `document`).
+    /// Only an item that was valid in `before` moves: one already out of date is never given the
+    /// new version's basis. An open item that does not move becomes stale; others keep their old
+    /// place (their own check then fails).
     static func rebaseOthers(_ db: Database, recordingId: UUID, except handled: Set<UUID>,
-                             edits: [ReviewUnit: [ReviewEngine.Edit]], document: ReviewDocument) throws {
+                             edits: [ReviewUnit: [ReviewEngine.Edit]], before: ReviewDocument,
+                             document: ReviewDocument) throws {
         for var flag in try flags(db, recordingId: recordingId) where !handled.contains(flag.id) {
             guard flag.status != .stale, flag.status != .dismissed, let unit = flag.location.unit,
                   edits[unit] != nil else { continue }
-            if let moved = ReviewEngine.rebase(flag.pointer, edits: edits, in: document) {
+            if ReviewEngine.isValid(flag.pointer, in: before),
+               let moved = ReviewEngine.rebase(flag.pointer, edits: edits, in: document) {
                 flag.location = moved.location
                 flag.basis = moved.basis
                 try save(db, flag)
@@ -175,13 +179,16 @@ enum ReviewFlagStore {
         return all
     }
 
-    /// Stores the new items that still point at their text, except where an open or kept item
-    /// is already at the same place (「原词无误」 is not asked again) or another new one is.
-    /// Returns those stored.
+    /// Stores the new items that still point at their text, except where an open item of this
+    /// very version, or a kept item (「原词无误」, not asked again), is already at the same place,
+    /// or another new one is. An open item of an earlier version does not count: it is about to
+    /// be stale and must not hide the new one. Returns those stored.
     @discardableResult
     static func insert(_ db: Database, _ new: [ReviewFlag], recordingId: UUID) throws -> [ReviewFlag] {
         let document = try document(db, recordingId: recordingId)
-        var existing = try flags(db, recordingId: recordingId).filter { $0.status == .open || $0.status == .kept }
+        var existing = try flags(db, recordingId: recordingId).filter {
+            $0.status == .kept || ($0.status == .open && ReviewEngine.isValid($0.pointer, in: document))
+        }
         var stored: [ReviewFlag] = []
         for flag in new where ReviewEngine.isValid(flag.pointer, in: document) {
             guard !existing.contains(where: { $0.pointer.isSamePlace(as: flag.pointer) }) else { continue }
@@ -300,7 +307,7 @@ extension RecordingLibrary {
                         ReviewEngine.Edit(start: change.start, oldLength: change.original.unicodeScalars.count,
                                           newLength: change.suggested.unicodeScalars.count))
                 }
-                try ReviewFlagStore.rebaseOthers(db, recordingId: recordingId, except: [], edits: edits,
+                try ReviewFlagStore.rebaseOthers(db, recordingId: recordingId, except: [], edits: edits, before: before,
                                                  document: try ReviewFlagStore.document(db, recordingId: recordingId))
             }
             try ReviewFlagStore.recordChanges(db, recordingId: recordingId, applied: result.placed,
@@ -349,13 +356,15 @@ extension RecordingLibrary {
             var handled: Set<UUID> = [flag.id]
             for var other in try ReviewFlagStore.flags(db, recordingId: flag.recordingId)
             where other.status == .open && !handled.contains(other.id)
-                && result.changed.dropFirst().contains(where: { $0.isSamePlace(as: other.pointer) }) {
+                && result.changed.dropFirst().contains(where: {
+                    $0.basis == other.basis && $0.isSamePlace(as: other.pointer)
+                }) {
                 other.status = .accepted
                 try ReviewFlagStore.save(db, other)
                 handled.insert(other.id)
             }
             try ReviewFlagStore.rebaseOthers(db, recordingId: flag.recordingId, except: handled, edits: result.edits,
-                                             document: result.document)
+                                             before: document, document: result.document)
             var learned = false
             if writeBack {
                 learned = try Glossary.change(db) { glossary -> Bool in
@@ -445,7 +454,7 @@ extension RecordingLibrary {
             flag.basis = basis
             try ReviewFlagStore.save(db, flag)
             try ReviewFlagStore.rebaseOthers(db, recordingId: flag.recordingId, except: [flag.id], edits: result.edits,
-                                             document: result.document)
+                                             before: document, document: result.document)
             let counted = try Glossary.change(db) { glossary -> Bool in
                 guard glossary.owner(ofAlias: original) != nil else { return false }
                 try glossary.recordRejection(alias: original, now: now)
