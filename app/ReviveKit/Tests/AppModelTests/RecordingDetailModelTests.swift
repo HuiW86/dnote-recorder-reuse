@@ -321,7 +321,8 @@ struct RecordingDetailModelTests {
         #expect(corrections.terms.first?.aliases.isEmpty == true)
         #expect(try f.library.glossary().terms.map(\.canonical) == ["回款"])
         corrections.deleteTerm(try #require(corrections.terms.first))
-        #expect(corrections.terms.isEmpty && (try f.library.glossary().terms.isEmpty))
+        #expect(corrections.terms.isEmpty)
+        #expect(try f.library.glossary().terms.isEmpty)
     }
 
     /// #153: doing it again asks first only when it would replace the user's own work.
