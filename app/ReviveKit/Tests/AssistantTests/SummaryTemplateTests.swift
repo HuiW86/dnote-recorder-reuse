@@ -45,22 +45,27 @@ struct SummaryTemplateTests {
     @Test func savingAddsReplacesAndRefuses() {
         var book = SummaryTemplateBook()
         let later = t0.addingTimeInterval(60)
-        #expect(book.save(weekly(), now: t0))
+        let added = book.save(weekly(), now: t0)
+        #expect(added)
         var edited = book.templates[0]
         edited.headings = ["进展"]
-        #expect(book.save(edited, now: later))
+        let replaced = book.save(edited, now: later)
+        #expect(replaced)
         #expect(book.templates.count == 1 && book.templates[0].headings == ["进展"])
         #expect(book.templates[0].updatedAt == later)
-        #expect(!book.save(SummaryTemplate(name: "", scene: .other, headings: ["x"])))
+        let refused = book.save(SummaryTemplate(name: "", scene: .other, headings: ["x"]))
+        #expect(!refused)
         #expect(book.templates.count == 1)
     }
 
     @Test func theBookIsCapped() {
         var book = SummaryTemplateBook()
         for n in 0..<SummaryTemplate.maxTemplates {
-            #expect(book.save(SummaryTemplate(name: "模板\(n)", scene: .other, headings: ["要点"])))
+            let saved = book.save(SummaryTemplate(name: "模板\(n)", scene: .other, headings: ["要点"]))
+            #expect(saved)
         }
-        #expect(!book.save(SummaryTemplate(name: "多一个", scene: .other, headings: ["要点"])))
+        let overflow = book.save(SummaryTemplate(name: "多一个", scene: .other, headings: ["要点"]))
+        #expect(!overflow)
         #expect(book.templates.count == SummaryTemplate.maxTemplates)
     }
 
@@ -127,7 +132,8 @@ struct SummaryTemplateTests {
         theirs.templates = [older,
                             SummaryTemplate(name: "新模板", scene: .lesson, headings: ["知识点"], createdAt: t0),
                             SummaryTemplate(name: "", scene: .other, headings: ["坏的"], createdAt: t0)]
-        #expect(try mine.importFile(theirs.export()) == 1)
+        let firstImport = try mine.importFile(theirs.export())
+        #expect(firstImport == 1)
         #expect(mine.templates.map(\.name) == ["周报", "新模板"])
         #expect(mine.templates[0].headings == ["本周进展", "下周计划", "需要支持"])
 
@@ -135,7 +141,8 @@ struct SummaryTemplateTests {
         newer.headings = ["新的"]
         newer.updatedAt = t0.addingTimeInterval(200)
         theirs.templates = [newer]
-        #expect(try mine.importFile(theirs.export()) == 1)
+        let secondImport = try mine.importFile(theirs.export())
+        #expect(secondImport == 1)
         #expect(mine.templates[0].headings == ["新的"])
     }
 
