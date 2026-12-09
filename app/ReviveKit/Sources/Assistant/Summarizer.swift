@@ -26,10 +26,13 @@ public struct SummaryDraft: Equatable, Sendable {
     public var quotes: [String]
     /// The model name, or `Summarizer.fallbackModel` for the keyword fallback.
     public var model: String
+    /// The user's template the summary followed (features.md X26), picked by the user or by the
+    /// model; nil for a built-in scene.
+    public var templateId: UUID?
 
     public init(scene: RecordingScene, title: String, summary: String, sections: [SummarySection],
                 todos: [String], tags: [String], people: [String], outline: [OutlineItem] = [],
-                quotes: [String] = [], model: String) {
+                quotes: [String] = [], model: String, templateId: UUID? = nil) {
         self.scene = scene
         self.title = title
         self.summary = summary
@@ -40,6 +43,7 @@ public struct SummaryDraft: Equatable, Sendable {
         self.outline = outline
         self.quotes = quotes
         self.model = model
+        self.templateId = templateId
     }
 
     /// The row to store with `RecordingLibrary.saveSummary`. Todos start unticked.
@@ -78,8 +82,12 @@ public struct Summarizer: Sendable {
     /// user picked; nil lets the model choose. `config.summaryDetail` sets how much it keeps.
     /// With `progress`, the requests are streamed and it hears each step and the reply so far
     /// (纪要实时预览); without, they are plain requests, as for 录完自动整理.
+    /// `template` is a template of 我的模板 the user picked (it wins over `fixedScene`);
+    /// `candidates` are the templates the model may pick on its own when nothing is fixed
+    /// (features.md X26). With neither, the prompt is the one the backend also sends.
     public func summarize(transcript: String, durationMs: Int, config: ServiceConfig,
                           fixedScene: RecordingScene? = nil,
+                          template: SummaryTemplate? = nil, candidates: [SummaryTemplate] = [],
                           progress: (@Sendable (SummaryProgress) -> Void)? = nil) async throws -> SummaryDraft {
         guard config.isComplete else { throw AssistantError.notConfigured }
         let depth = config.summaryDetail.depth(durationMs: durationMs, characters: transcript.count)
@@ -96,9 +104,18 @@ public struct Summarizer: Sendable {
             material = Self.chunkNotes(notes)
         }
         let user = Self.userMessage(material: material, durationMs: durationMs)
-        let system = Self.systemPrompt(fixedScene: fixedScene, profession: config.profession, depth: depth)
+        if let template = template?.cleaned(), template.isUsable {
+            let system = Self.systemPrompt(template: template, profession: config.profession, depth: depth)
+            let reply = try await ask(config, system: system, user: user, json: true, step: .writing, progress: progress)
+            var draft = try Self.parse(reply, fixedScene: template.scene, model: config.model)
+            draft.templateId = template.id
+            return draft
+        }
+        let picks = fixedScene == nil ? Self.usableCandidates(candidates) : []
+        let system = Self.systemPrompt(fixedScene: fixedScene, profession: config.profession, depth: depth,
+                                       candidates: picks)
         let reply = try await ask(config, system: system, user: user, json: true, step: .writing, progress: progress)
-        return try Self.parse(reply, fixedScene: fixedScene, model: config.model)
+        return try Self.parse(reply, fixedScene: fixedScene, candidates: picks, model: config.model)
     }
 
     /// One request of a summary: streamed and reported when someone watches, plain otherwise.
@@ -200,6 +217,62 @@ public struct Summarizer: Sendable {
         用户的职业是「\(job)」。职业只影响先写哪些要点、用什么说法：把这个职业会关心的结论、数字、风险和后续动作排在前面，用这个行业惯用的叫法。
         职业不改变内容：每一条都必须能在文字稿里找到出处（可以改写成书面语，意思不能变）。不要推断态度、立场或共识，不要写「没有异议」「已达成一致」「已确认」「无反对意见」这类原文没有明说的结论；原文没说的就不写，不要因为职业补充录音里没有的东西。
         """
+    }
+
+    // MARK: 我的模板 (features.md X26)
+
+    /// The prompt for a template the user picked: the scene it stands for, then a rule that its
+    /// headings and instructions win over the scene's. Appended last, so without a template the
+    /// prompt stays byte for byte the one the backend sends (PromptFixtureTests).
+    public static func systemPrompt(template: SummaryTemplate, profession: String,
+                                    depth: SummaryDepth = .standard) -> String {
+        let clean = template.cleaned()
+        return systemPrompt(fixedScene: clean.scene, profession: profession, depth: depth)
+            + "\n\n" + templateRule(clean)
+    }
+
+    /// The auto-scene prompt, plus the user's templates the model may pick instead, each under a
+    /// code t1, t2... in the order given. With no candidates it is the plain prompt.
+    public static func systemPrompt(fixedScene: RecordingScene?, profession: String, depth: SummaryDepth,
+                                    candidates: [SummaryTemplate]) -> String {
+        let base = systemPrompt(fixedScene: fixedScene, profession: profession, depth: depth)
+        let picks = fixedScene == nil ? usableCandidates(candidates) : []
+        guard !picks.isEmpty else { return base }
+        return base + "\n\n" + candidatesRule(picks)
+    }
+
+    /// Most templates offered to the model at once, so they cannot swamp the prompt.
+    public static let maxCandidates = 10
+
+    /// The candidates actually offered: cleaned, usable, saying when to use them, capped.
+    static func usableCandidates(_ templates: [SummaryTemplate]) -> [SummaryTemplate] {
+        Array(templates.map { $0.cleaned() }.filter { $0.isUsable && !$0.useWhen.isEmpty }.prefix(maxCandidates))
+    }
+
+    /// The code the model answers with for the candidate at `index` (0-based).
+    static func candidateCode(_ index: Int) -> String { "t\(index + 1)" }
+
+    static func templateRule(_ template: SummaryTemplate) -> String {
+        var lines = [
+            "用户指定了自己的模板「\(template.name)」，以它为准，覆盖上面关于栏目和分章的要求：",
+            "- sections 只用这些栏目，按这个顺序：\(template.headings.joined(separator: "、"))。某一栏没有内容就不要输出这一栏，不要另加栏目；栏目下可以按子议题分 subsections。",
+            "- outline 照常写，它同时用作思维导图：按议题归并重复讨论，按首次提及的顺序排列，只列原文要点。",
+        ]
+        if !template.instructions.isEmpty {
+            lines.append("- 用户的补充要求：\(template.instructions)")
+            lines.append("- 补充要求只影响写什么、先写什么、怎么写；每一条仍必须能在文字稿里找到出处，原文没说的不写。")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    static func candidatesRule(_ templates: [SummaryTemplate]) -> String {
+        let entries = templates.enumerated().map { i, t in
+            var line = "- \(candidateCode(i))（\(t.name)）：适用于\(t.useWhen)。栏目：\(t.headings.joined(separator: "、"))"
+            if !t.instructions.isEmpty { line += "。补充要求：\(t.instructions)" }
+            return line
+        }
+        return (["用户还有自己的模板。录音明显符合某个模板的适用场合时改用这个模板：scene 写它的编号，sections 只用它的栏目、按它的顺序，某一栏没有内容就不输出，outline 照常写；补充要求只影响写什么、怎么写，每一条仍必须能在文字稿里找到出处。拿不准时仍从上面的场景代号里选。"]
+            + entries).joined(separator: "\n")
     }
 
     /// Scenes whose standard and detailed summaries are split into chapters by the topics
@@ -309,6 +382,13 @@ public struct Summarizer: Sendable {
     /// read as `other`. A reply without a summary is `badReply`; one without outline or quotes
     /// (an older prompt, a terse model) still parses.
     public static func parse(_ reply: String, fixedScene: RecordingScene?, model: String) throws -> SummaryDraft {
+        try parse(reply, fixedScene: fixedScene, candidates: [], model: model)
+    }
+
+    /// As above; a scene code t1, t2... picks that template of `candidates` (in the order the
+    /// prompt listed them): the draft takes its scene and id. An unknown code reads as `other`.
+    public static func parse(_ reply: String, fixedScene: RecordingScene?, candidates: [SummaryTemplate],
+                             model: String) throws -> SummaryDraft {
         let text = ChatClient.stripThinking(reply)
         guard let start = text.firstIndex(of: "{"), let end = text.lastIndex(of: "}"), start < end,
               let object = try? JSONSerialization.jsonObject(with: Data(text[start...end].utf8)) as? [String: Any]
@@ -319,7 +399,11 @@ public struct Summarizer: Sendable {
         guard !summaryText.isEmpty else { throw AssistantError.badReply("没有摘要") }
 
         let sceneText = trimmed(object["scene"]).lowercased()
+        let picked = fixedScene == nil
+            ? candidates.indices.first { candidateCode($0) == sceneText }.map { candidates[$0] }
+            : nil
         let scene = fixedScene
+            ?? picked?.scene
             ?? RecordingScene(rawValue: sceneText)
             ?? RecordingScene.allCases.first { $0.name == sceneText }
             ?? .other
@@ -339,7 +423,8 @@ public struct Summarizer: Sendable {
         return SummaryDraft(scene: scene, title: String(trimmed(object["title"]).prefix(30)), summary: summaryText,
                             sections: sections, todos: strings(object["todos"]), tags: Array(tags.prefix(8)),
                             people: Array(strings(object["people"]).prefix(24)),
-                            outline: Array(outline.prefix(20)), quotes: Array(quotes.prefix(8)), model: model)
+                            outline: Array(outline.prefix(20)), quotes: Array(quotes.prefix(8)), model: model,
+                            templateId: picked?.id)
     }
 
     /// Nesting read from a reply at all, before `SummarySection.limited` folds what is deeper

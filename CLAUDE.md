@@ -70,6 +70,7 @@ TEST_DATABASE_URL=postgresql+psycopg://postgres@127.0.0.1:5432/revive_test .venv
 |---|---|
 | 为什么做、总体架构、验收标准、假设结论 | `docs/backend-design.md` |
 | 哪个功能在哪个里程碑 | `docs/features.md` |
+| 竞品对照、体验提升的四波路线图 | `docs/ux-roadmap.md` |
 | 颜色、字号、组件样式、页面结构 | `docs/design-spec.md` |
 | 从 beanpod 借鉴了什么、为什么 | `docs/beanpod-evaluation.md` |
 | Mac 端为什么是 beanpod、D·NOTE 怎么接进去 | `docs/adr/014-mac-app-from-beanpod.md` |
