@@ -575,6 +575,23 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
   - 新词条和新错写的 `source = imported`，`asr_hint = true`，`force_replace = false`。
 - 导出不带计数、来源和开关。
 
+### 5.18 我的模板（自定义纪要模板，X26，#218）
+
+**状态**：模板、存储、导入导出和提示词已在 `Assistant` 模块实现（`SummaryTemplate`、`SummaryTemplateBook`、`Summarizer.systemPrompt(template:…)`）；界面和闻笺账号那条路另做。
+
+只存在这部手机上，不进数据库：App 在录音库旁边存一个 JSON 文件，导出的文件是同一个格式（不带默认模板）。
+
+- 文件：`{"format": "wenjian-summary-templates", "version": 1, "defaultTemplateId": "…", "templates": [{"id": "…", "name": "…", "scene": "meeting", "useWhen": "…", "headings": ["…"], "instructions": "…", "createdAt": "ISO 8601", "updatedAt": "ISO 8601"}]}`；`format` 不对报「这不是闻笺的模板文件」，`version` 比 App 新报「请先升级」。
+- 字段：
+  - `name` 最长 16 字，`useWhen`（适用场合）最长 60 字，`instructions`（补充要求）最长 300 字，栏目 1～8 个、每个最长 20 字；换行在单行字段里改成空格，空栏目丢掉；没有名字或没有栏目不能保存。
+  - `scene` 是它代表的内置场景：存进 `summary.scene` 的就是它，后端和关键词兜底也只看它。
+  - 最多 50 个模板。
+- 用法：
+  - 用户选了模板：提示词在原有的场景提示词后面加一段，栏目和补充要求以模板为准，补充要求不能让模型写原文没有的内容；
+  - 没选、自动判断场景时：写了适用场合的模板（最多 10 个）以 `t1`、`t2`… 的编号附在后面，模型回 `t1` 就用这个模板的场景和栏目；没写适用场合的模板只在手动选时用；
+  - 没有模板时提示词与后端逐字相同（`PromptFixtureTests` 不变）。
+- 导入是合并：同一个 `id` 只在文件里的 `updatedAt` 更新时替换，其余新增到满 50 个为止，不能用的跳过；不改默认模板。删除模板不改已生成的纪要；删掉的是默认模板时回到内置场景。
+
 ## 6. App 错误码（M1）
 
 | 错误码 | 含义 | 可重试 | 用户看到的处理 |
