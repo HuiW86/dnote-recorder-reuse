@@ -50,6 +50,7 @@ struct RecordingDetailView: View {
                 model = RecordingDetailModel(recordingId: recordingId, library: library, player: player,
                                              assistant: env.assistantConfig, paths: env.aiPaths(library: library),
                                              diagnostics: env.diagnostics)
+                model?.templates = env.summaryTemplates
             }
         }
         .onDisappear { model?.leave() }
@@ -389,6 +390,17 @@ private struct RecordingDetailContent: View {
                             Button("按「\(scene.name)」") {
                                 pane = .summary
                                 model.summarizeAgain(scene: scene)
+                            }
+                        }
+                        // features.md X26: the user's own templates.
+                        if !model.userTemplates.isEmpty {
+                            Section("我的模板") {
+                                ForEach(model.userTemplates) { template in
+                                    Button("用「\(template.name)」") {
+                                        pane = .summary
+                                        model.summarizeAgain(template: template)
+                                    }
+                                }
                             }
                         }
                     }

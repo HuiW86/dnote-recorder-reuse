@@ -69,6 +69,12 @@ struct SettingsView: View {
             }
             .surfaceRows()
             Section {
+                NavigationLink("我的模板", value: Route.summaryTemplates)
+            } footer: {
+                Text("按自己的格式整理纪要：自己定栏目和要求，可以设为默认。只存在这部手机上。")
+            }
+            .surfaceRows()
+            Section {
                 NavigationLink("术语与人名", value: Route.corrections)
             } footer: {
                 Text("常用的术语和人名，以后转写时优先识别。核对文字稿里的标黄词、或长按一句改正听错的词，都会记在这里。")
