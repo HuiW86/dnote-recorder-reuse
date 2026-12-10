@@ -1560,6 +1560,21 @@ public final class RecordingDetailModel {
         return nil
     }
 
+    /// 「加到提醒事项和日历」 (features.md X28): the summary's to-dos, one reminder each.
+    public var reminderDrafts: [ReminderDraft] {
+        guard let summary, let recording else { return [] }
+        return TodoHandoff.reminders(summary: summary, recording: recording, title: title)
+    }
+
+    /// The dates the summary mentions, one calendar event each.
+    public var eventDrafts: [EventDraft] {
+        guard let summary, let recording else { return [] }
+        return TodoHandoff.events(summary: summary, recording: recording, title: title)
+    }
+
+    /// There is a to-do or a dated line to hand over.
+    public var canHandOffTodos: Bool { !(summary?.todos.isEmpty ?? true) || !eventDrafts.isEmpty }
+
     /// Summary and transcript can be shared as Markdown (features.md J1).
     public var canExportMarkdown: Bool { summary != nil || transcript != nil }
 

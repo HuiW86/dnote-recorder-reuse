@@ -43,6 +43,12 @@ targets:
         # Asked the first time the user records with the phone instead of a card (features.md X18).
         NSMicrophoneUsageDescription: 没有录音卡或录音卡不在身边时，用手机的麦克风录音，保存到本机录音库
         NSSpeechRecognitionUsageDescription: 在这部手机上离线识别语音，无需上传录音
+        # Asked when the user adds summary to-dos to Reminders (features.md X28); the calendar
+        # editor (EventKitUI) needs no access on iOS 17.
+        NSRemindersFullAccessUsageDescription: 把纪要里的待办加到「提醒事项」，只在你点「加入」时使用
+        CFBundleURLTypes:
+          - CFBundleURLName: com.huiw86.revive.recording
+            CFBundleURLSchemes: [wenjian]
         UIBackgroundModes: [bluetooth-central, audio]
         LSSupportsOpeningDocumentsInPlace: false
         # Audio shared from other apps ("拷贝到闻笺", features.md E2): a copy arrives in the app's

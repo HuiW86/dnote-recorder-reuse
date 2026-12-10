@@ -13,8 +13,16 @@ struct ReviveApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(env: delegate.env)
-                // Audio another app shared or opened in 闻笺 (features.md E2); imported on 录音.
-                .onOpenURL { delegate.env.incomingAudio.append($0) }
+                .onOpenURL { url in
+                    // A reminder or calendar event made from a summary links back to its
+                    // recording (features.md X28); opened like a tapped sync notification.
+                    if let id = RecordingLink.recordingId(in: url) {
+                        delegate.env.notifications.recordingToOpen = id
+                    } else {
+                        // Audio another app shared or opened in 闻笺 (features.md E2); imported on 录音.
+                        delegate.env.incomingAudio.append(url)
+                    }
+                }
         }
     }
 }
