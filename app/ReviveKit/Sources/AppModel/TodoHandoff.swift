@@ -41,14 +41,13 @@ public enum ChineseDateFinder {
     private static let number = "[0-9〇零一二两三四五六七八九十]{1,3}"
     private static let weekday = "[一二三四五六日天]"
 
-    // NSRegularExpression is immutable and documented as safe to share between threads.
-    nonisolated(unsafe) private static let dayPatterns: [(NSRegularExpression, Kind)] = [
+    private static let dayPatterns: [(NSRegularExpression, Kind)] = [
         (regex("([0-9]{4}|[〇零一二三四五六七八九]{4})年(\(number))月(\(number))[日号]"), .yearMonthDay),
         (regex("(\(number))月(\(number))[日号]"), .monthDay),
         (regex("(下下|下个|下|这个|这|本)?(?:周|星期|礼拜)(\(weekday))"), .weekday),
         (regex("(大后天|后天|明天|明日|今天|今日|今晚|明晚)"), .relative),
     ]
-    nonisolated(unsafe) private static let timePattern = regex(
+    private static let timePattern = regex(
         "^\\s*的?\\s*(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上)?\\s*(?:(\(number))[点時时](半|一刻|三刻|(\(number))分?)?|([0-9]{1,2})[:：]([0-9]{2}))")
 
     private enum Kind { case yearMonthDay, monthDay, weekday, relative }

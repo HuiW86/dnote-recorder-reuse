@@ -211,7 +211,8 @@ private struct EventEditor: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: EKEventEditViewController, context: Context) {}
 
-    @MainActor final class Coordinator: NSObject, EKEventEditViewDelegate {
+    // UIKit calls the delegate on the main thread; the SDK does not say so yet.
+    @MainActor final class Coordinator: NSObject, @preconcurrency EKEventEditViewDelegate {
         let onEnd: (Bool) -> Void
 
         init(onEnd: @escaping (Bool) -> Void) { self.onEnd = onEnd }
