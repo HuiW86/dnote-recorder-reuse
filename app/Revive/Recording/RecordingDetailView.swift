@@ -76,6 +76,7 @@ private struct RecordingDetailContent: View {
     @State private var documentExport = DocumentShare()
     /// 生词 (features.md X20 单词分级) in a sheet.
     @State private var showsWords = false
+    @State private var showsHandoff = false
     @State private var renaming = false
     @State private var question = ""
     @State private var newTitle = ""
@@ -196,6 +197,12 @@ private struct RecordingDetailContent: View {
             .sheet(isPresented: $showsWords) {
                 WordListSheet(model: model)
             }
+            .sheet(isPresented: $showsHandoff) {
+                TodoHandoffSheet(reminders: model.reminderDrafts, events: model.eventDrafts,
+                                 done: model.summary?.todos.map(\.done) ?? []) { text in
+                    model.toast = Toast(text)
+                }
+            }
             .sheet(item: $model.assistantOutput) { output in
                 AssistantOutputSheet(output: output)
             }
@@ -228,6 +235,12 @@ private struct RecordingDetailContent: View {
             .sheet(item: $reviewing, onDismiss: { model.reloadReviewFlags() }) { sheet in
                 ReviewSheet(model: sheet)
             }
+    }
+
+    /// 「加到提醒事项和日历」 (features.md X28): text leaves the app, so open review items are
+    /// shown first, as for an export.
+    private func handOffTodos() {
+        outgoing(.export) { showsHandoff = true }
     }
 
     /// 外发软关卡 (ADR-015 item 2, T-M2-57): with open items, sharing, exporting or copying text
@@ -310,6 +323,9 @@ private struct RecordingDetailContent: View {
                 Button("思维导图（OPML，可导入 XMind、幕布）", systemImage: "point.3.connected.trianglepath.dotted") {
                     outgoing(.export) { shareURL = model.exportMindMap() }
                 }
+            }
+            if model.canHandOffTodos {
+                Button("待办和日程加到提醒事项、日历", systemImage: "calendar.badge.plus") { handOffTodos() }
             }
         } label: {
             Image(systemName: "square.and.arrow.up")
@@ -817,8 +833,14 @@ extension RecordingDetailContent {
     @ViewBuilder private func summaryTodosCard(_ summary: Summary) -> some View {
         if !summary.todos.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                CardHeading(title: "待办", symbol: "checklist")
-                    .padding(.bottom, 4)
+                HStack {
+                    CardHeading(title: "待办", symbol: "checklist")
+                    Spacer()
+                    Button("加到提醒事项", systemImage: "calendar.badge.plus") { handOffTodos() }
+                        .font(.subheadline)
+                        .buttonStyle(.borderless)
+                }
+                .padding(.bottom, 4)
                 ForEach(Array(summary.todos.enumerated()), id: \.offset) { index, todo in
                     Button { withMotion(Motion.tap) { model.setTodo(index, done: !todo.done) } } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
