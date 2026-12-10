@@ -1,6 +1,7 @@
 import AppModel
 import CardService
 import Library
+import LiveStatus
 import SwiftUI
 
 /// The four tabs under the bottom bar (#89, product-spec.md §2.2).
@@ -72,6 +73,8 @@ private struct MainContent: View {
     @State private var showsSwitcher = false
     /// The full-screen recording page (design-spec.md §3).
     @State private var showsStage = false
+    /// The one Live Activity (features.md X25).
+    @State private var liveActivity = LiveActivityController()
     /// Recording with the phone's microphone (features.md X18).
     @State private var showsPhoneStage = false
     /// Toasts of the 录音卡 tab's page, shown in the top stack.
@@ -238,6 +241,8 @@ private struct MainContent: View {
             tab = .recordings
             paths[.recordings] = [.recording(id)]
         }
+        // The Live Activity (features.md X25): recording, syncing, transcribing, summarizing.
+        .task { followLiveActivity() }
         // Shortcuts, Siri and the Action button (features.md X24).
         .onChange(of: ShortcutInbox.shared.pending, initial: true) { _, command in
             guard let command else { return }
@@ -286,6 +291,33 @@ private struct MainContent: View {
 
     private func path(_ item: MainTab) -> Binding<[Route]> {
         Binding(get: { paths[item] ?? [] }, set: { paths[item] = $0 })
+    }
+
+    /// Keeps the Live Activity in step with what the app is doing (features.md X25).
+    private func followLiveActivity() {
+        ActivityActions.mark = { runShortcut(.mark) }
+        liveActivity.endLeftovers()
+        let home = model
+        let phone = env.phoneRecorder
+        let jobs = TranscriptionJobs.shared
+        liveActivity.follow {
+            var input = ActivityPlan.Input(transcribing: jobs.running.count, summarizing: jobs.summarizing.count)
+            if let phone, phone.state != .idle {
+                input.recorder = .phone
+                input.paused = phone.state == .paused
+                input.recordedSeconds = Int(phone.elapsed)
+            } else if home.status == .recording || home.status == .paused {
+                input.recorder = .card
+                input.paused = home.status == .paused
+                input.recordedSeconds = home.recordedSeconds(at: Date())
+            }
+            if case .syncing(let index, let total, let fraction) = home.syncCard {
+                input.syncIndex = index
+                input.syncTotal = total
+                input.syncFraction = fraction
+            }
+            return ActivityPlan.state(input, now: Date())
+        }
     }
 
     /// Runs a command from Shortcuts or Siri like the matching tap (features.md X24).

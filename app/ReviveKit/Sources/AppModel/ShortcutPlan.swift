@@ -10,6 +10,12 @@ public enum ShortcutCommand: Equatable, Sendable {
     case mark
     case organizeLatest
     case ask(String)
+
+    /// `wenjian://record`, which the Control Center button opens (features.md X24, iOS 18).
+    public init?(url: URL) {
+        guard url.scheme?.lowercased() == "wenjian", url.host?.lowercased() == "record" else { return nil }
+        self = .startRecording
+    }
 }
 
 /// Which recorder a shortcut acts on, decided from what is running now. Kept apart from the

@@ -18,6 +18,9 @@ struct ReviveApp: App {
                     // recording (features.md X28); opened like a tapped sync notification.
                     if let id = RecordingLink.recordingId(in: url) {
                         delegate.env.notifications.recordingToOpen = id
+                    } else if let command = ShortcutCommand(url: url) {
+                        // The Control Center button (features.md X24).
+                        ShortcutInbox.shared.send(command)
                     } else {
                         // Audio another app shared or opened in 闻笺 (features.md E2); imported on 录音.
                         delegate.env.incomingAudio.append(url)
