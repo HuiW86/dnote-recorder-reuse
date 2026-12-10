@@ -415,6 +415,55 @@ public struct WordList: Codable, Equatable, Sendable, FetchableRecord, Persistab
     public static let databaseColumnEncodingStrategy = DatabaseColumnEncodingStrategy.convertToSnakeCase
 }
 
+/// One chapter of a recording (features.md X27 章节速览): where it starts and what it is about.
+public struct RecordingChapter: Codable, Equatable, Sendable {
+    /// The transcript line it starts at, 0-based.
+    public var segmentIndex: Int
+    /// That line's start, for playing from here.
+    public var startMs: Int
+    public var title: String
+    /// One to three sentences.
+    public var summary: String
+
+    public init(segmentIndex: Int, startMs: Int, title: String, summary: String) {
+        self.segmentIndex = segmentIndex
+        self.startMs = startMs
+        self.title = title
+        self.summary = summary
+    }
+}
+
+/// The chapters of one recording (migration v21, prd.md §5.19), made by the user's service from
+/// one version of the transcript and kept; removed with the recording. `chapters` is JSON.
+/// Stale once the transcript is a newer version (`isCurrent(for:)`), so the page offers to make
+/// them again instead of pointing at lines that moved.
+public struct ChapterList: Codable, Equatable, Sendable, FetchableRecord, PersistableRecord {
+    public var recordingId: UUID
+    public var chapters: [RecordingChapter]
+    /// `Transcript.generation` they were made from.
+    public var transcriptGeneration: Int
+    public var model: String
+    public var createdAt: Date
+
+    public init(recordingId: UUID, chapters: [RecordingChapter], transcriptGeneration: Int, model: String,
+                createdAt: Date = Date()) {
+        self.recordingId = recordingId
+        self.chapters = chapters
+        self.transcriptGeneration = transcriptGeneration
+        self.model = model
+        self.createdAt = createdAt
+    }
+
+    /// Made from this version of the transcript.
+    public func isCurrent(for transcript: Transcript) -> Bool {
+        transcriptGeneration == transcript.generation
+    }
+
+    public static let databaseTableName = "chapter_list"
+    public static let databaseColumnDecodingStrategy = DatabaseColumnDecodingStrategy.convertFromSnakeCase
+    public static let databaseColumnEncodingStrategy = DatabaseColumnEncodingStrategy.convertToSnakeCase
+}
+
 /// The summary of a recording (features.md G1, G2a). One per recording; removed with it.
 /// `sections`, `todos`, `tags`, `people`, `outline` and `quotes` are stored as JSON.
 public struct Summary: Codable, Equatable, Sendable, FetchableRecord, PersistableRecord {
