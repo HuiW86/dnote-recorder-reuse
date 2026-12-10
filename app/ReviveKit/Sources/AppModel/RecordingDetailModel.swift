@@ -299,7 +299,7 @@ public final class RecordingDetailModel {
         /// Make the summary again, with this scene or the one the model picks.
         case summary(RecordingScene?)
         /// Make the summary again with a template of 我的模板 (features.md X26).
-        case summaryWithTemplate(SummaryTemplate)
+        case summaryWithTemplate(Assistant.SummaryTemplate)
     }
 
     /// Waiting for the user's yes in a confirmation; nil when nothing is.
@@ -330,7 +330,7 @@ public final class RecordingDetailModel {
     }
 
     /// 「用模板重新生成纪要」 (features.md X26): as above, with a template of 我的模板.
-    public func summarizeAgain(template: SummaryTemplate) {
+    public func summarizeAgain(template: Assistant.SummaryTemplate) {
         reloadSummary()
         if summary?.todos.contains(where: \.done) == true {
             replacementToConfirm = .summaryWithTemplate(template)
@@ -470,7 +470,7 @@ public final class RecordingDetailModel {
     /// The scene asked for when the summary had to wait for a prompt (「按场景重新生成」).
     @ObservationIgnored private var pendingScene: RecordingScene?
     /// The template asked for when the summary had to wait for a prompt (features.md X26).
-    @ObservationIgnored private var pendingTemplate: SummaryTemplate?
+    @ObservationIgnored private var pendingTemplate: Assistant.SummaryTemplate?
     /// The stored transcript when the user asked to transcribe (#153); the result replaces only it.
     @ObservationIgnored private var transcriptAsked: Transcript??
     /// The stored summary when the user asked for one (#153); the result replaces only it.
@@ -577,11 +577,11 @@ public final class RecordingDetailModel {
     }
 
     /// 生成纪要 with a template of 我的模板 (features.md X26).
-    public func summarize(template: SummaryTemplate) {
+    public func summarize(template: Assistant.SummaryTemplate) {
         summarize(scene: nil, template: template)
     }
 
-    private func summarize(scene: RecordingScene?, template: SummaryTemplate?) {
+    private func summarize(scene: RecordingScene?, template: Assistant.SummaryTemplate?) {
         guard paths != nil else {
             summarize(scene: scene, template: template, path: .ownService)
             return
@@ -596,9 +596,9 @@ public final class RecordingDetailModel {
     @ObservationIgnored public var templates: SummaryTemplates?
 
     /// The templates 「用模板生成纪要」 offers.
-    public var userTemplates: [SummaryTemplate] { templates?.templates ?? [] }
+    public var userTemplates: [Assistant.SummaryTemplate] { templates?.templates ?? [] }
 
-    private func summarize(scene: RecordingScene?, template: SummaryTemplate?, path: AIPath) {
+    private func summarize(scene: RecordingScene?, template: Assistant.SummaryTemplate?, path: AIPath) {
         pendingScene = nil
         pendingTemplate = nil
         // Nothing picked: the default template, or the ones the model may pick on its own.
