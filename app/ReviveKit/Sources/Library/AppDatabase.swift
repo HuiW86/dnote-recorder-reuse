@@ -333,6 +333,20 @@ public final class AppDatabase: Sendable {
             }
         }
 
+        // Notes and photos taken while recording or listening (features.md I1, prd.md §5.20). Keyed
+        // by source, not by recording: a card or phone recording reaches the library later.
+        migrator.registerMigration("v22") { db in
+            try db.create(table: "recording_note") { t in
+                t.primaryKey("id", .blob)
+                t.column("source_key", .text).notNull().indexed()
+                t.column("offset_ms", .integer).notNull()
+                t.column("text", .text).notNull()
+                t.column("photo_file", .text)
+                t.column("created_at", .datetime).notNull()
+                t.column("trashed_at", .datetime)
+            }
+        }
+
         return migrator
     }
 

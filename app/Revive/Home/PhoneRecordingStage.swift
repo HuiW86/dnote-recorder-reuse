@@ -10,6 +10,10 @@ struct PhoneRecordingStage: View {
     let collapse: () -> Void
     let close: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 「记一笔」 (features.md I1).
+    @State private var showsNote = false
+    /// The position when 记一笔 was tapped: the note goes there, not where 保存 was.
+    @State private var noteAtMs = 0
 
     var body: some View {
         let saving = recorder.isSaving
@@ -74,6 +78,11 @@ struct PhoneRecordingStage: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 32)
                     .padding(.top, 16)
+                StageNoteButton(count: recorder.noteCount, disabled: saving) {
+                    noteAtMs = Int((recorder.elapsed * 1000).rounded())
+                    showsNote = true
+                }
+                    .padding(.top, 20)
                 Spacer(minLength: 16)
                 HStack(spacing: 36) {
                     if !saving { markControl(disabled: paused).motionTransition(.fade) }
@@ -104,6 +113,9 @@ struct PhoneRecordingStage: View {
         .motion(Motion.standard, value: paused)
         .motion(Motion.standard, value: saving)
         .motion(Motion.standard, value: recorder.interruptionNotice)
+        .sheet(isPresented: $showsNote) {
+            NoteComposer { text, photo in recorder.addNote(text: text, photo: photo, atMs: noteAtMs) }
+        }
         .preferredColorScheme(.dark)
         .interactiveDismissDisabled()
         // Stored, after 停止 or after running out of space: close, so the tabs show the toast.

@@ -1020,6 +1020,8 @@ public final class RecordingLibrary: Sendable {
     public func purgeTrash(trashedBefore cutoff: Date) throws -> Int {
         let expired = try trashedRecordings().filter { ($0.trashedAt ?? .distantFuture) <= cutoff }
         for recording in expired { try deleteRecording(id: recording.id) }
+        // Notes deleted on their own follow the same 30 days (features.md I1).
+        try purgeTrashedNotes(trashedBefore: cutoff)
         return expired.count
     }
 
@@ -1064,6 +1066,10 @@ public final class RecordingLibrary: Sendable {
     /// `trashRecording` first (features.md D1b). The SyncItem stays `stored`, so the file is not
     /// synced again, and nothing is sent to the card (prd.md §4.3, T-M1-32).
     public func deleteRecording(id: UUID) throws {
+        // Its notes and their photos go too (features.md I1).
+        if let stored = try database.writer.read({ try Recording.fetchOne($0, key: id) }) {
+            try deleteNotes(allNotes(for: stored))
+        }
         guard let recording = try database.writer.write({ db -> Recording? in
             guard let r = try Recording.fetchOne(db, key: id) else { return nil }
             try r.delete(db)

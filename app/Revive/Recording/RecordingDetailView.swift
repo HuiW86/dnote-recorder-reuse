@@ -6,6 +6,7 @@ import OSLog
 import Player
 import SwiftUI
 import Transcription
+import UIKit
 
 /// Content available from recording detail, in the order the tab bar shows it (#199).
 enum DetailPane: String, CaseIterable, Identifiable {
@@ -81,6 +82,8 @@ private struct RecordingDetailContent: View {
     /// 生词 (features.md X20 单词分级) in a sheet.
     @State private var showsWords = false
     @State private var showsHandoff = false
+    @State private var showsNote = false
+    @State private var noteAtMs = 0
     @State private var renaming = false
     @State private var question = ""
     @State private var newTitle = ""
@@ -186,8 +189,8 @@ private struct RecordingDetailContent: View {
                 onDeleted(model.recordingId)
                 dismiss()
             }
-            // The only toast here with "撤销" follows 让 AI 重新起标题.
-            .toast($model.toast) { model.undoRetitle() }
+            // "撤销" follows 让 AI 重新起标题 or a deleted note (features.md I1).
+            .toast($model.toast) { model.undoLastToast() }
     }
 
     /// Share sheets, 生词, AI answers, confirmations, and 核对 (X23).
@@ -200,6 +203,9 @@ private struct RecordingDetailContent: View {
             .modifier(DocumentSharePresentation(export: documentExport))
             .sheet(isPresented: $showsWords) {
                 WordListSheet(model: model)
+            }
+            .sheet(isPresented: $showsNote) {
+                NoteComposer { text, photo in model.addNote(text: text, photo: photo, atMs: noteAtMs) }
             }
             .sheet(isPresented: $showsHandoff) {
                 TodoHandoffSheet(reminders: model.reminderDrafts, events: model.eventDrafts,
@@ -368,6 +374,11 @@ private struct RecordingDetailContent: View {
 
     private var moreMenu: some View {
         Menu {
+            // 记一笔 at the playback position (features.md I1).
+            Button("记一笔", systemImage: "square.and.pencil") {
+                noteAtMs = Int((model.currentTime * 1000).rounded())
+                showsNote = true
+            }
             Button("重命名", systemImage: "pencil") {
                 newTitle = model.editableTitle
                 renaming = true
@@ -526,9 +537,11 @@ private struct RecordingDetailContent: View {
                 }
                 switch currentPane {
                 case .summary:
+                    if !model.notes.isEmpty { notesSection }
                     summarySection
                     infoSection
                 case .transcript:
+                    if !model.notes.isEmpty { notesSection }
                     if !model.marks.isEmpty {
                         marksSection
                     }
@@ -662,6 +675,44 @@ private struct RecordingDetailContent: View {
                         .monospacedDigit()
                 }
                 .accessibilityHint("从这里播放")
+            }
+        }
+        .listRowBackground(Color.clear)
+    }
+
+    /// 笔记 (features.md I1): text and photos by time; a tap plays from there, a swipe deletes.
+    private var notesSection: some View {
+        Section("笔记") {
+            ForEach(model.notes) { note in
+                Button { model.play(note: note) } label: {
+                    HStack(alignment: .top, spacing: 10) {
+                        Text(RecordingText.clock(seconds: note.offsetMs / 1000))
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(Theme.accent)
+                        VStack(alignment: .leading, spacing: 6) {
+                            if !note.text.isEmpty {
+                                Text(note.text).foregroundStyle(Theme.ink).multilineTextAlignment(.leading)
+                            }
+                            if let url = model.photoURL(of: note), let image = UIImage(contentsOfFile: url.path) {
+                                Image(uiImage: image)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(maxWidth: 240, maxHeight: 180, alignment: .leading)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                                    .accessibilityLabel("照片")
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!model.hasAudio)
+                .accessibilityHint(model.hasAudio ? "从这里播放" : "")
+                .swipeActions {
+                    Button("删除", role: .destructive) { model.deleteNote(note) }
+                }
             }
         }
         .listRowBackground(Color.clear)

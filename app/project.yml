@@ -48,6 +48,9 @@ targets:
         NSSpeechRecognitionUsageDescription: 在这部手机上离线识别语音，无需上传录音
         # Asked when the user adds summary to-dos to Reminders (features.md X28); the calendar
         # editor (EventKitUI) needs no access on iOS 17.
+        # Asked the first time the user takes a photo for a note (features.md I1). Picking from
+        # the photo library uses the system picker and needs no permission.
+        NSCameraUsageDescription: 录音时拍下白板、PPT 等，作为笔记存在这部手机上
         NSRemindersFullAccessUsageDescription: 把纪要里的待办加到「提醒事项」，只在你点「加入」时使用
         CFBundleURLTypes:
           - CFBundleURLName: com.huiw86.revive.recording
