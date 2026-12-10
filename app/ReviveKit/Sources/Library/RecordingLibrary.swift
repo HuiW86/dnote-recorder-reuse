@@ -829,6 +829,17 @@ public final class RecordingLibrary: Sendable {
         try database.writer.read { try WordList.fetchOne($0, key: recordingId) }
     }
 
+    // MARK: Chapters (features.md X27 章节速览)
+
+    /// Stores the chapters of a recording, replacing earlier ones.
+    public func saveChapterList(_ list: ChapterList) throws {
+        try database.writer.write { db in try list.save(db) }
+    }
+
+    public func chapterList(recordingId: UUID) throws -> ChapterList? {
+        try database.writer.read { try ChapterList.fetchOne($0, key: recordingId) }
+    }
+
     // MARK: Summaries (features.md G1)
 
     /// Stores the summary of a recording, replacing an earlier one.

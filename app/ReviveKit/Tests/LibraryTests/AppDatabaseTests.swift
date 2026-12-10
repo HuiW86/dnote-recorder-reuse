@@ -663,6 +663,37 @@ struct RecordingLibraryTests {
         #expect(try lib.wordList(recordingId: id) == nil)
     }
 
+    /// X27 章节速览: chapters are stored, replaced, tied to a transcript version and removed with
+    /// their recording.
+    @Test func chapterListFollowsTheRecording() throws {
+        let (lib, root) = try makeLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID()
+        let path = try lib.store.storeAudio(Data("OggS".utf8), id: id)
+        var r = recording(id, device: UUID(), path: path)
+        r.deviceId = nil
+        try lib.database.writer.write { db in try r.insert(db) }
+        #expect(try lib.chapterList(recordingId: id) == nil)
+        let created = Date(timeIntervalSince1970: 1_800_000_000)
+        let list = ChapterList(recordingId: id,
+                               chapters: [RecordingChapter(segmentIndex: 0, startMs: 0, title: "开场", summary: "议题"),
+                                          RecordingChapter(segmentIndex: 4, startMs: 61_000, title: "排期", summary: "")],
+                               transcriptGeneration: 2, model: "m", createdAt: created)
+        try lib.saveChapterList(list)
+        #expect(try lib.chapterList(recordingId: id) == list)
+        let transcript = Transcript(recordingId: id, engine: "e", language: "zh-CN", segments: [], createdAt: created,
+                                    generation: 2)
+        #expect(list.isCurrent(for: transcript))
+        var newer = transcript
+        newer.generation = 3
+        #expect(!list.isCurrent(for: newer))
+        let again = ChapterList(recordingId: id, chapters: [], transcriptGeneration: 3, model: "m2", createdAt: created)
+        try lib.saveChapterList(again)
+        #expect(try lib.chapterList(recordingId: id) == again)
+        try lib.database.writer.write { db in _ = try Recording.deleteOne(db, key: id) }
+        #expect(try lib.chapterList(recordingId: id) == nil)
+    }
+
     /// #153: a transcript from before edits were recorded may hold the user's fixes, so it counts
     /// as edited and transcribing it again asks first.
     @Test func v17LibraryUpgradesToV18() throws {

@@ -17,6 +17,8 @@ enum Route: Hashable {
     case assistant
     /// 设置 → 术语与人名 (X23; was 纠错词库, #75).
     case corrections
+    /// 设置 → 我的模板 (features.md X26).
+    case summaryTemplates
     /// 设置 → 账号 (features.md K1), only when the build names a server.
     case account
     /// 知识库 → 标签, and one tag's recordings (features.md D1c).
