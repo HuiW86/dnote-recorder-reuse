@@ -543,6 +543,37 @@ struct RecordingLibraryTests {
         #expect(lib.corrected(fresh) == [TranscriptSegment(startMs: 5, text: "回款要加快")])
     }
 
+    /// X30 (ADR-016): speakers go on the lines without changing the text or the version, and
+    /// onto the lines kept for 恢复原文; a stale version or a wrong count writes nothing.
+    @Test func speakersGoOnTheLinesOfTheSameVersion() throws {
+        let (lib, root) = try makeLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID()
+        let path = try lib.store.storeAudio(Data("OggS".utf8), id: id)
+        var r = recording(id, device: UUID(), path: path)
+        r.deviceId = nil
+        try lib.database.writer.write { db in try r.insert(db) }
+        let raw = [TranscriptSegment(startMs: 0, text: "我们下周三上线"), TranscriptSegment(startMs: 1_800, text: "好")]
+        try lib.saveTranscript(Transcript(recordingId: id, engine: "t", language: "zh-CN", segments: raw,
+                                          createdAt: Date()))
+        let polished = try #require(try lib.savePolishedTranscript(recordingId: id, texts: ["我们下周三上线。", "好。"]))
+
+        #expect(try lib.saveSpeakers(recordingId: id, generation: polished.generation, speakers: [0]) == nil)
+        #expect(try lib.saveSpeakers(recordingId: id, generation: polished.generation - 1, speakers: [0, 1]) == nil)
+        #expect(try lib.saveSpeakers(recordingId: UUID(), generation: 1, speakers: []) == nil)
+        #expect(try lib.transcript(recordingId: id) == polished)  // nothing written
+
+        let labelled = try #require(try lib.saveSpeakers(recordingId: id, generation: polished.generation,
+                                                         speakers: [0, nil]))
+        #expect(labelled.segments.map(\.speaker) == [0, nil])
+        #expect(labelled.segments.map(\.text) == ["我们下周三上线。", "好。"])
+        #expect(labelled.generation == polished.generation)
+        #expect(labelled.originalSegments?.map(\.speaker) == [0, nil])
+        #expect(try lib.transcript(recordingId: id) == labelled)
+        let restored = try #require(try lib.restoreOriginalTranscript(recordingId: id))
+        #expect(restored.segments.map(\.speaker) == [0, nil])
+    }
+
     /// 逐句润色 (#75): polished text replaces each line's and keeps its time; the first
     /// original is kept across a second polish and comes back on restore.
     @Test func polishingKeepsTimesAndTheOriginal() throws {

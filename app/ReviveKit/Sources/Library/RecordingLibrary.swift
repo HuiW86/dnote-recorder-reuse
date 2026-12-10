@@ -764,6 +764,28 @@ public final class RecordingLibrary: Sendable {
         }
     }
 
+    /// Puts who said each line on the transcript (features.md X30, ADR-016): `speakers` has one
+    /// entry per line, nil for a line nobody was heard on. Every earlier label is replaced. The
+    /// text does not change, so `generation` stays and review items stay valid; the lines kept
+    /// for 恢复原文 get the same labels. Nil, writing nothing, when there is no transcript, the
+    /// counts differ, or the transcript is no longer version `generation` (it was transcribed
+    /// again, polished or restored while the speakers were worked out).
+    @discardableResult
+    public func saveSpeakers(recordingId: UUID, generation: Int, speakers: [Int?]) throws -> Transcript? {
+        try database.writer.write { db in
+            guard var transcript = try Transcript.fetchOne(db, key: recordingId),
+                  transcript.generation == generation,
+                  speakers.count == transcript.segments.count else { return nil }
+            for i in transcript.segments.indices { transcript.segments[i].speaker = speakers[i] }
+            if var original = transcript.originalSegments, original.count == speakers.count {
+                for i in original.indices { original[i].speaker = speakers[i] }
+                transcript.originalSegments = original
+            }
+            try transcript.update(db)
+            return transcript
+        }
+    }
+
     /// Segments with the glossary's force-replaced forms applied (prd.md §5.15), for a
     /// transcript about to be stored. Migrated 纠错词库 rows are force-replaced, so they still
     /// change the text exactly as they did; learned forms are not.

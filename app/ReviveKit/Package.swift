@@ -1,4 +1,4 @@
-// swift-tools-version:6.0
+// swift-tools-version:6.2
 // Module layout follows docs/prd.md §1. M1 modules must not depend on any
 // networking library; scripts/check-m1-rules.sh enforces this in CI.
 
@@ -11,7 +11,7 @@ let package = Package(
         .library(name: "ReviveKit", targets: [
             "CardProtocol", "CardLink", "CardService", "DeviceSource", "Library", "SyncEngine", "Player",
             "Transcription", "AppModel", "MeetingDocuments", "Assistant", "LinkImport", "Account", "AIRoute",
-            "Glossary", "LiveStatus",
+            "Glossary", "LiveStatus", "Diarization",
         ]),
         // The Live Activity's state, for the widget extension too (features.md X25).
         .library(name: "LiveStatus", targets: ["LiveStatus"]),
@@ -20,6 +20,9 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.12.0"),
+        // On-device speaker diarization (features.md X30, ADR-016). Only the diarizer: no TTS and
+        // no text-normalization binary (package traits, hence tools 6.2 and Xcode 26).
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.6", traits: ["Diarizer"]),
     ],
     targets: [
         // Frame codec, command whitelist, decryption, OGG muxing, firmware table.
@@ -42,6 +45,10 @@ let package = Package(
         // On-device speech recognition of stored recordings (features.md X9). Offline: no
         // networking, enforced by scripts/check-m1-rules.sh like the M1 modules.
         .target(name: "Transcription", dependencies: ["Library", "Player", "Glossary"]),
+        // Who spoke when, on the device (features.md X30, ADR-016). Offline: only
+        // SpeakerModelDownload.swift may let FluidAudio fetch its models (scripts/check-m1-rules.sh).
+        .target(name: "Diarization", dependencies: ["Library", "Player", "Transcription",
+                                                    .product(name: "FluidAudio", package: "FluidAudio")]),
         // Screen state for the SwiftUI app (no views): one session over the device stack,
         // onboarding, pairing, home and recording detail (product-spec.md). Tested against the fake card.
         // What the Live Activity shows (features.md X25): Foundation only, linked by the widget
@@ -92,6 +99,7 @@ let package = Package(
         ]),
         .testTarget(name: "LibraryTests", dependencies: ["Library", "Glossary", "MeetingDocuments"]),
         .testTarget(name: "TranscriptionTests", dependencies: ["Library", "Glossary", "Transcription"]),
+        .testTarget(name: "DiarizationTests", dependencies: ["Diarization", "Transcription"]),
         .testTarget(
             name: "AssistantTests",
             dependencies: ["Library", "Glossary", "Assistant", "Transcription", "Player", "CardProtocol", "CardTestSupport"],

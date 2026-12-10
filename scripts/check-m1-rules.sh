@@ -42,7 +42,7 @@ done
 # links (features.md X12), and Account talks to our backend (features.md K1). Device and offline
 # modules must not import any of them (CLAUDE.md rule 3): only the app shell and AppModel's AI,
 # link-import and account screens may.
-offline_modules=(CardProtocol CardLink CardService DeviceSource Library SyncEngine Player Transcription LibraryTools AIRoute Glossary LiveStatus revive)
+offline_modules=(CardProtocol CardLink CardService DeviceSource Library SyncEngine Player Transcription Diarization LibraryTools AIRoute Glossary LiveStatus revive)
 for m in "${offline_modules[@]}"; do
   dir="$app/ReviveKit/Sources/$m"
   [[ -d "$dir" ]] || continue
@@ -53,6 +53,19 @@ for m in "${offline_modules[@]}"; do
     fail=1
   fi
 done
+
+# Diarization (X30, ADR-016) runs FluidAudio offline. Only SpeakerModelDownload.swift, called from
+# an explicit user action, may turn FluidAudio's network use on or point it at a registry.
+diar="$app/ReviveKit/Sources/Diarization"
+if [[ -d "$diar" ]]; then
+  net=$(grep -rnE 'offlineMode[[:space:]]*=[[:space:]]*false|ModelRegistry\.|ModelHub\.download|URLSession|URLRequest' \
+    "$diar" --include='*.swift' | grep -v "^$diar/SpeakerModelDownload.swift:" || true)
+  if [[ -n "$net" ]]; then
+    echo "FAIL: Diarization may reach the network only in SpeakerModelDownload.swift (ADR-016):"
+    echo "$net"
+    fail=1
+  fi
+fi
 
 # Glossary (X23, ADR-015 item 6) is shared with mac-beanpod, which may not import 闻笺's modules:
 # it imports Foundation and nothing else.
