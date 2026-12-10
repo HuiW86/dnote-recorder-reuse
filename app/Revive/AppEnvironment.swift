@@ -32,12 +32,41 @@ final class AppEnvironment {
         AIPaths.app(preferences: preferences, library: library, assistant: assistantConfig, account: account)
     }
 
+    /// Whether the 闻笺 account was signed in when last read (`refreshAccount`); nil in a build
+    /// without a server. 录完自动整理 reads it again before each step; 设置 when it shows.
+    private(set) var accountSignedIn: Bool?
+
+    /// Reads the account's sign-in now. As on the recording page (`AIPaths.app`), consents given
+    /// under another sign-in, or none, are forgotten here (§7.3b).
+    func refreshAccount() async {
+        guard let account else { return }
+        let user = await account.user
+        preferences.keepAIConsents(for: user?.id)
+        accountSignedIn = user != nil
+    }
+
     /// 录完自动整理's transcriber: the default way when it can be used now without asking
     /// (`AIRoute.automatic`). The phone only once speech recognition was allowed, so no prompt
-    /// appears without a tap; the 闻笺 account is left for the page.
-    func automaticTranscriber(library: RecordingLibrary) -> (any SpeechTranscribing)? {
+    /// appears without a tap; the 闻笺 account only once 录完自动整理 was agreed to for it.
+    func automaticTranscriber(library: RecordingLibrary) async -> (any SpeechTranscribing)? {
+        await refreshAccount()
         guard let path = automaticTranscriptionPath() else { return nil }
         return aiPaths(library: library).transcriber(path)
+    }
+
+    /// 录完自动整理's way to make a summary now (`AIRoute.automatic`), by the same rule.
+    func automaticSummaryWay(library: RecordingLibrary) async -> AutoSummaryWay? {
+        await refreshAccount()
+        switch automaticSummaryPath() {
+        case .ownService?:
+            return assistantConfig.current().map { AutoSummaryWay.ownService($0) }
+        case .account?:
+            guard let make = aiPaths(library: library).accountSummary else { return nil }
+            // No scene: the server picks it by the transcript, as 生成纪要 does without one.
+            return .account { recording, transcript in try await make(recording, transcript, nil) }
+        case .onDevice?, nil:
+            return nil
+        }
     }
 
     /// The way 录完自动整理 transcribes a new recording now; nil when it would skip that step.
@@ -46,38 +75,67 @@ final class AppEnvironment {
             for: .transcribe, preferences: preferences,
             onDeviceSupported: OnDeviceTranscriber.isSupported() && OnDeviceTranscriber.isAuthorized,
             ownTranscription: TranscriberChoice.cloudConfig(preferences: preferences, assistant: assistantConfig) != nil,
-            ownService: assistantConfig.current() != nil, accountSignedIn: nil, hasTranscript: false)
+            ownService: assistantConfig.current() != nil, accountSignedIn: accountSignedIn, hasTranscript: false)
         // A phone that had 录完自动整理 on with no way to transcribe kept skipping that step; it
         // keeps doing so until a 默认转写方式 is chosen, so the upgrade sends nothing new.
         if preferences.defaultTranscriptionPath == nil, preferences.autoTranscriptionSkippedBefore { return nil }
         return AIRoute.automatic(.transcribe, in: situation)
     }
 
+    /// The way 录完自动整理 makes a summary now; nil when it leaves that to the recording page.
+    private func automaticSummaryPath() -> AIPath? {
+        let situation = AccountAI.situation(
+            for: .summarize, preferences: preferences, onDeviceSupported: false, ownTranscription: false,
+            ownService: assistantConfig.current() != nil, accountSignedIn: accountSignedIn, hasTranscript: true)
+        return AIRoute.automatic(.summarize, in: situation)
+    }
+
+    /// The default ways use the 闻笺 account, the account is signed in, and 录完自动整理 was not
+    /// agreed to for this sign-in (it was given under an earlier one, which forgets it): the
+    /// account steps are skipped until the user agrees again.
+    private var autoProcessNeedsAccountConsent: Bool {
+        accountSignedIn == true
+            && AIRoute.autoProcessNeedsConsent(transcribeDefault: preferences.defaultTranscriptionPath,
+                                               summarizeDefault: preferences.defaultSummaryPath,
+                                               consents: preferences.aiConsents)
+    }
+
     /// What 录完自动整理 would do with a new recording now, by the same rules it follows, for the
     /// line under the switch (#153: it never skips a step without saying so).
-    func autoProcessPlan() -> (text: String, needsSpeechPermission: Bool) {
-        var needsPermission = false
+    func autoProcessPlan() -> AutoProcessPlan {
+        var plan = AutoProcessPlan()
+        plan.needsAccountConsent = autoProcessNeedsAccountConsent
+        let transcribePath = automaticTranscriptionPath()
         let transcribes: String
-        if let path = automaticTranscriptionPath() {
+        if let path = transcribePath {
             transcribes = "新录音会用「\(path.title)」转文字"
         } else if preferences.defaultTranscriptionPath == .onDevice, OnDeviceTranscriber.isSupported(),
                   !OnDeviceTranscriber.isAuthorized {
             transcribes = "未开启语音识别权限，目前不会自动转文字。点上方「去设置打开语音识别」开启"
-            needsPermission = true
+            plan.needsSpeechPermission = true
+        } else if preferences.defaultTranscriptionPath == .account, accountSignedIn == false {
+            transcribes = "闻笺账号未登录，目前不会自动转文字，可在录音页点「转成文字」"
+        } else if preferences.defaultTranscriptionPath == .account, plan.needsAccountConsent {
+            transcribes = "用闻笺账号自动整理要先确认，确认前不会自动转文字"
         } else {
             transcribes = "默认转写方式暂不可用，目前不会自动转文字，可在录音页点「转成文字」"
         }
-        let canSummarize = AutoProcessor.summarizes(preferences: preferences, assistant: assistantConfig)
         let summarizes: String
-        if canSummarize, automaticTranscriptionPath() != nil {
-            summarizes = "，再用「你的 AI 服务」生成纪要。"
-        } else if canSummarize {
-            // A summary needs text: only recordings that come with it (imported text) get one.
-            summarizes = "。导入的文字仍会用「你的 AI 服务」生成纪要。"
+        if let path = automaticSummaryPath() {
+            // A summary needs text: without a transcription step, only recordings that come with
+            // it (imported text) get one.
+            summarizes = transcribePath != nil ? "，再用「\(path.title)」生成纪要。" : "。导入的文字仍会用「\(path.title)」生成纪要。"
+        } else if preferences.defaultSummaryPath == .account, accountSignedIn == false {
+            summarizes = "。纪要不会自动生成：闻笺账号未登录，也可在录音页点「生成纪要」。"
+        } else if preferences.defaultSummaryPath == .account, plan.needsAccountConsent {
+            summarizes = "。用闻笺账号生成纪要要先确认，确认前不会自动生成。"
+        } else if account != nil {
+            summarizes = "。纪要不会自动生成：需选好默认纪要方式并能使用，也可在录音页点「生成纪要」。"
         } else {
             summarizes = "。纪要不会自动生成：需设好「你的 AI 服务」并选为默认纪要方式，也可在录音页点「生成纪要」。"
         }
-        return (transcribes + summarizes, needsPermission)
+        plan.text = transcribes + summarizes
+        return plan
     }
 
     /// 录完自动整理 (features.md X22); nil without a library.
@@ -165,12 +223,15 @@ final class AppEnvironment {
             ownService: assistantConfig.current() != nil)
         if let library {
             let processor = AutoProcessor(library: library, preferences: preferences,
-                                          transcriberSource: { [unowned self] in self.automaticTranscriber(library: library) },
-                                          assistant: assistantConfig, diagnostics: diagnostics,
-                                          templates: summaryTemplates)
+                                          transcriberSource: { [unowned self] in await self.automaticTranscriber(library: library) },
+                                          assistant: assistantConfig,
+                                          summaryWay: { [unowned self] in await self.automaticSummaryWay(library: library) },
+                                          diagnostics: diagnostics, templates: summaryTemplates)
             processor.start()
             autoProcessor = processor
         }
+        // The 设置 line under 录完自动整理 reads the sign-in from here (`autoProcessPlan`).
+        Task { await refreshAccount() }
     }
 
     /// Creates the Bluetooth stack once and returns it.
@@ -262,4 +323,14 @@ enum AccountService {
               url.scheme == "https", url.host != nil else { return nil }
         return AccountSession(client: AccountClient(baseURL: url), store: KeychainSessionStore())
     }
+}
+
+/// What 录完自动整理 would do with a new recording now, for the 设置 line under its switch (#153).
+struct AutoProcessPlan {
+    var text = ""
+    /// The phone is the 默认转写方式 and speech recognition was not allowed: 「去设置」 shows.
+    var needsSpeechPermission = false
+    /// The account would be used and 录完自动整理 was not agreed to for this sign-in: a button to
+    /// agree shows (§7.3b).
+    var needsAccountConsent = false
 }

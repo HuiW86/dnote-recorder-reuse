@@ -419,7 +419,8 @@ struct RouteDestination: View {
             RecordingDetailView(env: env, recordingId: id, initialPane: .summary) { model.offerUndo(forTrashed: $0) }
         case .device(let id): DeviceView(env: env, deviceId: id)
         case .settings: SettingsView(diagnostics: env.diagnostics, preferences: env.preferences, account: env.account,
-                                     autoProcessPlan: { env.autoProcessPlan() })
+                                     autoProcessPlan: { env.autoProcessPlan() },
+                                     refreshAccount: { await env.refreshAccount() })
         case .trash: TrashView(env: env)
         case .assistant: AssistantSettingsView(preferences: env.preferences)
         case .corrections: CorrectionsView(env: env)

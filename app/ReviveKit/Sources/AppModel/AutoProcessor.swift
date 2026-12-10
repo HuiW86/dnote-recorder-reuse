@@ -7,6 +7,22 @@ import Observation
 import os
 import Transcription
 
+/// How 录完自动整理 makes a summary now (product-spec.md §7.3b): with the user's service, or with
+/// the 闻笺 account from the stored transcript. Nil from `summaryWay` leaves it for the page.
+public enum AutoSummaryWay {
+    case ownService(ServiceConfig)
+    /// Makes the summary on the server from the transcript (`AIPaths.accountSummary`).
+    case account(@MainActor (Recording, Transcript) async throws -> Summary)
+
+    /// For the diagnostic log: which way, nothing of the service's address.
+    var logName: String {
+        switch self {
+        case .ownService: "own service"
+        case .account: "account"
+        }
+    }
+}
+
 /// "录完自动整理" (features.md X22): a recording that reaches the phone gets its transcript and
 /// summary without a tap, through the same transcriber and service the recording page uses.
 ///
@@ -26,7 +42,8 @@ public final class AutoProcessor {
 
     @ObservationIgnored private let library: RecordingLibrary
     @ObservationIgnored private let preferences: Preferences
-    @ObservationIgnored private let transcriberSource: @MainActor () -> (any SpeechTranscribing)?
+    @ObservationIgnored private let transcriberSource: @MainActor () async -> (any SpeechTranscribing)?
+    @ObservationIgnored private let summaryWay: @MainActor () async -> AutoSummaryWay?
     @ObservationIgnored private let assistant: AssistantConfigSource?
     @ObservationIgnored private let summarizer: Summarizer
     /// 我的模板: the default template, or the ones the model may pick (features.md X26).
@@ -41,15 +58,30 @@ public final class AutoProcessor {
     @ObservationIgnored private var tried: Set<UUID> = []
     @ObservationIgnored private var worker: Task<Void, Never>?
 
+    /// `transcriberSource` and `summaryWay` are read before each step, so a way that became
+    /// usable (or stopped being) since launch is followed. Without `summaryWay`, summaries go to
+    /// the user's service when it is the 默认纪要方式, and never to the account.
     public init(library: RecordingLibrary, preferences: Preferences,
-                transcriberSource: @escaping @MainActor () -> (any SpeechTranscribing)?,
-                assistant: AssistantConfigSource?, summarizer: Summarizer = Summarizer(),
+                transcriberSource: @escaping @MainActor () async -> (any SpeechTranscribing)?,
+                assistant: AssistantConfigSource?,
+                summaryWay: (@MainActor () async -> AutoSummaryWay?)? = nil,
+                summarizer: Summarizer = Summarizer(),
                 termCorrector: TermCorrector? = nil, jobs: TranscriptionJobs = .shared,
                 diagnostics: DiagnosticLog? = nil, templates: SummaryTemplates? = nil) {
         self.templates = templates
         self.library = library
         self.preferences = preferences
         self.transcriberSource = transcriberSource
+        if let summaryWay {
+            self.summaryWay = summaryWay
+        } else {
+            self.summaryWay = { @MainActor [assistant, preferences] () async -> AutoSummaryWay? in
+                guard let config = assistant?.current(), Self.summarizesWithOwnService(preferences: preferences) else {
+                    return nil
+                }
+                return .ownService(config)
+            }
+        }
         self.assistant = assistant
         self.summarizer = summarizer
         self.termCorrector = termCorrector ?? TermCorrector(client: summarizer.client)
@@ -122,19 +154,13 @@ public final class AutoProcessor {
         }
         guard (try? library.summary(recordingId: id)) == nil,
               let transcript = try? library.transcript(recordingId: id),
-              let config = assistant?.current(), Self.summarizesWithOwnService(preferences: preferences) else { return }
+              let way = await summaryWay() else { return }
         recording = (try? library.recording(id: id)) ?? recording
-        await summarize(recording, transcript: transcript, config: config)
+        await summarize(recording, transcript: transcript, way: way)
     }
 
-    /// 录完自动整理 writes summaries with the way chosen for them (product-spec.md §7.3b): the
-    /// user's service. Never chosen yet, or the 闻笺 account (not done here yet), leaves it for
-    /// the recording page.
-    /// 录完自动整理 makes the summary itself now (the 设置 line under the switch says so, #153).
-    public static func summarizes(preferences: Preferences, assistant: AssistantConfigSource?) -> Bool {
-        assistant?.current() != nil && summarizesWithOwnService(preferences: preferences)
-    }
-
+    /// The default `summaryWay`'s rule: the user's service when it is the way chosen for
+    /// summaries (§7.3b). Never chosen yet leaves it for the recording page.
     private static func summarizesWithOwnService(preferences: Preferences) -> Bool {
         let situation = AccountAI.situation(for: .summarize, preferences: preferences, onDeviceSupported: false,
                                             ownTranscription: false, ownService: true, accountSignedIn: nil,
@@ -144,7 +170,7 @@ public final class AutoProcessor {
 
     /// True when a transcript is stored afterwards.
     private func transcribe(_ recording: Recording) async -> Bool {
-        guard let transcriber = transcriberSource(),
+        guard let transcriber = await transcriberSource(),
               jobs.begin(recording.id, audioMs: recording.durationMs, usesNetwork: transcriber.usesNetwork)
         else { return false }
         var succeeded = false
@@ -179,22 +205,29 @@ public final class AutoProcessor {
         }
     }
 
-    private func summarize(_ recording: Recording, transcript: Transcript, config: ServiceConfig) async {
+    private func summarize(_ recording: Recording, transcript: Transcript, way: AutoSummaryWay) async {
         guard jobs.beginSummary(recording.id) else { return }
         defer { jobs.endSummary(recording.id) }
         do {
-            let automatic = templates?.automatic
-            let draft = try await summarizer.summarize(transcript: Summarizer.material(from: transcript),
-                                                       durationMs: recording.durationMs, config: config,
-                                                       fixedScene: nil, template: automatic?.template,
-                                                       candidates: automatic?.candidates ?? [])
+            let made: Summary
+            switch way {
+            case let .ownService(config):
+                let automatic = templates?.automatic
+                let draft = try await summarizer.summarize(transcript: Summarizer.material(from: transcript),
+                                                           durationMs: recording.durationMs, config: config,
+                                                           fixedScene: nil, template: automatic?.template,
+                                                           candidates: automatic?.candidates ?? [])
+                made = draft.record(recordingId: recording.id)
+            case let .account(make):
+                made = try await make(recording, transcript)
+            }
             // T-M2-57: names in it that the glossary does not have wait for a person, stored
             // with the summary in one transaction.
-            let stored = try library.saveSummary(draft.record(recordingId: recording.id), flaggingNames: true)
+            let stored = try library.saveSummary(made, flaggingNames: true)
             // The summary's title becomes the recording's unless the user renamed it (G1, X6) or
             // turned 生成纪要时自动更新名称 off.
             if preferences.autoTitleOnSummary { _ = try library.applyAITitle(id: recording.id, stored.title) }
-            diagnostics?.add("auto", "summarized")
+            diagnostics?.add("auto", "summarized, \(way.logName)")
         } catch {
             diagnostics?.add("auto", "summary failed: \(Self.describe(error))")
         }
