@@ -3,7 +3,7 @@ import Foundation
 /// What the Live Activity on the lock screen and in the Dynamic Island shows (features.md X25).
 /// Foundation only, shared by the app and its widget extension. It is updated from the app on
 /// this device; no push service and no network (CLAUDE.md rule 3).
-public struct ActivityState: Codable, Hashable, Sendable {
+public struct LiveActivityState: Codable, Hashable, Sendable {
     public enum Phase: String, Codable, Hashable, Sendable {
         case recording, paused, syncing, transcribing, summarizing, finished
     }
@@ -68,37 +68,37 @@ public enum ActivityPlan {
     public static let finishedLinger: TimeInterval = 120
 
     /// Recording first, then syncing, then summaries, then transcripts.
-    public static func state(_ input: Input, now: Date) -> ActivityState? {
+    public static func state(_ input: Input, now: Date) -> LiveActivityState? {
         if let recorder = input.recorder {
             let source = recorder == .card ? "录音卡" : "手机"
             let seconds = max(0, input.recordedSeconds ?? 0)
             if input.paused {
-                return ActivityState(phase: .paused, source: source, elapsedSeconds: seconds,
+                return LiveActivityState(phase: .paused, source: source, elapsedSeconds: seconds,
                                      line: "\(source)录音已暂停", canMark: false)
             }
             let start = Date(timeIntervalSince1970: (now.timeIntervalSince1970 - Double(seconds)).rounded())
-            return ActivityState(phase: .recording, source: source, timerStart: start, line: "\(source)录音中",
+            return LiveActivityState(phase: .recording, source: source, timerStart: start, line: "\(source)录音中",
                                  canMark: true)
         }
         if let index = input.syncIndex, let total = input.syncTotal, total > 0 {
             let fraction = min(1, max(0, input.syncFraction ?? 0))
             let overall = (Double(min(index, total) - 1) + fraction) / Double(total)
-            return ActivityState(phase: .syncing, line: "正在同步 第 \(index)/\(total) 条",
+            return LiveActivityState(phase: .syncing, line: "正在同步 第 \(index)/\(total) 条",
                                  progress: (max(0, overall) * 20).rounded(.down) / 20)
         }
         if input.summarizing > 0 {
-            return ActivityState(phase: .summarizing,
+            return LiveActivityState(phase: .summarizing,
                                  line: input.summarizing == 1 ? "正在生成纪要" : "正在生成纪要（\(input.summarizing) 条）")
         }
         if input.transcribing > 0 {
-            return ActivityState(phase: .transcribing,
+            return LiveActivityState(phase: .transcribing,
                                  line: input.transcribing == 1 ? "正在转文字" : "正在转文字（\(input.transcribing) 条）")
         }
         return nil
     }
 
     /// The last state shown once the work is over, before the activity goes away.
-    public static func finished(after last: ActivityState) -> ActivityState {
+    public static func finished(after last: LiveActivityState) -> LiveActivityState {
         let line = switch last.phase {
         case .recording, .paused: "\(last.source)录音已结束"
         case .syncing: "同步完成"
@@ -106,6 +106,6 @@ public enum ActivityPlan {
         case .summarizing: "纪要好了"
         case .finished: last.line
         }
-        return ActivityState(phase: .finished, source: last.source, line: line)
+        return LiveActivityState(phase: .finished, source: last.source, line: line)
     }
 }

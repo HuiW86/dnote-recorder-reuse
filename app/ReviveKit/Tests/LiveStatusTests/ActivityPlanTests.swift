@@ -8,10 +8,10 @@ struct ActivityPlanTests {
 
     @Test func recordingCountsFromItsStart() {
         let state = ActivityPlan.state(.init(recorder: .card, recordedSeconds: 65), now: now)
-        #expect(state == ActivityState(phase: .recording, source: "录音卡",
+        #expect(state == LiveActivityState(phase: .recording, source: "录音卡",
                                        timerStart: now.addingTimeInterval(-65), line: "录音卡录音中", canMark: true))
         let paused = ActivityPlan.state(.init(recorder: .phone, paused: true, recordedSeconds: 30), now: now)
-        #expect(paused == ActivityState(phase: .paused, source: "手机", elapsedSeconds: 30, line: "手机录音已暂停"))
+        #expect(paused == LiveActivityState(phase: .paused, source: "手机", elapsedSeconds: 30, line: "手机录音已暂停"))
     }
 
     @Test func recordingComesBeforeEverythingElse() {
@@ -39,11 +39,11 @@ struct ActivityPlanTests {
     }
 
     @Test func finishedSaysWhatEnded() {
-        let recording = ActivityState(phase: .recording, source: "录音卡", line: "录音卡录音中", canMark: true)
-        #expect(ActivityPlan.finished(after: recording) == ActivityState(phase: .finished, source: "录音卡",
+        let recording = LiveActivityState(phase: .recording, source: "录音卡", line: "录音卡录音中", canMark: true)
+        #expect(ActivityPlan.finished(after: recording) == LiveActivityState(phase: .finished, source: "录音卡",
                                                                        line: "录音卡录音已结束"))
-        #expect(ActivityPlan.finished(after: ActivityState(phase: .syncing, line: "")).line == "同步完成")
-        #expect(ActivityPlan.finished(after: ActivityState(phase: .summarizing, line: "")).line == "纪要好了")
+        #expect(ActivityPlan.finished(after: LiveActivityState(phase: .syncing, line: "")).line == "同步完成")
+        #expect(ActivityPlan.finished(after: LiveActivityState(phase: .summarizing, line: "")).line == "纪要好了")
         #expect(ActivityPlan.finishedLinger <= 300)
     }
 }

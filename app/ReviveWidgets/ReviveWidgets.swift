@@ -55,7 +55,7 @@ struct RecordingLiveActivity: Widget {
 
 /// The timer while recording, the seconds while paused, the percentage while syncing.
 private struct Figure: View {
-    let state: ActivityState
+    let state: LiveActivityState
 
     var body: some View {
         if let start = state.timerStart, state.phase == .recording {
@@ -82,7 +82,7 @@ private struct MarkButton: View {
 }
 
 private struct LockScreenActivity: View {
-    let state: ActivityState
+    let state: LiveActivityState
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -105,7 +105,7 @@ private struct LockScreenActivity: View {
     }
 }
 
-private func symbol(_ state: ActivityState) -> String {
+private func symbol(_ state: LiveActivityState) -> String {
     switch state.phase {
     case .recording: "record.circle"
     case .paused: "pause.circle"
@@ -116,7 +116,7 @@ private func symbol(_ state: ActivityState) -> String {
     }
 }
 
-private func tint(_ state: ActivityState) -> Color {
+private func tint(_ state: LiveActivityState) -> Color {
     state.phase == .recording ? accent : .primary
 }
 

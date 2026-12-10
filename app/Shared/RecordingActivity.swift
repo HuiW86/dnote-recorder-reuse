@@ -6,7 +6,7 @@ import LiveStatus
 
 /// One Live Activity at a time: recording, syncing, transcribing or summarizing.
 struct RecordingActivityAttributes: ActivityAttributes {
-    typealias ContentState = ActivityState
+    typealias ContentState = LiveActivityState
 }
 
 /// What the activity's buttons do, set by the app at launch. The widget extension never runs

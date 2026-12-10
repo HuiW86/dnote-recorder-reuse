@@ -9,12 +9,12 @@ import Observation
 @MainActor
 final class LiveActivityController {
     private var activity: Activity<RecordingActivityAttributes>?
-    private var last: ActivityState?
-    private var read: (@MainActor @Sendable () -> ActivityState?)?
+    private var last: LiveActivityState?
+    private var read: (@MainActor @Sendable () -> LiveActivityState?)?
 
     /// Follows `read` with Observation: it is evaluated again whenever something it read
     /// changes, also while the app runs in the background (Bluetooth or audio).
-    func follow(_ read: @escaping @MainActor @Sendable () -> ActivityState?) {
+    func follow(_ read: @escaping @MainActor @Sendable () -> LiveActivityState?) {
         // Already following: only the reading changes, so registrations do not pile up.
         let following = self.read != nil
         self.read = read
@@ -29,7 +29,7 @@ final class LiveActivityController {
         apply(state)
     }
 
-    private func apply(_ state: ActivityState?) {
+    private func apply(_ state: LiveActivityState?) {
         if let state {
             guard state != last else { return }
             if let activity {
