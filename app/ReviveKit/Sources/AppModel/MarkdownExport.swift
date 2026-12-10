@@ -7,7 +7,8 @@ import MeetingDocuments
 /// with times. Plain text only; nothing leaves the phone until the user shares the file.
 public enum MarkdownExport {
     public static func markdown(title: String, recording: Recording, sceneName: String?, summary: Summary?,
-                                transcript: Transcript?, calendar: Calendar = .current) -> String {
+                                transcript: Transcript?, chapters: [RecordingChapter] = [],
+                                calendar: Calendar = .current) -> String {
         var lines = ["---"]
         let day = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: recording.startedAt)
         lines.append(String(format: "date: %04d-%02d-%02d %02d:%02d", day.year ?? 0, day.month ?? 0, day.day ?? 0,
@@ -56,6 +57,15 @@ public enum MarkdownExport {
                     lines.append("")
                     lines.append("> \(quote)")
                 }
+            }
+        }
+        if !chapters.isEmpty {
+            lines.append("")
+            lines.append("## 章节")
+            lines.append("")
+            for chapter in chapters {
+                let head = "- **\(RecordingText.clock(seconds: chapter.startMs / 1000))** \(chapter.title)"
+                lines.append(chapter.summary.isEmpty ? head : head + "：\(chapter.summary)")
             }
         }
         if let transcript, !transcript.segments.isEmpty {

@@ -8,7 +8,8 @@ public typealias PDFExport = MeetingPDF
 
 extension MeetingPDF {
     public static func pdf(title: String, recording: Recording, sceneName: String?, summary: Summary?,
-                           transcript: Transcript?, calendar: Calendar = .current) -> Data {
+                           transcript: Transcript?, chapters: [RecordingChapter] = [],
+                           calendar: Calendar = .current) -> Data {
         let heading = summary.map { $0.title.isEmpty ? title : $0.title } ?? title
         let text = NSMutableAttributedString()
         text.append(paragraph(heading, .title))
@@ -47,6 +48,16 @@ extension MeetingPDF {
             if !summary.quotes.isEmpty {
                 text.append(paragraph("金句", .heading))
                 for quote in summary.quotes { text.append(paragraph("「\(quote)」", .body)) }
+            }
+        }
+        if !chapters.isEmpty {
+            text.append(paragraph("章节", .heading))
+            for chapter in chapters {
+                let line = NSMutableAttributedString(
+                    attributedString: run(RecordingText.clock(seconds: chapter.startMs / 1000) + "  ", .muted))
+                line.append(run(chapter.title + (chapter.summary.isEmpty ? "" : "：" + chapter.summary) + "\n", .body))
+                line.addAttributes(paragraphAttributes(.body), range: NSRange(location: 0, length: line.length))
+                text.append(line)
             }
         }
         if let transcript, !transcript.segments.isEmpty {
