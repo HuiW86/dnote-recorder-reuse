@@ -114,9 +114,71 @@ public final class RecordingDetailModel {
                                  uniquingKeysWith: { a, _ in a })
         if let recording {
             marks = (try? library.playbackMarks(for: recording)) ?? []
+            notes = (try? library.notes(for: recording)) ?? []
             // A text-only recording (features.md E2) has no audio to miss.
             audioMissing = recording.hasAudio
                 && !FileManager.default.fileExists(atPath: library.store.url(forAudioPath: recording.audioPath).path)
+        }
+    }
+
+    // MARK: - 笔记 (features.md I1)
+
+    /// Text and photo notes of this recording, by position.
+    public private(set) var notes: [RecordingNote] = []
+    /// The note deleted last, for 「撤销」.
+    @ObservationIgnored private var trashedNote: RecordingNote?
+
+    /// 「记一笔」 while listening: at `atMs`, the playback position when the user tapped 记一笔
+    /// (the current one when nil; the start when nothing plays).
+    @discardableResult
+    public func addNote(text: String, photo: Data? = nil, atMs: Int? = nil) -> Bool {
+        guard let recording else { return false }
+        let offset = atMs ?? Int((currentTime * 1000).rounded())
+        do {
+            guard try library.addNote(sourceKey: NoteSource.recording(recording.id), offsetMs: offset, text: text,
+                                      photo: photo) != nil else { return false }
+            notes = try library.notes(for: recording)
+            return true
+        } catch {
+            toast = Toast("笔记没有存上，请重试")
+            return false
+        }
+    }
+
+    /// Deletes a note; the toast offers 「撤销」 (`undoNoteDeletion`). Gone for good after 30 days.
+    public func deleteNote(_ note: RecordingNote) {
+        guard let recording else { return }
+        do {
+            try library.trashNote(id: note.id)
+            trashedNote = note
+            notes = try library.notes(for: recording)
+            toast = Toast("已删除笔记", action: "撤销")
+        } catch {
+            toast = Toast("删除失败，请重试")
+        }
+    }
+
+    /// Brings back the note deleted last.
+    public func undoNoteDeletion() {
+        guard let note = trashedNote, let recording else { return }
+        trashedNote = nil
+        try? library.restoreNote(id: note.id)
+        notes = (try? library.notes(for: recording)) ?? notes
+    }
+
+    public func play(note: RecordingNote) {
+        stopLoop()
+        play(fromMs: note.offsetMs)
+    }
+
+    public func photoURL(of note: RecordingNote) -> URL? { library.photoURL(of: note) }
+
+    /// Text notes for the summary request, each led by its time (features.md I1); a photo
+    /// counts by its caption only, as 「（照片）」 when it has none. Photos are not sent.
+    var notesForSummary: [String] {
+        notes.map { note in
+            let text = note.text.isEmpty ? "（照片）" : (note.photoFile == nil ? note.text : note.text + "（照片）")
+            return "[\(RecordingText.clock(seconds: note.offsetMs / 1000))] \(text)"
         }
     }
 
@@ -653,7 +715,7 @@ public final class RecordingDetailModel {
             do {
                 let draft = try await summarizer.summarize(
                     transcript: material, durationMs: recording.durationMs, config: config, fixedScene: scene,
-                    template: chosen, candidates: candidates,
+                    template: chosen, candidates: candidates, notes: notesForSummary,
                     progress: { [weak self] progress in
                         Task { @MainActor in
                             guard let self, self.summaryRun == run, self.summaryStartedAt != nil else { return }
@@ -764,6 +826,7 @@ public final class RecordingDetailModel {
                     self.recording = titled
                     // It may have replaced a title the user typed: one tap puts it back.
                     titleBeforeRetitle = (replaced.title, replaced.source, titled.title)
+                    trashedNote = nil
                     toast = Toast("已换成「\(titled.title)」", action: "撤销")
                 }
             } catch let error as AssistantError {
@@ -778,6 +841,16 @@ public final class RecordingDetailModel {
 
     /// The title 让 AI 重新起标题 replaced, until "撤销" puts it back.
     @ObservationIgnored private var titleBeforeRetitle: (title: String, source: Recording.TitleSource?, aiTitle: String)?
+
+    /// 「撤销」 on this page's toast: the note deleted last, unless 让 AI 重新起标题 came after it;
+    /// then the title it replaced.
+    public func undoLastToast() {
+        if trashedNote != nil {
+            undoNoteDeletion()
+        } else {
+            undoRetitle()
+        }
+    }
 
     /// "撤销" on the toast after 让 AI 重新起标题: the earlier title comes back as it was.
     public func undoRetitle() {

@@ -88,6 +88,7 @@ public struct Summarizer: Sendable {
     public func summarize(transcript: String, durationMs: Int, config: ServiceConfig,
                           fixedScene: RecordingScene? = nil,
                           template: SummaryTemplate? = nil, candidates: [SummaryTemplate] = [],
+                          notes: [String] = [],
                           progress: (@Sendable (SummaryProgress) -> Void)? = nil) async throws -> SummaryDraft {
         guard config.isComplete else { throw AssistantError.notConfigured }
         let depth = config.summaryDetail.depth(durationMs: durationMs, characters: transcript.count)
@@ -103,7 +104,7 @@ public struct Summarizer: Sendable {
             }
             material = Self.chunkNotes(notes)
         }
-        let user = Self.userMessage(material: material, durationMs: durationMs)
+        let user = Self.userMessage(material: material, durationMs: durationMs, notes: notes)
         if let template = template?.cleaned(), template.isUsable {
             let system = Self.systemPrompt(template: template, profession: config.profession, depth: depth)
             let reply = try await ask(config, system: system, user: user, json: true, step: .writing, progress: progress)
@@ -181,10 +182,20 @@ public struct Summarizer: Sendable {
     // Tests/AssistantTests/Fixtures/prompts, which the backend's tests check too; change the
     // prompts and the fixtures together.
 
-    /// The user message of the summary request.
-    public static func userMessage(material: String, durationMs: Int) -> String {
-        "录音时长：\(promptDuration(ms: durationMs))\n\n文字稿：\n\(material)"
+    /// The user message of the summary request. `notes` are the user's own text notes, each
+    /// already led by its time (features.md I1): they come after the transcript as the outline
+    /// to follow. Without notes the message is the one the backend also sends.
+    public static func userMessage(material: String, durationMs: Int, notes: [String] = []) -> String {
+        let base = "录音时长：\(promptDuration(ms: durationMs))\n\n文字稿：\n\(material)"
+        let lines = notes.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        guard !lines.isEmpty else { return base }
+        return base + "\n\n" + notesHeading + "\n" + lines.joined(separator: "\n")
     }
+
+    /// Introduces the user's notes in the user message.
+    public static let notesHeading = "我在录音时记的笔记（按时间排列）。整理时以这些笔记为提纲，笔记提到的要点都要覆盖，"
+        + "内容仍以文字稿为准；笔记是我自己写的，不是录音里任何人说的话，不要当作原话引用："
+
 
     /// The material of a long transcript: each chunk's notes under its number.
     public static func chunkNotes(_ notes: [String]) -> String {
