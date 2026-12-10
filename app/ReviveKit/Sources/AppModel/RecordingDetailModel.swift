@@ -298,6 +298,8 @@ public final class RecordingDetailModel {
         case transcript(choosing: Bool)
         /// Make the summary again, with this scene or the one the model picks.
         case summary(RecordingScene?)
+        /// Make the summary again with a template of 我的模板 (features.md X26).
+        case summaryWithTemplate(Assistant.SummaryTemplate)
     }
 
     /// Waiting for the user's yes in a confirmation; nil when nothing is.
@@ -327,12 +329,22 @@ public final class RecordingDetailModel {
         }
     }
 
+    /// 「用模板重新生成纪要」 (features.md X26): as above, with a template of 我的模板.
+    public func summarizeAgain(template: Assistant.SummaryTemplate) {
+        reloadSummary()
+        if summary?.todos.contains(where: \.done) == true {
+            replacementToConfirm = .summaryWithTemplate(template)
+        } else {
+            summarize(template: template)
+        }
+    }
+
     /// The confirmation's wording for `replacementToConfirm`.
     public var replacementText: (title: String, message: String, button: String)? {
         switch replacementToConfirm {
         case .transcript?:
             ("重新转写？", "你改过的句子和润色过的文字会被新文字稿替换，录音本身不受影响。", "重新转写")
-        case .summary?:
+        case .summary?, .summaryWithTemplate?:
             ("重新生成纪要？", "当前纪要会被新纪要替换，勾掉的待办会重新出现。录音和文字稿不受影响。", "重新生成")
         case nil:
             nil
@@ -346,6 +358,7 @@ public final class RecordingDetailModel {
         switch replacement {
         case .transcript(let choosing): choosing ? chooseTranscriptionPath() : transcribe()
         case .summary(let scene): summarize(scene: scene)
+        case .summaryWithTemplate(let template): summarize(template: template)
         }
     }
 
@@ -450,12 +463,14 @@ public final class RecordingDetailModel {
             }
             transcribe(with: transcriber, path: path, language: "zh-CN")
         case .summarize:
-            summarize(scene: pendingScene, path: path)
+            summarize(scene: pendingScene, template: pendingTemplate, path: path)
         }
     }
 
     /// The scene asked for when the summary had to wait for a prompt (「按场景重新生成」).
     @ObservationIgnored private var pendingScene: RecordingScene?
+    /// The template asked for when the summary had to wait for a prompt (features.md X26).
+    @ObservationIgnored private var pendingTemplate: Assistant.SummaryTemplate?
     /// The stored transcript when the user asked to transcribe (#153); the result replaces only it.
     @ObservationIgnored private var transcriptAsked: Transcript??
     /// The stored summary when the user asked for one (#153); the result replaces only it.
@@ -558,19 +573,41 @@ public final class RecordingDetailModel {
     /// model choose. The summary's title becomes the recording's unless the user renamed it or
     /// turned 生成纪要时自动更新名称 off (G1).
     public func summarize(scene: RecordingScene? = nil) {
+        summarize(scene: scene, template: nil)
+    }
+
+    /// 生成纪要 with a template of 我的模板 (features.md X26).
+    public func summarize(template: Assistant.SummaryTemplate) {
+        summarize(scene: nil, template: template)
+    }
+
+    private func summarize(scene: RecordingScene?, template: Assistant.SummaryTemplate?) {
         guard paths != nil else {
-            summarize(scene: scene, path: .ownService)
+            summarize(scene: scene, template: template, path: .ownService)
             return
         }
         pendingScene = scene
+        pendingTemplate = template
         summaryAsked = .some(try? library.summary(recordingId: recordingId))
         route(.summarize) { situation in AIRoute.decide(.summarize, in: situation) }
     }
 
-    private func summarize(scene: RecordingScene?, path: AIPath) {
+    /// 我的模板 on this device; nil leaves summaries to the built-in scenes (features.md X26).
+    @ObservationIgnored public var templates: SummaryTemplates?
+
+    /// The templates 「用模板生成纪要」 offers.
+    public var userTemplates: [Assistant.SummaryTemplate] { templates?.templates ?? [] }
+
+    private func summarize(scene: RecordingScene?, template: Assistant.SummaryTemplate?, path: AIPath) {
         pendingScene = nil
+        pendingTemplate = nil
+        // Nothing picked: the default template, or the ones the model may pick on its own.
+        let automatic = scene == nil && template == nil ? templates?.automatic : nil
+        let chosen = template ?? automatic?.template
+        let candidates = automatic?.candidates ?? []
         if path == .account {
-            summarizeWithAccount(scene: scene)
+            // The server knows only the built-in scenes for now: the template's scene goes.
+            summarizeWithAccount(scene: chosen?.scene ?? scene)
             return
         }
         guard let transcript, let recording, let config = assistant?.current(),
@@ -587,6 +624,7 @@ public final class RecordingDetailModel {
             do {
                 let draft = try await summarizer.summarize(
                     transcript: material, durationMs: recording.durationMs, config: config, fixedScene: scene,
+                    template: chosen, candidates: candidates,
                     progress: { [weak self] progress in
                         Task { @MainActor in
                             guard let self, self.summaryRun == run, self.summaryStartedAt != nil else { return }

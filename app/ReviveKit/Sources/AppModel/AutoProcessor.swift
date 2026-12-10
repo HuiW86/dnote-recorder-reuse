@@ -29,6 +29,8 @@ public final class AutoProcessor {
     @ObservationIgnored private let transcriberSource: @MainActor () -> (any SpeechTranscribing)?
     @ObservationIgnored private let assistant: AssistantConfigSource?
     @ObservationIgnored private let summarizer: Summarizer
+    /// 我的模板: the default template, or the ones the model may pick (features.md X26).
+    @ObservationIgnored private let templates: SummaryTemplates?
     @ObservationIgnored private let termCorrector: TermCorrector
     @ObservationIgnored private let jobs: TranscriptionJobs
     @ObservationIgnored private let diagnostics: DiagnosticLog?
@@ -43,7 +45,8 @@ public final class AutoProcessor {
                 transcriberSource: @escaping @MainActor () -> (any SpeechTranscribing)?,
                 assistant: AssistantConfigSource?, summarizer: Summarizer = Summarizer(),
                 termCorrector: TermCorrector? = nil, jobs: TranscriptionJobs = .shared,
-                diagnostics: DiagnosticLog? = nil) {
+                diagnostics: DiagnosticLog? = nil, templates: SummaryTemplates? = nil) {
+        self.templates = templates
         self.library = library
         self.preferences = preferences
         self.transcriberSource = transcriberSource
@@ -180,9 +183,11 @@ public final class AutoProcessor {
         guard jobs.beginSummary(recording.id) else { return }
         defer { jobs.endSummary(recording.id) }
         do {
+            let automatic = templates?.automatic
             let draft = try await summarizer.summarize(transcript: Summarizer.material(from: transcript),
                                                        durationMs: recording.durationMs, config: config,
-                                                       fixedScene: nil)
+                                                       fixedScene: nil, template: automatic?.template,
+                                                       candidates: automatic?.candidates ?? [])
             // T-M2-57: names in it that the glossary does not have wait for a person, stored
             // with the summary in one transaction.
             let stored = try library.saveSummary(draft.record(recordingId: recording.id), flaggingNames: true)
