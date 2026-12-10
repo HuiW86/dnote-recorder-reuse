@@ -28,9 +28,9 @@ struct RecordingLiveActivity: Widget {
             let state = context.state
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Label(state.source.isEmpty ? "闻笺" : state.source, systemImage: symbol(state))
+                    Label(state.source.isEmpty ? "闻笺" : state.source, systemImage: activitySymbol(state))
                         .font(.subheadline)
-                        .foregroundStyle(tint(state))
+                        .foregroundStyle(activityTint(state))
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     Figure(state: state).font(.title3.monospacedDigit())
@@ -43,11 +43,11 @@ struct RecordingLiveActivity: Widget {
                     }
                 }
             } compactLeading: {
-                Image(systemName: symbol(state)).foregroundStyle(tint(state))
+                Image(systemName: activitySymbol(state)).foregroundStyle(activityTint(state))
             } compactTrailing: {
                 Figure(state: state).font(.caption.monospacedDigit()).frame(maxWidth: 52)
             } minimal: {
-                Image(systemName: symbol(state)).foregroundStyle(tint(state))
+                Image(systemName: activitySymbol(state)).foregroundStyle(activityTint(state))
             }
         }
     }
@@ -87,9 +87,9 @@ private struct LockScreenActivity: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                Label("闻笺", systemImage: symbol(state))
+                Label("闻笺", systemImage: activitySymbol(state))
                     .font(.headline)
-                    .foregroundStyle(tint(state))
+                    .foregroundStyle(activityTint(state))
                 Spacer()
                 Figure(state: state).font(.title2.monospacedDigit())
             }
@@ -105,7 +105,7 @@ private struct LockScreenActivity: View {
     }
 }
 
-private func symbol(_ state: LiveActivityState) -> String {
+private func activitySymbol(_ state: LiveActivityState) -> String {
     switch state.phase {
     case .recording: "record.circle"
     case .paused: "pause.circle"
@@ -116,7 +116,7 @@ private func symbol(_ state: LiveActivityState) -> String {
     }
 }
 
-private func tint(_ state: LiveActivityState) -> Color {
+private func activityTint(_ state: LiveActivityState) -> Color {
     state.phase == .recording ? accent : .primary
 }
 
