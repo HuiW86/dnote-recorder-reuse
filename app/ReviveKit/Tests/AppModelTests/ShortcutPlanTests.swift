@@ -1,4 +1,5 @@
 import AppModel
+import Foundation
 import Testing
 
 // X24: 开始录音 records on a connected card, otherwise on the phone; nothing starts twice.
@@ -23,6 +24,12 @@ struct ShortcutPlanTests {
         #expect(ShortcutPlan.running(card: .idle, phoneBusy: true) == .phone)
         #expect(ShortcutPlan.running(card: .idle, phoneBusy: false) == .none)
         #expect(ShortcutPlan.running(card: .waiting, phoneBusy: false) == .none)
+    }
+
+    @Test func controlCenterLinkStartsRecording() throws {
+        #expect(ShortcutCommand(url: try #require(URL(string: "wenjian://record"))) == .startRecording)
+        #expect(ShortcutCommand(url: try #require(URL(string: "wenjian://recording/x"))) == nil)
+        #expect(ShortcutCommand(url: try #require(URL(string: "https://record"))) == nil)
     }
 
     @Test func startSaysWhichRecorder() {

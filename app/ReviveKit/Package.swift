@@ -11,8 +11,10 @@ let package = Package(
         .library(name: "ReviveKit", targets: [
             "CardProtocol", "CardLink", "CardService", "DeviceSource", "Library", "SyncEngine", "Player",
             "Transcription", "AppModel", "MeetingDocuments", "Assistant", "LinkImport", "Account", "AIRoute",
-            "Glossary",
+            "Glossary", "LiveStatus",
         ]),
+        // The Live Activity's state, for the widget extension too (features.md X25).
+        .library(name: "LiveStatus", targets: ["LiveStatus"]),
         // The library on the command line and as an MCP server for AI assistants (features.md X19).
         .executable(name: "revive", targets: ["revive"]),
     ],
@@ -42,6 +44,9 @@ let package = Package(
         .target(name: "Transcription", dependencies: ["Library", "Player", "Glossary"]),
         // Screen state for the SwiftUI app (no views): one session over the device stack,
         // onboarding, pairing, home and recording detail (product-spec.md). Tested against the fake card.
+        // What the Live Activity shows (features.md X25): Foundation only, linked by the widget
+        // extension, offline like the M1 modules (scripts/check-m1-rules.sh).
+        .target(name: "LiveStatus"),
         .target(name: "AppModel", dependencies: ["MeetingDocuments", "CardLink", "CardService", "Library", "SyncEngine", "Player", "Glossary",
                                                  "Transcription", "Assistant", "LinkImport", "Account", "AIRoute"]),
         // Summaries through a service the user configures (features.md X11, G1; ADR-009). The one
@@ -96,6 +101,7 @@ let package = Package(
         .testTarget(name: "LinkImportTests", dependencies: ["LinkImport"]),
         .testTarget(name: "AccountTests", dependencies: ["Account"]),
         .testTarget(name: "AIRouteTests", dependencies: ["AIRoute"]),
+        .testTarget(name: "LiveStatusTests", dependencies: ["LiveStatus"]),
         // Fixtures/recall.json is read from the source tree; client/glossary_recall.py writes it.
         .testTarget(name: "GlossaryTests", dependencies: ["Glossary"], exclude: ["Fixtures"]),
         .testTarget(name: "LibraryToolsTests", dependencies: ["Library", "LibraryTools"]),
