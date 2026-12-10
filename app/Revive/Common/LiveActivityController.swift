@@ -34,7 +34,8 @@ final class LiveActivityController {
             guard state != last else { return }
             if let activity {
                 last = state
-                Task { await activity.update(ActivityContent(state: state, staleDate: nil)) }
+                let box = ActivityBox(activity)
+                Task.detached { await box.activity.update(ActivityContent(state: state, staleDate: nil)) }
             } else if ActivityAuthorizationInfo().areActivitiesEnabled {
                 activity = try? Activity.request(attributes: RecordingActivityAttributes(),
                                                  content: ActivityContent(state: state, staleDate: nil),
@@ -45,9 +46,10 @@ final class LiveActivityController {
             let final = ActivityPlan.finished(after: last)
             self.activity = nil
             self.last = nil
-            Task {
-                await activity.end(ActivityContent(state: final, staleDate: nil),
-                                   dismissalPolicy: .after(.now.addingTimeInterval(ActivityPlan.finishedLinger)))
+            let box = ActivityBox(activity)
+            Task.detached {
+                await box.activity.end(ActivityContent(state: final, staleDate: nil),
+                                       dismissalPolicy: .after(.now.addingTimeInterval(ActivityPlan.finishedLinger)))
             }
         }
     }
@@ -55,7 +57,15 @@ final class LiveActivityController {
     /// Activities left from a run the system ended (the app was killed) show stale work: gone.
     func endLeftovers() {
         for leftover in Activity<RecordingActivityAttributes>.activities where leftover.id != activity?.id {
-            Task { await leftover.end(nil, dismissalPolicy: .immediate) }
+            let box = ActivityBox(leftover)
+            Task.detached { await box.activity.end(nil, dismissalPolicy: .immediate) }
         }
     }
+}
+
+/// ActivityKit's `Activity` may be used from any thread but is not marked `Sendable`; its
+/// updates run off the main actor in a detached task.
+private struct ActivityBox: @unchecked Sendable {
+    let activity: Activity<RecordingActivityAttributes>
+    init(_ activity: Activity<RecordingActivityAttributes>) { self.activity = activity }
 }
