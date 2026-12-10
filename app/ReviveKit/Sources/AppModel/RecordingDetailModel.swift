@@ -79,6 +79,7 @@ public final class RecordingDetailModel {
     @ObservationIgnored private let summarizer: Summarizer
     @ObservationIgnored private let polisher: Polisher
     @ObservationIgnored private let termCorrector: TermCorrector
+    @ObservationIgnored private let chapterMaker: ChapterMaker
     @ObservationIgnored private let grader: WordGrader
     @ObservationIgnored private let log = Logger(subsystem: "revive", category: "Detail")
 
@@ -100,11 +101,13 @@ public final class RecordingDetailModel {
         self.polisher = polisher ?? Polisher(client: summarizer.client)
         self.termCorrector = termCorrector ?? TermCorrector(client: summarizer.client)
         grader = WordGrader(client: summarizer.client)
+        chapterMaker = ChapterMaker(client: summarizer.client)
         self.jobs = jobs
         self.diagnostics = diagnostics
         transcript = try? library.transcript(recordingId: recordingId)
         summary = try? library.summary(recordingId: recordingId)
         wordList = try? library.wordList(recordingId: recordingId)
+        chapterList = try? library.chapterList(recordingId: recordingId)
         recording = try? library.recording(id: recordingId)
         reviewFlags = (try? library.reviewFlags(recordingId: recordingId)) ?? []
         deviceNames = Dictionary(((try? library.pairedDevices()) ?? []).map { ($0.id, $0.name) },
@@ -640,6 +643,7 @@ public final class RecordingDetailModel {
                 summary = stored
                 reloadReviewFlags()
                 applySummaryTitle(stored)
+                makeChaptersAfterSummary()
             } catch let error as AssistantError {
                 toast = Toast(AssistantSettingsModel.text(for: error))
             } catch is CancellationError {
@@ -1125,6 +1129,73 @@ public final class RecordingDetailModel {
         }
     }
 
+    // MARK: - 章节速览 (features.md X27)
+
+    /// The chapters stored for this recording, current or not.
+    public private(set) var chapterList: ChapterList?
+    public private(set) var isMakingChapters = false
+
+    /// Recordings at least this long get chapters right after their summary (own service only).
+    public static let autoChapterMinimumMs = 10 * 60 * 1000
+
+    /// The chapters made from the transcript as it is now; nil when there are none or they were
+    /// made from an earlier version (transcribed again, polished, restored).
+    public var chapters: [RecordingChapter]? {
+        guard let chapterList, let transcript, chapterList.isCurrent(for: transcript),
+              !chapterList.chapters.isEmpty else { return nil }
+        return chapterList.chapters
+    }
+
+    /// Chapters exist but the transcript changed since: 「重新分章」 instead of 「生成章节」.
+    public var chaptersAreStale: Bool {
+        guard let chapterList, let transcript else { return false }
+        return !chapterList.isCurrent(for: transcript)
+    }
+
+    /// 「生成章节」 needs a transcript of more than one line and the user's service.
+    public var canMakeChapters: Bool {
+        (transcript?.segments.count ?? 0) > 1 && assistant?.current() != nil && !isMakingChapters
+    }
+
+    /// Sends the transcript's lines (text only) to the user's service and keeps the chapters,
+    /// replacing earlier ones. The summary is not touched (「只补章节」).
+    public func makeChapters(quietly: Bool = false) {
+        guard let transcript, transcript.segments.count > 1, let config = assistant?.current(),
+              !isMakingChapters else { return }
+        isMakingChapters = true
+        Task {
+            defer { isMakingChapters = false }
+            do {
+                let made = try await chapterMaker.chapters(of: transcript.segments, config: config)
+                // The text may have changed while the request ran: keep the version it was made from.
+                let list = ChapterList(recordingId: recordingId, chapters: made,
+                                       transcriptGeneration: transcript.generation, model: config.model)
+                try library.saveChapterList(list)
+                chapterList = list
+                if !quietly { toast = Toast("分成了 \(made.count) 章") }
+            } catch let error as AssistantError {
+                if !quietly { toast = Toast(AssistantSettingsModel.text(for: error)) }
+            } catch is CancellationError {
+                // Left the page.
+            } catch {
+                if !quietly { toast = Toast("生成章节失败，请重试") }
+            }
+        }
+    }
+
+    /// Plays from where a chapter starts.
+    public func play(chapter: RecordingChapter) {
+        stopLoop()
+        play(fromMs: chapter.startMs)
+    }
+
+    /// After a summary from the user's service: a long recording without current chapters gets
+    /// them too, without a toast either way.
+    private func makeChaptersAfterSummary() {
+        guard let recording, recording.durationMs >= Self.autoChapterMinimumMs, chapters == nil else { return }
+        makeChapters(quietly: true)
+    }
+
     // MARK: - 单词分级 (features.md X20)
 
     /// The graded words of this recording, once made.
@@ -1496,7 +1567,7 @@ public final class RecordingDetailModel {
     public func exportMarkdown() -> URL? {
         guard let recording else { return nil }
         let text = MarkdownExport.markdown(title: title, recording: recording, sceneName: sceneName,
-                                           summary: summary, transcript: transcript)
+                                           summary: summary, transcript: transcript, chapters: chapters ?? [])
         return writeExport(Data(text.utf8), fileExtension: "md")
     }
 
@@ -1505,7 +1576,7 @@ public final class RecordingDetailModel {
     public func exportPDF() -> URL? {
         guard let recording else { return nil }
         let data = PDFExport.pdf(title: title, recording: recording, sceneName: sceneName,
-                                 summary: summary, transcript: transcript)
+                                 summary: summary, transcript: transcript, chapters: chapters ?? [])
         guard !data.isEmpty else {
             toast = Toast("导出失败，请重试")
             return nil
@@ -1518,7 +1589,7 @@ public final class RecordingDetailModel {
     public func exportDOCX() -> URL? {
         guard let recording else { return nil }
         let data = DOCXExport.docx(title: title, recording: recording, sceneName: sceneName,
-                                   summary: summary, transcript: transcript)
+                                   summary: summary, transcript: transcript, chapters: chapters ?? [])
         return writeExport(data, fileExtension: "docx")
     }
 

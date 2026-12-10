@@ -757,6 +757,7 @@ extension RecordingDetailContent {
             if let summary = model.summary {
                 // One card per part (design-spec.md §3 纪要卡片): 摘要, the sections, 待办, 大纲, 金句.
                 summaryAbstractCard(summary)
+                chaptersCard
                 ForEach(Array(summary.sections.enumerated()), id: \.offset) { index, section in
                     SummarySectionCard(section: section, path: "sections[\(index)]")
                         .card()
@@ -796,6 +797,66 @@ extension RecordingDetailContent {
         }
         .card()
         .calloutRow()
+    }
+
+    /// 章节速览 (features.md X27): where each chapter starts, its title and summary; a tap plays
+    /// from there. Offered as a button while there are none, or after the transcript changed.
+    @ViewBuilder private var chaptersCard: some View {
+        if let chapters = model.chapters {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    CardHeading(title: "章节", symbol: "list.bullet.rectangle")
+                    Spacer()
+                    if model.canMakeChapters {
+                        Button("重新分章", systemImage: "arrow.clockwise") { model.makeChapters() }
+                            .font(.subheadline)
+                            .buttonStyle(.borderless)
+                    }
+                }
+                ForEach(Array(chapters.enumerated()), id: \.offset) { _, chapter in
+                    Button { model.play(chapter: chapter) } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text(RecordingText.clock(seconds: chapter.startMs / 1000))
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(Theme.accent)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(chapter.title).font(.headline).foregroundStyle(Theme.ink)
+                                if !chapter.summary.isEmpty {
+                                    Text(chapter.summary).font(.subheadline).foregroundStyle(Theme.inkMuted)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(!model.hasAudio)
+                    .accessibilityHint(model.hasAudio ? "从这一章开始播放" : "")
+                }
+            }
+            .card()
+            .calloutRow()
+        } else if model.isMakingChapters {
+            HStack(spacing: 10) {
+                ProgressView()
+                Text("正在分章…").foregroundStyle(Theme.inkMuted)
+            }
+            .card()
+            .calloutRow()
+        } else if model.canMakeChapters {
+            VStack(alignment: .leading, spacing: 8) {
+                CardHeading(title: "章节", symbol: "list.bullet.rectangle")
+                Text(model.chaptersAreStale ? "文字稿改过了，原来的章节已不对应。" : "把录音按话题分成几章，点一章就从那里开始听。")
+                    .font(.subheadline).foregroundStyle(Theme.inkMuted)
+                Button(model.chaptersAreStale ? "重新分章" : "生成章节", systemImage: "list.bullet.rectangle") {
+                    model.makeChapters()
+                }
+                .buttonStyle(.borderless)
+            }
+            .card()
+            .calloutRow()
+        }
     }
 
     /// 人物: a name not in the glossary (unverified_name) is marked, and a tap opens it.

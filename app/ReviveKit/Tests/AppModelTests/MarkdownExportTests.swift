@@ -28,6 +28,25 @@ struct MarkdownExportTests {
         #expect(xml.contains(#"<w:t xml:space="preserve">整理试点名单</w:t>"#))
     }
 
+    /// X27: chapters come before the transcript, with their start time.
+    @Test func chaptersBeforeTranscript() throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let id = UUID()
+        let recording = Recording(id: id, deviceId: nil, source: .card, cardFileName: "a.opus", cardFileSize: 1,
+                                  startedAt: start, durationMs: 700_000, audioPath: "a", audioSha256: "",
+                                  title: "t", createdAt: start, updatedAt: start)
+        let transcript = Transcript(recordingId: id, engine: "on-device", language: "zh-CN",
+                                    segments: [TranscriptSegment(startMs: 0, text: "开场")], createdAt: start)
+        let chapters = [RecordingChapter(segmentIndex: 0, startMs: 0, title: "开场", summary: "介绍议程。"),
+                        RecordingChapter(segmentIndex: 5, startMs: 605_000, title: "排期", summary: "")]
+        let md = MarkdownExport.markdown(title: "t", recording: recording, sceneName: nil, summary: nil,
+                                         transcript: transcript, chapters: chapters)
+        #expect(md.contains("## 章节\n\n- **00:00:00** 开场：介绍议程。\n- **00:10:05** 排期\n\n## 文字稿"))
+        let xml = DOCXExport.document(title: "t", recording: recording, sceneName: nil, summary: nil,
+                                      transcript: transcript, chapters: chapters)
+        #expect(xml.contains(#"<w:t xml:space="preserve">开场：介绍议程。</w:t>"#))
+    }
+
     @Test func layoutFollowsFrontMatterSummaryTodosTranscript() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try #require(TimeZone(identifier: "Asia/Shanghai"))
