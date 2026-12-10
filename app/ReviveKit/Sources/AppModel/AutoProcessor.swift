@@ -46,6 +46,8 @@ public final class AutoProcessor {
     @ObservationIgnored private let summaryWay: @MainActor () async -> AutoSummaryWay?
     @ObservationIgnored private let assistant: AssistantConfigSource?
     @ObservationIgnored private let summarizer: Summarizer
+    /// 我的模板: the default template, or the ones the model may pick (features.md X26).
+    @ObservationIgnored private let templates: SummaryTemplates?
     @ObservationIgnored private let termCorrector: TermCorrector
     @ObservationIgnored private let jobs: TranscriptionJobs
     @ObservationIgnored private let diagnostics: DiagnosticLog?
@@ -65,7 +67,8 @@ public final class AutoProcessor {
                 summaryWay: (@MainActor () async -> AutoSummaryWay?)? = nil,
                 summarizer: Summarizer = Summarizer(),
                 termCorrector: TermCorrector? = nil, jobs: TranscriptionJobs = .shared,
-                diagnostics: DiagnosticLog? = nil) {
+                diagnostics: DiagnosticLog? = nil, templates: SummaryTemplates? = nil) {
+        self.templates = templates
         self.library = library
         self.preferences = preferences
         self.transcriberSource = transcriberSource
@@ -209,9 +212,11 @@ public final class AutoProcessor {
             let made: Summary
             switch way {
             case let .ownService(config):
+                let automatic = templates?.automatic
                 let draft = try await summarizer.summarize(transcript: Summarizer.material(from: transcript),
                                                            durationMs: recording.durationMs, config: config,
-                                                           fixedScene: nil)
+                                                           fixedScene: nil, template: automatic?.template,
+                                                           candidates: automatic?.candidates ?? [])
                 made = draft.record(recordingId: recording.id)
             case let .account(make):
                 made = try await make(recording, transcript)

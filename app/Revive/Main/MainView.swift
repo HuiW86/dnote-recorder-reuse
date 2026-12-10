@@ -424,6 +424,7 @@ struct RouteDestination: View {
         case .trash: TrashView(env: env)
         case .assistant: AssistantSettingsView(preferences: env.preferences)
         case .corrections: CorrectionsView(env: env)
+        case .summaryTemplates: SummaryTemplatesView(templates: env.summaryTemplates)
         case .account:
             if let session = env.account {
                 AccountView(session: session) { account, deleted in

@@ -592,6 +592,22 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
   - 没有模板时提示词与后端逐字相同（`PromptFixtureTests` 不变）。
 - 导入是合并：同一个 `id` 只在文件里的 `updatedAt` 更新时替换，其余新增到满 50 个为止，不能用的跳过；不改默认模板。删除模板不改已生成的纪要；删掉的是默认模板时回到内置场景。
 
+### 5.19 `chapter_list`（章节速览，X27，迁移 `v21`，#219）
+
+每条录音最多一份，重新分章时整份替换；录音彻底删除时跟着删。
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| `recording_id` | TEXT 主键，外键 `recording(id)` 级联删除 | |
+| `chapters` | TEXT | JSON 数组：`[{"segmentIndex": 0, "startMs": 0, "title": "…", "summary": "…"}]`，按 `segmentIndex` 升序 |
+| `transcript_generation` | INTEGER | 生成章节时 `transcript.generation` 的值 |
+| `model` | TEXT | 用的模型 |
+| `created_at` | REAL | |
+
+- 只有 `transcript_generation` 等于当前文字稿的 `generation` 时才显示；文字稿重新转写、润色、恢复后旧章节不显示，界面提示重新分章，旧行不删。
+- 生成（`Assistant.ChapterMaker`）：只发文字稿各句的文字，每句前加 `[n]` 编号，不发时间和音频；总长超过 24,000 字或超过 600 句时把相邻句合并后再编号。模型回 `{"chapters":[{"start": n, "title": "…", "summary": "…"}]}`；编号越界的丢掉，按编号排序去重，最多 20 章，标题截到 30 字、摘要截到 200 字，第一章强制从第 0 句开始；一章都没有时报错。
+- 不改纪要提示词，所以与后端共用的样本（`PromptFixtureTests`）不变。
+
 ## 6. App 错误码（M1）
 
 | 错误码 | 含义 | 可重试 | 用户看到的处理 |

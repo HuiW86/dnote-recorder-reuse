@@ -140,6 +140,10 @@ final class AppEnvironment {
 
     /// 录完自动整理 (features.md X22); nil without a library.
     private(set) var autoProcessor: AutoProcessor?
+    /// 我的模板 (features.md X26): a JSON file beside the library folder, not inside the database.
+    let summaryTemplates = SummaryTemplates(fileURL: SummaryTemplates.fileURL(
+        in: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(LaunchOptions.demoLibrary ? "demo-library" : "library", isDirectory: true)))
     let library: RecordingLibrary?
     /// Set when the library could not be opened; the app cannot work without it.
     let libraryError: String?
@@ -222,7 +226,7 @@ final class AppEnvironment {
                                           transcriberSource: { [unowned self] in await self.automaticTranscriber(library: library) },
                                           assistant: assistantConfig,
                                           summaryWay: { [unowned self] in await self.automaticSummaryWay(library: library) },
-                                          diagnostics: diagnostics)
+                                          diagnostics: diagnostics, templates: summaryTemplates)
             processor.start()
             autoProcessor = processor
         }

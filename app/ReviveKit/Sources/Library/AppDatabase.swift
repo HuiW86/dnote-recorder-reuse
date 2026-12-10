@@ -321,6 +321,18 @@ public final class AppDatabase: Sendable {
             try db.create(index: "review_flag_recording", on: "review_flag", columns: ["recording_id"])
         }
 
+        // 章节速览 (features.md X27, prd.md §5.19): one list per recording, tied to the version of
+        // the transcript it was made from.
+        migrator.registerMigration("v21") { db in
+            try db.create(table: "chapter_list") { t in
+                t.primaryKey("recording_id", .blob).references("recording", onDelete: .cascade)
+                t.column("chapters", .text).notNull()
+                t.column("transcript_generation", .integer).notNull()
+                t.column("model", .text).notNull()
+                t.column("created_at", .datetime).notNull()
+            }
+        }
+
         return migrator
     }
 
