@@ -30,6 +30,8 @@ struct RecordingDetailView: View {
     let recordingId: UUID
     /// The pane to open on; nil picks one from what the recording has.
     var initialPane: DetailPane?
+    /// Opened by 「整理最新一条」 (features.md X24): transcribe and summarize on arrival.
+    var organizes = false
     /// Called after the recording was moved to 最近删除, so the list can offer "撤销" (#85).
     var onDeleted: (UUID) -> Void = { _ in }
     @State private var model: RecordingDetailModel?
@@ -51,8 +53,10 @@ struct RecordingDetailView: View {
                                              assistant: env.assistantConfig, paths: env.aiPaths(library: library),
                                              diagnostics: env.diagnostics)
                 model?.templates = env.summaryTemplates
+                if organizes { model?.organize() }
             }
         }
+        .onChange(of: model?.transcript?.generation) { model?.transcriptChanged() }
         .onDisappear { model?.leave() }
     }
 }

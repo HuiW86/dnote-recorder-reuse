@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 /// Navigation targets from home (product-spec.md §2.3). Pages pass ids only.
 enum Route: Hashable {
     case recording(UUID)
+    /// A recording opened by 「整理最新一条」 (features.md X24), which transcribes and summarizes it.
+    case recordingOrganize(UUID)
     case device(UUID)
     case settings, about, privacy, permissions
     /// The detail page opened on its 纪要 pane (a todo on 总览, a summary on 知识库).

@@ -293,6 +293,32 @@ public final class RecordingDetailModel {
         }
     }
 
+    // MARK: - 整理最新一条 (features.md X24)
+
+    /// Set by `organize()` while the transcript it asked for is being made.
+    public private(set) var organizing = false
+
+    /// 「整理最新一条」 from Shortcuts or Siri: transcribe if there is no transcript, then make
+    /// the summary, through the same paths and prompts as the buttons (§7.3b), so anything that
+    /// needs the user's yes is asked on this page, never sent quietly.
+    public func organize() {
+        if transcript == nil {
+            organizing = true
+            transcribe()
+        } else if summary == nil {
+            summarize()
+        } else {
+            toast = Toast(ShortcutPlan.alreadySummarizedText)
+        }
+    }
+
+    /// The page calls this when the transcript changes: the summary `organize()` waits for.
+    public func transcriptChanged() {
+        guard organizing, transcript != nil else { return }
+        organizing = false
+        if summary == nil, canSummarize { summarize() }
+    }
+
     // MARK: - Doing it again (#153)
 
     /// Something done again that would replace work of the user's: asked about first.
