@@ -210,10 +210,15 @@ public struct PlaybackMark: Equatable, Identifiable, Sendable {
 public struct TranscriptSegment: Codable, Equatable, Sendable {
     public var startMs: Int
     public var text: String
+    /// Who said it (features.md X30, ADR-016): 0 for the first to speak in the text, 1 for the next, and so
+    /// on; nil before speakers are told apart. Left out of the stored JSON when nil, so rows
+    /// written before it read the same and rows without speakers are written as before.
+    public var speaker: Int?
 
-    public init(startMs: Int, text: String) {
+    public init(startMs: Int, text: String, speaker: Int? = nil) {
         self.startMs = startMs
         self.text = text
+        self.speaker = speaker
     }
 }
 

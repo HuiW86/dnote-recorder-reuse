@@ -769,7 +769,7 @@ public final class RecordingLibrary: Sendable {
     /// change the text exactly as they did; learned forms are not.
     public func corrected(_ segments: [TranscriptSegment]) -> [TranscriptSegment] {
         guard let glossary = try? glossary(), !glossary.forcedAliases.isEmpty else { return segments }
-        return segments.map { TranscriptSegment(startMs: $0.startMs, text: glossary.applyForced(to: $0.text)) }
+        return segments.map { TranscriptSegment(startMs: $0.startMs, text: glossary.applyForced(to: $0.text), speaker: $0.speaker) }
     }
 
     /// `corrected(_:)` and each replacement it made, for `saveTranscript(_:automatic:)`: recorded
@@ -781,7 +781,7 @@ public final class RecordingLibrary: Sendable {
         var automatic: [ReviewChange] = []
         for (line, segment) in segments.enumerated() {
             let result = glossary.applyForcedTracked(to: segment.text)
-            out.append(TranscriptSegment(startMs: segment.startMs, text: result.text))
+            out.append(TranscriptSegment(startMs: segment.startMs, text: result.text, speaker: segment.speaker))
             automatic += result.changes.map {
                 ReviewChange(line: line, start: $0.start, original: $0.alias, suggested: $0.canonical,
                              sources: $0.sources)

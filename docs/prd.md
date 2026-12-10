@@ -332,7 +332,7 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
 | `recording_id` | UUID PK FK | — |
 | `engine` | TEXT | 谁生成的；本机识别为 `on-device` |
 | `language` | TEXT | 如 `zh-CN` |
-| `segments` | TEXT（JSON） | 每句 `{startMs, text}`；润色后是润色过的文字 |
+| `segments` | TEXT（JSON） | 每句 `{startMs, text, speaker?}`；润色后是润色过的文字。`speaker`（X30，ADR-016）是发言人编号，0 是文字稿里第一个说话的人，没区分发言人时不写这个键，所以旧数据不用迁移；重新区分时整体替换 |
 | `created_at` | DATETIME | — |
 | `original_segments` | TEXT（JSON），可空 | 逐句润色（#75，迁移 `v12`）前的原文，句数和时间与 `segments` 相同；从没润色过为空。再次润色保留第一次的原文；「恢复原文」把它写回 `segments` 并清空 |
 
