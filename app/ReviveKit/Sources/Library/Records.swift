@@ -772,13 +772,18 @@ public struct ServerRecordingLink: Codable, Equatable, Sendable, FetchableRecord
     public var serverId: UUID
     public var hasAudio: Bool
     public var createdAt: Date
+    /// Beside a server recording with audio: a text-only one for summaries of text made on the
+    /// phone or by the user's service (#150, migration v23). Nil otherwise.
+    public var textServerId: UUID?
 
-    public init(accountId: UUID, recordingId: UUID, serverId: UUID, hasAudio: Bool, createdAt: Date = Date()) {
+    public init(accountId: UUID, recordingId: UUID, serverId: UUID, hasAudio: Bool, createdAt: Date = Date(),
+                textServerId: UUID? = nil) {
         self.accountId = accountId
         self.recordingId = recordingId
         self.serverId = serverId
         self.hasAudio = hasAudio
         self.createdAt = createdAt
+        self.textServerId = textServerId
     }
 
     public static let databaseTableName = "remote_recording"

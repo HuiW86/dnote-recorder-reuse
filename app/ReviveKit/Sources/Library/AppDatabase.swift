@@ -347,6 +347,14 @@ public final class AppDatabase: Sendable {
             }
         }
 
+        // Beside a server recording with audio, a text-only one for summaries of text made
+        // elsewhere, so the server's own transcript (with speakers) is never replaced (#150).
+        migrator.registerMigration("v23") { db in
+            try db.alter(table: "remote_recording") { t in
+                t.add(column: "text_server_id", .blob)
+            }
+        }
+
         return migrator
     }
 

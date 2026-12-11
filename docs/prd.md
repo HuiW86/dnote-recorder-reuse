@@ -449,9 +449,15 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
 | `server_id` | UUID | 服务器上的录音 id |
 | `has_audio` | BOOL | 服务器上那条录音有没有音频；只为发文字稿生成纪要而建的为 `false` |
 | `created_at` | DATETIME | — |
+| `text_server_id` | UUID NULL | 迁移 `v23`（#150）：`has_audio = true` 时，旁边另一条只有文字的服务器录音，用来给别处来的文字稿生成纪要；没有时为空 |
 
-- 用账号转写：上传音频（服务器按 SHA-256 认出已有的同一段音频），记下 `has_audio = true`，替换原来只有文字的那条对应（服务器上那条只有文字的录音留着，用户可以在账号里删）。
-- 只用文字生成纪要：有对应就用（有没有音频都行），没有就建一条不带音频的录音，`Idempotency-Key` 用 `text-<本机录音 id>`，回答丢了重发也不会建第二条；然后 `PUT /recordings/{id}/transcript` 放上本机的文字稿（每次都放，本机改过的字也带上），再生成纪要。服务器回答 `404 recording_not_found`（在别处删了）时忘掉这条对应、换一个新键重建一次。
+- 用账号转写：上传音频（服务器按 SHA-256 认出已有的同一段音频），记下 `has_audio = true`。原来只有文字的那条对应不丢，改记到 `text_server_id`。
+- 只用文字生成纪要：
+  - 没有对应：建一条不带音频的录音，`Idempotency-Key` 用 `text-<本机录音 id>`，回答丢了重发也不会建第二条；然后 `PUT /recordings/{id}/transcript` 放上本机的文字稿（每次都放，本机改过的字也带上），再生成纪要。
+  - 对应的是只有文字的录音：在它上面 `PUT` 文字稿再生成纪要。
+  - 对应的录音有音频，本机文字稿就是这个账号转出来的：不 `PUT`，直接用服务器上带说话人的原稿生成纪要。
+  - 对应的录音有音频，本机文字稿来自别处（本机识别、你的 AI 服务，或在本机重新转写过）：**不覆盖服务器原稿**（#150），文字稿放到 `text_server_id` 那条只有文字的录音上；还没有就建一条（键同上）并记下。
+  - 服务器回答 `404 recording_not_found`（在别处删了）时，忘掉丢的那一条（有音频的那条不受影响），换一个新键重建一次。
 - 注销账号后删掉这个账号的全部对应；退出登录不删，同一个账号再登录还能用。
 
 ### 5.15 `glossary_term` 与 `glossary_alias`（术语与人名词库，X23，ADR-015）
@@ -675,7 +681,7 @@ M2 起后端错误使用 §7.3 的统一结构，不和这张表混用。
 
 | 模块 | 里程碑 | 接口（示意） | 说明 |
 |---|---|---|---|
-| 账号 | M2 | `POST /auth/sms/send`、`POST /auth/sms/login`、`POST /auth/email/register`、`POST /auth/email/resend`、`POST /auth/email/verify`、`POST /auth/password/login`、`POST /auth/password/reset/send`、`POST /auth/password/reset`、`POST /auth/refresh`、`POST /auth/logout`、`GET /me`、`POST /me/password`、`DELETE /me` | K1；`DELETE /me` 是 App 内注销，删除账号及全部数据。**已做**（2026-11-22）。手机号第一次登录即建号；邮箱先注册再验证；验证码 6 位、10 分钟有效、最多试 5 次、同一目标 60 秒一条、每天 10 条；找回密码不论邮箱有没有注册都回同样的结果；重发邮箱验证码（`email/resend`，#171）不改已存的密码，邮箱不存在或已验证时回同样的结果；`email/verify` 要带注册时的密码，和当前存的不一致时回 409 `password_changed`，不激活（#175）；同一目标的发码请求逐个处理；改密码、重置密码后其他设备都要重新登录 |
+| 账号 | M2 | `POST /auth/sms/send`、`POST /auth/sms/login`、`POST /auth/email/register`、`POST /auth/email/resend`、`POST /auth/email/verify`、`POST /auth/password/login`、`POST /auth/password/reset/send`、`POST /auth/password/reset`、`POST /auth/refresh`、`POST /auth/logout`、`GET /me`、`POST /me/password`、`DELETE /me` | K1；`DELETE /me` 是 App 内注销，删除账号及全部数据。**已做**（2026-11-22）。手机号第一次登录即建号；邮箱先注册再验证；验证码 6 位、10 分钟有效、最多试 5 次、同一目标 60 秒一条、每天 10 条；找回密码不论邮箱有没有注册都回同样的结果；重发邮箱验证码（`email/resend`，#171）不改已存的密码，邮箱不存在或已验证时回同样的结果；`email/verify` 要带注册时的密码，和当前存的不一致时回 409 `password_changed`，不激活（#175）；同一目标的发码请求逐个处理；改密码、重置密码后其他设备都要重新登录；`logout` 作废这次登录的整条刷新令牌链，传来的令牌已经被刷新换掉时也一样（刷新的回答丢了时点退出，#150），并锁住这个令牌的记录，和正在进行的刷新一先一后 |
 | 设备登记 | M2 | `GET /devices`、`PUT /devices/{sn_hash}`、`DELETE /devices/{sn_hash}` | A4b；上传 bondId（服务端加密存储），换手机时取回。`sn_hash` 是 App 算的 SHA-256(sn)（64 位十六进制）。**已做**（2026-11-22） |
 | 录音与上传 | M2 | `POST /recordings`（建元数据，返回预签名分片上传地址）、`POST /recordings/{id}/upload`（断点续传：新地址和已传的分片）、`POST /recordings/{id}/upload-complete`、`GET /recordings/{id}/audio-url`、`GET /recordings`、`GET /recordings/{id}`、`DELETE /recordings/{id}` | 音频直传对象存储，不经过应用服务器。**已做**（2026-11-22），COS 暂用本机替身。同一账号里同一 `audio_sha256` 只建一条，再提交返回已有的那条（未传完时带续传地址）；分片 8 MiB，地址 1 小时有效；完成时服务端按声明的大小核对每个分片再合并；7 天没传完的上传作废；删除留墓碑（`deleted_at`）供 M4 同步，音频从存储删除；没有音频的录音（文字导入）不上传 |
 | 转写 | M2 | `POST /recordings/{id}/transcribe {language, speakers}` → 任务；`GET /recordings/{id}/transcript`；`PATCH /recordings/{id}/speakers {speakers: {标签: 名称}}`；`PUT /recordings/{id}/transcript {engine, language, segments}`：App 自己的文字稿（本机或用户的服务转出的），存为 `asr_provider = app:<engine>`，用来不上传录音就生成纪要（`product-spec.md` §7.3b），录音可以没有音频，服务器转写在排队或进行中时 `409 transcription_running` | F1；说话人重命名。**骨架已做**（2026-11-22）：音频传完才能转写；同一条录音已有排队或进行中的转写时返回那个任务（200），否则新建（202）；结果是 `segments`（`start_ms`、`end_ms`、`speaker`、`text`）和 `speakers`（用户起的名字，只能给文字稿里出现的标签起名，空名删除，重新转写后清空）；转写成功记一条 `asr_seconds` 用量。识别引擎是可替换接口，现在是开发用替身（生产拒绝启动），真引擎等 ASR 对比和账号 |

@@ -12,10 +12,15 @@ public struct SavedSession: Codable, Equatable, Sendable {
     public var user: AccountUser
     /// Written before rotating this token so a lost reply can be replayed after relaunch.
     public var pendingRefreshKey: String?
+    /// Names this sign-in: new for every login, kept through refreshes and a password change.
+    /// What the user agreed to send the account holds for one sign-in only (product-spec.md
+    /// §7.3b, #150). Nil only in sessions stored before it existed; one is given on loading.
+    public var signIn: UUID?
 
-    public init(refreshToken: String, user: AccountUser) {
+    public init(refreshToken: String, user: AccountUser, signIn: UUID? = UUID()) {
         self.refreshToken = refreshToken
         self.user = user
+        self.signIn = signIn
     }
 }
 

@@ -26,19 +26,31 @@ public actor AccountSession {
         self.store = store
         self.now = now
         saved = try? store.load()
+        // A session stored before sign-ins were named gets a name now, kept from then on.
+        if var session = saved, session.signIn == nil {
+            session.signIn = UUID()
+            try? store.save(session)
+            saved = session
+        }
     }
 
     public var isSignedIn: Bool { saved != nil }
 
-    /// Keeps a new sign-in (any sign-in call, a password change).
-    public func adopt(_ tokens: AccountTokens) throws {
-        try storeTokens(tokens)
+    /// This sign-in's name (`SavedSession.signIn`): another login, even to the same account, has
+    /// another. Nil when signed out.
+    public var signIn: UUID? { saved?.signIn }
+
+    /// Keeps a new sign-in (any sign-in call), or new tokens for the same one (a password change:
+    /// `sameSignIn`).
+    public func adopt(_ tokens: AccountTokens, sameSignIn: Bool = false) throws {
+        try storeTokens(tokens, signIn: sameSignIn ? (saved?.signIn ?? UUID()) : UUID())
         signInID = UUID()
         refreshing = nil
     }
 
-    private func storeTokens(_ tokens: AccountTokens) throws {
-        let session = SavedSession(refreshToken: tokens.refreshToken, user: tokens.user)
+    private func storeTokens(_ tokens: AccountTokens, signIn: UUID? = nil) throws {
+        let session = SavedSession(refreshToken: tokens.refreshToken, user: tokens.user,
+                                   signIn: signIn ?? saved?.signIn ?? UUID())
         try store.save(session)
         saved = session
         access = (tokens.accessToken, now().addingTimeInterval(TimeInterval(tokens.expiresIn) - Self.margin))
@@ -98,7 +110,7 @@ public actor AccountSession {
             try await client.changePassword(accessToken: $0, current: current, new: new)
         }
         try requireCurrent(owner)
-        try adopt(tokens)
+        try adopt(tokens, sameSignIn: true)
     }
 
     /// Deletes the account on the server, then forgets it here. Recordings on this phone stay.
