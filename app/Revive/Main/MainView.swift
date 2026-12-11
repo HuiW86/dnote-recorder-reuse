@@ -1,6 +1,7 @@
 import AppModel
 import CardService
 import Library
+import LiveStatus
 import SwiftUI
 
 /// The four tabs under the bottom bar (#89, product-spec.md §2.2).
@@ -72,6 +73,8 @@ private struct MainContent: View {
     @State private var showsSwitcher = false
     /// The full-screen recording page (design-spec.md §3).
     @State private var showsStage = false
+    /// The one Live Activity (features.md X25).
+    @State private var liveActivity = LiveActivityController()
     /// Recording with the phone's microphone (features.md X18).
     @State private var showsPhoneStage = false
     /// Toasts of the 录音卡 tab's page, shown in the top stack.
@@ -238,6 +241,14 @@ private struct MainContent: View {
             tab = .recordings
             paths[.recordings] = [.recording(id)]
         }
+        // The Live Activity (features.md X25): recording, syncing, transcribing, summarizing.
+        .task { followLiveActivity() }
+        // Shortcuts, Siri and the Action button (features.md X24).
+        .onChange(of: ShortcutInbox.shared.pending, initial: true) { _, command in
+            guard let command else { return }
+            ShortcutInbox.shared.pending = nil
+            runShortcut(command)
+        }
         // A collapsed phone recording that stopped on its own (out of space) still says so.
         .onChange(of: env.phoneRecorder?.isSaving) { wasSaving, saving in
             guard wasSaving == true, saving == false, !showsPhoneStage,
@@ -280,6 +291,87 @@ private struct MainContent: View {
 
     private func path(_ item: MainTab) -> Binding<[Route]> {
         Binding(get: { paths[item] ?? [] }, set: { paths[item] = $0 })
+    }
+
+    /// Keeps the Live Activity in step with what the app is doing (features.md X25).
+    private func followLiveActivity() {
+        ActivityActions.mark = { runShortcut(.mark) }
+        liveActivity.endLeftovers()
+        let home = model
+        let phone = env.phoneRecorder
+        let jobs = TranscriptionJobs.shared
+        liveActivity.follow {
+            var input = ActivityPlan.Input(transcribing: jobs.running.count, summarizing: jobs.summarizing.count)
+            if let phone, phone.state != .idle {
+                input.recorder = .phone
+                input.paused = phone.state == .paused
+                input.recordedSeconds = Int(phone.elapsed)
+            } else if home.status == .recording || home.status == .paused {
+                input.recorder = .card
+                input.paused = home.status == .paused
+                input.recordedSeconds = home.recordedSeconds(at: Date())
+            }
+            if case .syncing(let index, let total, let fraction) = home.syncCard {
+                input.syncIndex = index
+                input.syncTotal = total
+                input.syncFraction = fraction
+            }
+            return ActivityPlan.state(input, now: Date())
+        }
+    }
+
+    /// Runs a command from Shortcuts or Siri like the matching tap (features.md X24).
+    private func runShortcut(_ command: ShortcutCommand) {
+        let phone = env.phoneRecorder
+        let phoneBusy = phone.map { $0.state != .idle || $0.isSaving } ?? false
+        switch command {
+        case .startRecording:
+            let plan = ShortcutPlan.start(card: model.status, phoneBusy: phoneBusy, phoneAvailable: phone != nil)
+            switch plan {
+            case .card:
+                model.startTapped()
+                showsStage = true
+            case .phone: startPhoneRecording()
+            case .showCard: showsStage = true
+            case .showPhone: showsPhoneStage = true
+            case .unavailable: break
+            }
+            model.toast = Toast(ShortcutPlan.text(plan))
+        case .stopRecording:
+            switch ShortcutPlan.running(card: model.status, phoneBusy: phoneBusy) {
+            case .card:
+                model.stopRecording()
+                showsStage = true
+            case .phone:
+                showsPhoneStage = true
+                if let phone, phone.state != .idle { Task { await phone.stop() } }
+            case .none: model.toast = Toast(ShortcutPlan.nothingRecordingText)
+            }
+        case .mark:
+            switch ShortcutPlan.running(card: model.status, phoneBusy: phoneBusy) {
+            case .card:
+                model.markNow()
+                if model.toast == nil { model.toast = Toast("已标重点") }
+            case .phone:
+                model.toast = Toast(phone?.markNow() == true ? "已标重点" : "现在还不能标重点")
+            case .none: model.toast = Toast(ShortcutPlan.nothingRecordingText)
+            }
+        case .organizeLatest:
+            guard let latest = model.recordings.first else {
+                model.toast = Toast(ShortcutPlan.noRecordingText)
+                return
+            }
+            tab = .recordings
+            paths[.recordings] = [.recordingOrganize(latest.id)]
+        case .ask(let question):
+            tab = .knowledge
+            paths[.knowledge] = []
+            guard questions.isConfigured else {
+                questions.toast = Toast("在「设置 → AI 服务」里填上你的服务后，就能问你的录音")
+                return
+            }
+            questions.ask(question)
+        }
     }
 
     /// The record key: start on the card, go back to the recording page, or offer the phone.
@@ -417,12 +509,18 @@ struct RouteDestination: View {
             RecordingDetailView(env: env, recordingId: id) { model.offerUndo(forTrashed: $0) }
         case .recordingSummary(let id):
             RecordingDetailView(env: env, recordingId: id, initialPane: .summary) { model.offerUndo(forTrashed: $0) }
+        case .recordingOrganize(let id):
+            RecordingDetailView(env: env, recordingId: id, initialPane: .summary, organizes: true) {
+                model.offerUndo(forTrashed: $0)
+            }
         case .device(let id): DeviceView(env: env, deviceId: id)
         case .settings: SettingsView(diagnostics: env.diagnostics, preferences: env.preferences, account: env.account,
-                                     autoProcessPlan: { env.autoProcessPlan() })
+                                     autoProcessPlan: { env.autoProcessPlan() },
+                                     refreshAccount: { await env.refreshAccount() })
         case .trash: TrashView(env: env)
         case .assistant: AssistantSettingsView(preferences: env.preferences)
         case .corrections: CorrectionsView(env: env)
+        case .summaryTemplates: SummaryTemplatesView(templates: env.summaryTemplates)
         case .account:
             if let session = env.account {
                 AccountView(session: session) { account, deleted in

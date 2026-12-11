@@ -16,7 +16,9 @@ struct SettingsView: View {
     /// 录完自动整理 would use the 闻笺 account: confirm before turning it on (§7.3b).
     @State private var confirmingAutoProcess = false
     /// What 录完自动整理 would do now (`AppEnvironment.autoProcessPlan`), read when the page shows.
-    var autoProcessPlan: () -> (text: String, needsSpeechPermission: Bool) = { ("", false) }
+    var autoProcessPlan: () -> AutoProcessPlan = { AutoProcessPlan() }
+    /// Reads the account's sign-in again, so the plan follows a sign-in or sign-out elsewhere.
+    var refreshAccount: () async -> Void = {}
 
     var body: some View {
         List {
@@ -69,6 +71,12 @@ struct SettingsView: View {
             }
             .surfaceRows()
             Section {
+                NavigationLink("我的模板", value: Route.summaryTemplates)
+            } footer: {
+                Text("按自己的格式整理纪要：自己定栏目和要求，可以设为默认。只存在这部手机上。")
+            }
+            .surfaceRows()
+            Section {
                 NavigationLink("术语与人名", value: Route.corrections)
             } footer: {
                 Text("常用的术语和人名，以后转写时优先识别。核对文字稿里的标黄词、或长按一句改正听错的词，都会记在这里。")
@@ -110,6 +118,10 @@ struct SettingsView: View {
                         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                     }
                 }
+                // Signed in again (or as another account) since it was agreed to: §7.3b asks again.
+                if preferences.autoProcessEnabled, autoProcessPlan().needsAccountConsent {
+                    Button("确认用闻笺账号自动整理") { confirmingAutoProcess = true }
+                }
             } footer: {
                 // On: what it will actually do now, so a skipped step is never silent (#153).
                 Text(preferences.autoProcessEnabled
@@ -137,6 +149,7 @@ struct SettingsView: View {
         // Notifications turned off in system Settings: the switch follows, instead of showing
         // a promise the system no longer keeps (#85).
         .task {
+            await refreshAccount()
             if let account {
                 let user = await account.user
                 accountName = user?.displayName ?? "未登录"

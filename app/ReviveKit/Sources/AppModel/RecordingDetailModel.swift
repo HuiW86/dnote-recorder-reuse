@@ -79,6 +79,7 @@ public final class RecordingDetailModel {
     @ObservationIgnored private let summarizer: Summarizer
     @ObservationIgnored private let polisher: Polisher
     @ObservationIgnored private let termCorrector: TermCorrector
+    @ObservationIgnored private let chapterMaker: ChapterMaker
     @ObservationIgnored private let grader: WordGrader
     @ObservationIgnored private let log = Logger(subsystem: "revive", category: "Detail")
 
@@ -100,20 +101,84 @@ public final class RecordingDetailModel {
         self.polisher = polisher ?? Polisher(client: summarizer.client)
         self.termCorrector = termCorrector ?? TermCorrector(client: summarizer.client)
         grader = WordGrader(client: summarizer.client)
+        chapterMaker = ChapterMaker(client: summarizer.client)
         self.jobs = jobs
         self.diagnostics = diagnostics
         transcript = try? library.transcript(recordingId: recordingId)
         summary = try? library.summary(recordingId: recordingId)
         wordList = try? library.wordList(recordingId: recordingId)
+        chapterList = try? library.chapterList(recordingId: recordingId)
         recording = try? library.recording(id: recordingId)
         reviewFlags = (try? library.reviewFlags(recordingId: recordingId)) ?? []
         deviceNames = Dictionary(((try? library.pairedDevices()) ?? []).map { ($0.id, $0.name) },
                                  uniquingKeysWith: { a, _ in a })
         if let recording {
             marks = (try? library.playbackMarks(for: recording)) ?? []
+            notes = (try? library.notes(for: recording)) ?? []
             // A text-only recording (features.md E2) has no audio to miss.
             audioMissing = recording.hasAudio
                 && !FileManager.default.fileExists(atPath: library.store.url(forAudioPath: recording.audioPath).path)
+        }
+    }
+
+    // MARK: - 笔记 (features.md I1)
+
+    /// Text and photo notes of this recording, by position.
+    public private(set) var notes: [RecordingNote] = []
+    /// The note deleted last, for 「撤销」.
+    @ObservationIgnored private var trashedNote: RecordingNote?
+
+    /// 「记一笔」 while listening: at `atMs`, the playback position when the user tapped 记一笔
+    /// (the current one when nil; the start when nothing plays).
+    @discardableResult
+    public func addNote(text: String, photo: Data? = nil, atMs: Int? = nil) -> Bool {
+        guard let recording else { return false }
+        let offset = atMs ?? Int((currentTime * 1000).rounded())
+        do {
+            guard try library.addNote(sourceKey: NoteSource.recording(recording.id), offsetMs: offset, text: text,
+                                      photo: photo) != nil else { return false }
+            notes = try library.notes(for: recording)
+            return true
+        } catch {
+            toast = Toast("笔记没有存上，请重试")
+            return false
+        }
+    }
+
+    /// Deletes a note; the toast offers 「撤销」 (`undoNoteDeletion`). Gone for good after 30 days.
+    public func deleteNote(_ note: RecordingNote) {
+        guard let recording else { return }
+        do {
+            try library.trashNote(id: note.id)
+            trashedNote = note
+            notes = try library.notes(for: recording)
+            toast = Toast("已删除笔记", action: "撤销")
+        } catch {
+            toast = Toast("删除失败，请重试")
+        }
+    }
+
+    /// Brings back the note deleted last.
+    public func undoNoteDeletion() {
+        guard let note = trashedNote, let recording else { return }
+        trashedNote = nil
+        try? library.restoreNote(id: note.id)
+        notes = (try? library.notes(for: recording)) ?? notes
+    }
+
+    public func play(note: RecordingNote) {
+        stopLoop()
+        play(fromMs: note.offsetMs)
+    }
+
+    public func photoURL(of note: RecordingNote) -> URL? { library.photoURL(of: note) }
+
+    /// Text notes for the summary request, each led by its time (features.md I1); a photo
+    /// counts by its caption only, as 「（照片）」 when it has none. Photos are not sent.
+    var notesForSummary: [String] {
+        notes.map { note in
+            let text = note.text.isEmpty ? "（照片）" : (note.photoFile == nil ? note.text : note.text + "（照片）")
+            return "[\(RecordingText.clock(seconds: note.offsetMs / 1000))] \(text)"
         }
     }
 
@@ -290,6 +355,32 @@ public final class RecordingDetailModel {
         }
     }
 
+    // MARK: - 整理最新一条 (features.md X24)
+
+    /// Set by `organize()` while the transcript it asked for is being made.
+    public private(set) var organizing = false
+
+    /// 「整理最新一条」 from Shortcuts or Siri: transcribe if there is no transcript, then make
+    /// the summary, through the same paths and prompts as the buttons (§7.3b), so anything that
+    /// needs the user's yes is asked on this page, never sent quietly.
+    public func organize() {
+        if transcript == nil {
+            organizing = true
+            transcribe()
+        } else if summary == nil {
+            summarize()
+        } else {
+            toast = Toast(ShortcutPlan.alreadySummarizedText)
+        }
+    }
+
+    /// The page calls this when the transcript changes: the summary `organize()` waits for.
+    public func transcriptChanged() {
+        guard organizing, transcript != nil else { return }
+        organizing = false
+        if summary == nil, canSummarize { summarize() }
+    }
+
     // MARK: - Doing it again (#153)
 
     /// Something done again that would replace work of the user's: asked about first.
@@ -298,6 +389,8 @@ public final class RecordingDetailModel {
         case transcript(choosing: Bool)
         /// Make the summary again, with this scene or the one the model picks.
         case summary(RecordingScene?)
+        /// Make the summary again with a template of 我的模板 (features.md X26).
+        case summaryWithTemplate(Assistant.SummaryTemplate)
     }
 
     /// Waiting for the user's yes in a confirmation; nil when nothing is.
@@ -327,12 +420,22 @@ public final class RecordingDetailModel {
         }
     }
 
+    /// 「用模板重新生成纪要」 (features.md X26): as above, with a template of 我的模板.
+    public func summarizeAgain(template: Assistant.SummaryTemplate) {
+        reloadSummary()
+        if summary?.todos.contains(where: \.done) == true {
+            replacementToConfirm = .summaryWithTemplate(template)
+        } else {
+            summarize(template: template)
+        }
+    }
+
     /// The confirmation's wording for `replacementToConfirm`.
     public var replacementText: (title: String, message: String, button: String)? {
         switch replacementToConfirm {
         case .transcript?:
             ("重新转写？", "你改过的句子和润色过的文字会被新文字稿替换，录音本身不受影响。", "重新转写")
-        case .summary?:
+        case .summary?, .summaryWithTemplate?:
             ("重新生成纪要？", "当前纪要会被新纪要替换，勾掉的待办会重新出现。录音和文字稿不受影响。", "重新生成")
         case nil:
             nil
@@ -346,6 +449,7 @@ public final class RecordingDetailModel {
         switch replacement {
         case .transcript(let choosing): choosing ? chooseTranscriptionPath() : transcribe()
         case .summary(let scene): summarize(scene: scene)
+        case .summaryWithTemplate(let template): summarize(template: template)
         }
     }
 
@@ -450,12 +554,14 @@ public final class RecordingDetailModel {
             }
             transcribe(with: transcriber, path: path, language: "zh-CN")
         case .summarize:
-            summarize(scene: pendingScene, path: path)
+            summarize(scene: pendingScene, template: pendingTemplate, path: path)
         }
     }
 
     /// The scene asked for when the summary had to wait for a prompt (「按场景重新生成」).
     @ObservationIgnored private var pendingScene: RecordingScene?
+    /// The template asked for when the summary had to wait for a prompt (features.md X26).
+    @ObservationIgnored private var pendingTemplate: Assistant.SummaryTemplate?
     /// The stored transcript when the user asked to transcribe (#153); the result replaces only it.
     @ObservationIgnored private var transcriptAsked: Transcript??
     /// The stored summary when the user asked for one (#153); the result replaces only it.
@@ -558,19 +664,41 @@ public final class RecordingDetailModel {
     /// model choose. The summary's title becomes the recording's unless the user renamed it or
     /// turned 生成纪要时自动更新名称 off (G1).
     public func summarize(scene: RecordingScene? = nil) {
+        summarize(scene: scene, template: nil)
+    }
+
+    /// 生成纪要 with a template of 我的模板 (features.md X26).
+    public func summarize(template: Assistant.SummaryTemplate) {
+        summarize(scene: nil, template: template)
+    }
+
+    private func summarize(scene: RecordingScene?, template: Assistant.SummaryTemplate?) {
         guard paths != nil else {
-            summarize(scene: scene, path: .ownService)
+            summarize(scene: scene, template: template, path: .ownService)
             return
         }
         pendingScene = scene
+        pendingTemplate = template
         summaryAsked = .some(try? library.summary(recordingId: recordingId))
         route(.summarize) { situation in AIRoute.decide(.summarize, in: situation) }
     }
 
-    private func summarize(scene: RecordingScene?, path: AIPath) {
+    /// 我的模板 on this device; nil leaves summaries to the built-in scenes (features.md X26).
+    @ObservationIgnored public var templates: SummaryTemplates?
+
+    /// The templates 「用模板生成纪要」 offers.
+    public var userTemplates: [Assistant.SummaryTemplate] { templates?.templates ?? [] }
+
+    private func summarize(scene: RecordingScene?, template: Assistant.SummaryTemplate?, path: AIPath) {
         pendingScene = nil
+        pendingTemplate = nil
+        // Nothing picked: the default template, or the ones the model may pick on its own.
+        let automatic = scene == nil && template == nil ? templates?.automatic : nil
+        let chosen = template ?? automatic?.template
+        let candidates = automatic?.candidates ?? []
         if path == .account {
-            summarizeWithAccount(scene: scene)
+            // The server knows only the built-in scenes for now: the template's scene goes.
+            summarizeWithAccount(scene: chosen?.scene ?? scene)
             return
         }
         guard let transcript, let recording, let config = assistant?.current(),
@@ -587,6 +715,7 @@ public final class RecordingDetailModel {
             do {
                 let draft = try await summarizer.summarize(
                     transcript: material, durationMs: recording.durationMs, config: config, fixedScene: scene,
+                    template: chosen, candidates: candidates, notes: notesForSummary,
                     progress: { [weak self] progress in
                         Task { @MainActor in
                             guard let self, self.summaryRun == run, self.summaryStartedAt != nil else { return }
@@ -602,6 +731,7 @@ public final class RecordingDetailModel {
                 summary = stored
                 reloadReviewFlags()
                 applySummaryTitle(stored)
+                makeChaptersAfterSummary()
             } catch let error as AssistantError {
                 toast = Toast(AssistantSettingsModel.text(for: error))
             } catch is CancellationError {
@@ -696,6 +826,7 @@ public final class RecordingDetailModel {
                     self.recording = titled
                     // It may have replaced a title the user typed: one tap puts it back.
                     titleBeforeRetitle = (replaced.title, replaced.source, titled.title)
+                    trashedNote = nil
                     toast = Toast("已换成「\(titled.title)」", action: "撤销")
                 }
             } catch let error as AssistantError {
@@ -710,6 +841,16 @@ public final class RecordingDetailModel {
 
     /// The title 让 AI 重新起标题 replaced, until "撤销" puts it back.
     @ObservationIgnored private var titleBeforeRetitle: (title: String, source: Recording.TitleSource?, aiTitle: String)?
+
+    /// 「撤销」 on this page's toast: the note deleted last, unless 让 AI 重新起标题 came after it;
+    /// then the title it replaced.
+    public func undoLastToast() {
+        if trashedNote != nil {
+            undoNoteDeletion()
+        } else {
+            undoRetitle()
+        }
+    }
 
     /// "撤销" on the toast after 让 AI 重新起标题: the earlier title comes back as it was.
     public func undoRetitle() {
@@ -1087,6 +1228,73 @@ public final class RecordingDetailModel {
         }
     }
 
+    // MARK: - 章节速览 (features.md X27)
+
+    /// The chapters stored for this recording, current or not.
+    public private(set) var chapterList: ChapterList?
+    public private(set) var isMakingChapters = false
+
+    /// Recordings at least this long get chapters right after their summary (own service only).
+    public static let autoChapterMinimumMs = 10 * 60 * 1000
+
+    /// The chapters made from the transcript as it is now; nil when there are none or they were
+    /// made from an earlier version (transcribed again, polished, restored).
+    public var chapters: [RecordingChapter]? {
+        guard let chapterList, let transcript, chapterList.isCurrent(for: transcript),
+              !chapterList.chapters.isEmpty else { return nil }
+        return chapterList.chapters
+    }
+
+    /// Chapters exist but the transcript changed since: 「重新分章」 instead of 「生成章节」.
+    public var chaptersAreStale: Bool {
+        guard let chapterList, let transcript else { return false }
+        return !chapterList.isCurrent(for: transcript)
+    }
+
+    /// 「生成章节」 needs a transcript of more than one line and the user's service.
+    public var canMakeChapters: Bool {
+        (transcript?.segments.count ?? 0) > 1 && assistant?.current() != nil && !isMakingChapters
+    }
+
+    /// Sends the transcript's lines (text only) to the user's service and keeps the chapters,
+    /// replacing earlier ones. The summary is not touched (「只补章节」).
+    public func makeChapters(quietly: Bool = false) {
+        guard let transcript, transcript.segments.count > 1, let config = assistant?.current(),
+              !isMakingChapters else { return }
+        isMakingChapters = true
+        Task {
+            defer { isMakingChapters = false }
+            do {
+                let made = try await chapterMaker.chapters(of: transcript.segments, config: config)
+                // The text may have changed while the request ran: keep the version it was made from.
+                let list = ChapterList(recordingId: recordingId, chapters: made,
+                                       transcriptGeneration: transcript.generation, model: config.model)
+                try library.saveChapterList(list)
+                chapterList = list
+                if !quietly { toast = Toast("分成了 \(made.count) 章") }
+            } catch let error as AssistantError {
+                if !quietly { toast = Toast(AssistantSettingsModel.text(for: error)) }
+            } catch is CancellationError {
+                // Left the page.
+            } catch {
+                if !quietly { toast = Toast("生成章节失败，请重试") }
+            }
+        }
+    }
+
+    /// Plays from where a chapter starts.
+    public func play(chapter: RecordingChapter) {
+        stopLoop()
+        play(fromMs: chapter.startMs)
+    }
+
+    /// After a summary from the user's service: a long recording without current chapters gets
+    /// them too, without a toast either way.
+    private func makeChaptersAfterSummary() {
+        guard let recording, recording.durationMs >= Self.autoChapterMinimumMs, chapters == nil else { return }
+        makeChapters(quietly: true)
+    }
+
     // MARK: - 单词分级 (features.md X20)
 
     /// The graded words of this recording, once made.
@@ -1451,6 +1659,21 @@ public final class RecordingDetailModel {
         return nil
     }
 
+    /// 「加到提醒事项和日历」 (features.md X28): the summary's to-dos, one reminder each.
+    public var reminderDrafts: [ReminderDraft] {
+        guard let summary, let recording else { return [] }
+        return TodoHandoff.reminders(summary: summary, recording: recording, title: title)
+    }
+
+    /// The dates the summary mentions, one calendar event each.
+    public var eventDrafts: [EventDraft] {
+        guard let summary, let recording else { return [] }
+        return TodoHandoff.events(summary: summary, recording: recording, title: title)
+    }
+
+    /// There is a to-do or a dated line to hand over.
+    public var canHandOffTodos: Bool { !(summary?.todos.isEmpty ?? true) || !eventDrafts.isEmpty }
+
     /// Summary and transcript can be shared as Markdown (features.md J1).
     public var canExportMarkdown: Bool { summary != nil || transcript != nil }
 
@@ -1458,7 +1681,7 @@ public final class RecordingDetailModel {
     public func exportMarkdown() -> URL? {
         guard let recording else { return nil }
         let text = MarkdownExport.markdown(title: title, recording: recording, sceneName: sceneName,
-                                           summary: summary, transcript: transcript)
+                                           summary: summary, transcript: transcript, chapters: chapters ?? [])
         return writeExport(Data(text.utf8), fileExtension: "md")
     }
 
@@ -1467,7 +1690,7 @@ public final class RecordingDetailModel {
     public func exportPDF() -> URL? {
         guard let recording else { return nil }
         let data = PDFExport.pdf(title: title, recording: recording, sceneName: sceneName,
-                                 summary: summary, transcript: transcript)
+                                 summary: summary, transcript: transcript, chapters: chapters ?? [])
         guard !data.isEmpty else {
             toast = Toast("导出失败，请重试")
             return nil
@@ -1480,7 +1703,7 @@ public final class RecordingDetailModel {
     public func exportDOCX() -> URL? {
         guard let recording else { return nil }
         let data = DOCXExport.docx(title: title, recording: recording, sceneName: sceneName,
-                                   summary: summary, transcript: transcript)
+                                   summary: summary, transcript: transcript, chapters: chapters ?? [])
         return writeExport(data, fileExtension: "docx")
     }
 

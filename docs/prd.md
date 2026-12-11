@@ -33,6 +33,7 @@
 - **M1 各层不引用任何网络库**。M2 的同步与 AI 模块单独成层，只读写 Library，不被设备层调用（`CLAUDE.md` 硬规则 3）。
 - 联网的模块目前有三个，都不在上图里，只由 AppModel 的相应页面和 App 目标引用，设备和离线模块不能引用（`scripts/check-m1-rules.sh`）：`Assistant`（用户自配 AI 服务，X11）、`LinkImport`（从播客链接下载音频，X12；只用 Foundation，不依赖其他模块，下载完由 AppModel 交给 Player 的 `AudioImporter` 和 Library 存入，来源记为 `import`，不改数据模型）和 `Account`（闻笺账号，K1；只用 Foundation，钥匙串在有 Security 的平台上用，不依赖其他模块；它的页面状态 `AccountModel` 也放在这个模块里，好在 Linux 上测，App 目标直接引用；2026-11-27 起 AppModel 的 `AccountAI` 也引用它，把闻笺账号这条路接到录音库上，§5.14）。
 - 转写和纪要走哪条路（本机、你的 AI 服务、闻笺账号）的规则在 `AIRoute`（`product-spec.md` §7.3b）：只用 Foundation，不联网，不依赖其他模块，只给出决定（直接用、先确认、先登录、去设置、让用户选），由 AppModel 按当时的情况（`AISituation`）调用。
+- 实时活动显示什么在 `LiveStatus`（X25）：只用 Foundation，不联网，不依赖其他模块；App 和小组件扩展 ReviveWidgets 都链接它，扩展不链接其他模块。
 - 读写录音库给 AI 助手用的 `LibraryTools`（X19）和命令行 `revive` 只依赖 Library（`revive` 在 Mac 上另依赖 Player 转换音频），和 M1 模块一样不联网（`scripts/check-m1-rules.sh`）。`revive` 在另一个进程里打开 Mac 版的录音库（`AppDatabase.existing`，写锁最多等 5 秒），只新增录音，不改不删；库被更新的版本迁移过时只读（`isNewerThanThisBuild`）。
 - 协议细节（命令字、帧格式、JSON 字段）只出现在 CardProtocol，上层只看到 Swift 类型。固件版本差异也在这一层处理。
 - 协议层从 `ios-prototype/Sources/DNoteProtocol.swift` 起步，原型的单元测试和样本一并迁移。
@@ -332,13 +333,15 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
 | `recording_id` | UUID PK FK | — |
 | `engine` | TEXT | 谁生成的；本机识别为 `on-device` |
 | `language` | TEXT | 如 `zh-CN` |
-| `segments` | TEXT（JSON） | 每句 `{startMs, text}`；润色后是润色过的文字 |
+| `segments` | TEXT（JSON） | 每句 `{startMs, text, speaker?}`；润色后是润色过的文字。`speaker`（X30，ADR-016）是发言人编号，0 是文字稿里第一个说话的人，没区分发言人时不写这个键，所以旧数据不用迁移；重新区分时整体替换 |
 | `created_at` | DATETIME | — |
 | `original_segments` | TEXT（JSON），可空 | 逐句润色（#75，迁移 `v12`）前的原文，句数和时间与 `segments` 相同；从没润色过为空。再次润色保留第一次的原文；「恢复原文」把它写回 `segments` 并清空 |
 
 逐句润色把每句的文字（只发文字，不发音频）分批发给用户自配的 AI 服务，每批 40 句，回复的句数必须相同；对不上的那一批保持原文，全部对不上才报错。润色后改一句只改润色后的文字，恢复原文时这些修改一并丢弃。
 
 本机转写在 `Transcription` 模块里，用系统语音识别并强制离线（`requiresOnDeviceRecognition`），不联网，纳入 `scripts/check-m1-rules.sh` 的检查。设置里的开关默认关闭，质量由 #67 测量后再决定是否默认打开。
+
+发言人区分（X30，ADR-016）在 `Diarization` 模块里：FluidAudio 的离线流程对整段录音分出声音，`SpeakerAligner`（`Transcription`）按时间对到每句，`RecordingLibrary.saveSpeakers` 写进 `segments` 的 `speaker`，只在文字稿版本号没变时写，不改版本号。分离时不联网；模型（Application Support/SpeakerModels）只在用户点下载时由 `SpeakerModelDownload.swift` 取，`scripts/check-m1-rules.sh` 检查别处不能打开联网。
 
 ### 5.7 M1.5 对已有字段的使用
 
@@ -574,6 +577,56 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
   - 只校验不能为空，不限长度；
   - 新词条和新错写的 `source = imported`，`asr_hint = true`，`force_replace = false`。
 - 导出不带计数、来源和开关。
+
+### 5.18 我的模板（自定义纪要模板，X26，#218）
+
+**状态**：模板、存储、导入导出和提示词已在 `Assistant` 模块实现（`SummaryTemplate`、`SummaryTemplateBook`、`Summarizer.systemPrompt(template:…)`）；界面和闻笺账号那条路另做。
+
+只存在这部手机上，不进数据库：App 在录音库旁边存一个 JSON 文件，导出的文件是同一个格式（不带默认模板）。
+
+- 文件：`{"format": "wenjian-summary-templates", "version": 1, "defaultTemplateId": "…", "templates": [{"id": "…", "name": "…", "scene": "meeting", "useWhen": "…", "headings": ["…"], "instructions": "…", "createdAt": "ISO 8601", "updatedAt": "ISO 8601"}]}`；`format` 不对报「这不是闻笺的模板文件」，`version` 比 App 新报「请先升级」。
+- 字段：
+  - `name` 最长 16 字，`useWhen`（适用场合）最长 60 字，`instructions`（补充要求）最长 300 字，栏目 1～8 个、每个最长 20 字；换行在单行字段里改成空格，空栏目丢掉；没有名字或没有栏目不能保存。
+  - `scene` 是它代表的内置场景：存进 `summary.scene` 的就是它，后端和关键词兜底也只看它。
+  - 最多 50 个模板。
+- 用法：
+  - 用户选了模板：提示词在原有的场景提示词后面加一段，栏目和补充要求以模板为准，补充要求不能让模型写原文没有的内容；
+  - 没选、自动判断场景时：写了适用场合的模板（最多 10 个）以 `t1`、`t2`… 的编号附在后面，模型回 `t1` 就用这个模板的场景和栏目；没写适用场合的模板只在手动选时用；
+  - 没有模板时提示词与后端逐字相同（`PromptFixtureTests` 不变）。
+- 导入是合并：同一个 `id` 只在文件里的 `updatedAt` 更新时替换，其余新增到满 50 个为止，不能用的跳过；不改默认模板。删除模板不改已生成的纪要；删掉的是默认模板时回到内置场景。
+
+### 5.19 `chapter_list`（章节速览，X27，迁移 `v21`，#219）
+
+每条录音最多一份，重新分章时整份替换；录音彻底删除时跟着删。
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| `recording_id` | TEXT 主键，外键 `recording(id)` 级联删除 | |
+| `chapters` | TEXT | JSON 数组：`[{"segmentIndex": 0, "startMs": 0, "title": "…", "summary": "…"}]`，按 `segmentIndex` 升序 |
+| `transcript_generation` | INTEGER | 生成章节时 `transcript.generation` 的值 |
+| `model` | TEXT | 用的模型 |
+| `created_at` | REAL | |
+
+- 只有 `transcript_generation` 等于当前文字稿的 `generation` 时才显示；文字稿重新转写、润色、恢复后旧章节不显示，界面提示重新分章，旧行不删。
+- 生成（`Assistant.ChapterMaker`）：只发文字稿各句的文字，每句前加 `[n]` 编号，不发时间和音频；总长超过 24,000 字或超过 600 句时把相邻句合并后再编号。模型回 `{"chapters":[{"start": n, "title": "…", "summary": "…"}]}`；编号越界的丢掉，按编号排序去重，最多 20 章，标题截到 30 字、摘要截到 200 字，第一章强制从第 0 句开始；一章都没有时报错。
+- 不改纪要提示词，所以与后端共用的样本（`PromptFixtureTests`）不变。
+
+### 5.20 `recording_note`（录音笔记，I1，迁移 `v22`，#221）
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| `id` | BLOB 主键 | UUID |
+| `source_key` | TEXT，有索引 | 属于哪条录音（见下） |
+| `offset_ms` | INTEGER | 录音里的位置 |
+| `text` | TEXT | 最长 500 字，可为空（只有照片） |
+| `photo_file` | TEXT，可空 | 录音库 `notes/` 下的文件名，JPEG，长边不超过 2048 像素 |
+| `created_at` | REAL | |
+| `trashed_at` | REAL，可空 | 用户删除的时间 |
+
+- `source_key`：卡录音中记的是 `card:<设备 id>:<卡文件名>`（同 `recording_mark`，录音同步进来后按卡文件找到）；手机录音中记的是 `phone:<开始时间毫秒>`，存进录音库时改成 `rec:<录音 id>`；在录音详情里记的是 `rec:<录音 id>`。
+- 只显示位置不超过录音时长、没删除的笔记，按位置排序。
+- 删除只记 `trashed_at`，可撤销；和录音一样 30 天后彻底删除，连同照片。录音彻底删除时它的笔记和照片一起删。
+- 生成纪要（用户自己的 AI 服务）时，文字笔记按「[时:分:秒] 内容」加在文字稿后面，作为提纲；只有照片的笔记写「（照片）」。照片不发送。没有笔记时请求与后端逐字相同。
 
 ## 6. App 错误码（M1）
 
