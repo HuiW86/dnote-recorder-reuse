@@ -102,7 +102,7 @@
 | X27 | 章节速览：带起始时间的章节标题与摘要，点章节跳播；有发言人时附各人要点；导出带章节（iPhone 已做：用户自配 AI 服务单独请求，P06 纪要页「章节」卡片，10 分钟以上的录音整理完纪要后自动分章，文字稿改过后提示重新分章，Markdown、PDF、Word 导出带章节；发言人要点等 X30，Mac 版界面与闻笺账号那条路未做） | M2 | P1 | in-progress | T-M2-61 | 长录音最常用的导航方式（通义听悟、讯飞听见）（#219） |
 | X28 | 待办加到「提醒事项」、提到的时间加到「日历」，逐条确认（iPhone 已做：P06 待办卡片和「分享」菜单打开「加到提醒事项和日历」，待办多选一次加入、备注带回到录音的 `wenjian://` 链接，日期按录音那天推算、用系统日历编辑页确认后保存；Mac 版未做） | M4 | P1 | in-progress | T-M2-62 | 待办离开闻笺才会被执行（钉钉、飞书同步到任务）；不联网（#220） |
 | X29 | 片段分享（选几句导出 M4A 和文字卡片图）与字幕导出（SRT、VTT） | M4 | P2 | planned | — | 分享一段话而不是整条录音（飞书妙记、Fireflies）（#222） |
-| X30 | 录完自动区分发言人（已做：评测工具 `client/diar_eval.py`，iPhone 文字稿每句的发言人编号，按时间对齐与发言占比的逻辑 `SpeakerAligner`。未做：接入 FluidAudio、改名与合并界面、账号路径）：本机声纹聚类对齐到任一转写路径的句子，改名可全库替换，显示发言占比 | M2 | P1 | in-progress | T-M2-63 | 已定方向「实时暂定、录完重算」的第二遍；ADR-016：本机 FluidAudio，账号路径用云端分离，评测见 `asr-evaluation.md` §9（#223） |
+| X30 | 录完自动区分发言人（已做：评测工具 `client/diar_eval.py`，iPhone 文字稿每句的发言人编号，按时间对齐与发言占比的逻辑 `SpeakerAligner`，本机分离模块 `Diarization`（FluidAudio 离线流程，模型按需下载）。未做：设置里的下载与开关、转写后自动跑、改名与合并界面、账号路径）：本机声纹聚类对齐到任一转写路径的句子，改名可全库替换，显示发言占比 | M2 | P1 | in-progress | T-M2-65 | 已定方向「实时暂定、录完重算」的第二遍；ADR-016：本机 FluidAudio，账号路径用云端分离，评测见 `asr-evaluation.md` §9（#223） |
 
 ## 4. 各里程碑汇总
 
@@ -239,3 +239,4 @@
 | 2026-12-10 | I1 iPhone：笔记表 `recording_note`（迁移 `v22`，`prd.md` §5.20），录音中按卡文件或手机录音的开始时间记，存进录音库后归到这条录音；卡录音页、手机录音页、录音详情都有「记一笔」（文字、拍照、相册，照片压到 2048 像素存在 `notes/`）；纪要页和文字稿页上方列出笔记，点一下跳播，左滑删除可撤销，30 天后随「最近删除」清掉；生成纪要时文字笔记加在文字稿后作为提纲（没有笔记时请求与后端逐字相同），照片不发送。新增相机权限。I1 改为 in-progress。测试 T-M2-65 | #221 |
 | 2026-12-10 | X30 选型 ADR-016（用户 2026-12-10 接受，门槛按 §9.4 建议值）：本机用 FluidAudio 离线分离，录完重算为正式结果，实时暂定只在 ≤ 4 人时用 Sortformer 流式；闻笺账号路径用云端分离；声纹算完即丢；`asr-evaluation.md` 新增 §9 发言人区分评测（句级归属、短句、人数误差、错并）。范围不变 | #223 |
 | 2026-12-10 | X30 第一片（没有界面）：`client/diar_eval.py` 按 `asr-evaluation.md` §9 打分；iPhone 文字稿每句加可空的 `speaker`（JSON 里没有时不写，旧数据不迁移），强制替换术语时保留；`Transcription` 新增 `SpeakerAligner`（每句取重叠最多的声音，按第一次说话的顺序编号，不到 30 秒的标待确认，发言占比合计 100）。X30 改为 in-progress | #223 |
+| 2026-12-10 | X30 第二片（没有界面）：新增 `Diarization` 模块，用 FluidAudio 0.18.6（只开 `Diarizer` 特性，ReviveKit 改为 tools 6.2）的离线流程分出发言人，`SpeakerAligner` 对到句子后由 `RecordingLibrary.saveSpeakers` 存回（不改文字和版本号，版本对不上不写）。分离时 FluidAudio 一律离线，只有 `SpeakerModelDownload.swift` 能在用户点下载时联网（`check-m1-rules.sh` 检查）；模型存在 Application Support/SpeakerModels。macOS 14 有系统 Core ML 缺陷会崩溃，Mac 版要 macOS 15 以上才能用。与 ADR-016 第 7 条的差别：模型下载先用 FluidAudio 自带的下载（HuggingFace 或 hf-mirror，按它锁定的提交号），没有魔搭源和我们自己的 SHA-256；在 Mac 上量出模型体积后，再定打包还是按需下载 | #223 |
