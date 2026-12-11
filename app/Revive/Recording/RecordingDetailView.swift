@@ -97,6 +97,10 @@ private struct RecordingDetailContent: View {
     @State private var reviewList: ReviewListRequest?
     @State private var afterReviewList: (() -> Void)?
     @State private var reviewing: ReviewSheetModel?
+    /// 分享这一段 (features.md X29): the line it starts at, and what was chosen in the sheet,
+    /// run once it has gone (a share sheet cannot open over another sheet).
+    @State private var clipStart: ClipStart?
+    @State private var afterClip: (() -> Void)?
 
     var body: some View {
         withSheets(withUpdates(withAlerts(page.toolbar { toolbarContent })))
@@ -245,6 +249,16 @@ private struct RecordingDetailContent: View {
             .sheet(item: $reviewing, onDismiss: { model.reloadReviewFlags() }) { sheet in
                 ReviewSheet(model: sheet)
             }
+            .sheet(item: $clipStart, onDismiss: {
+                guard let run = afterClip else { return }
+                afterClip = nil
+                run()
+            }) { start in
+                ClipSheet(model: model, first: start.index) { choice in
+                    afterClip = { shareClip(choice) }
+                    clipStart = nil
+                }
+            }
     }
 
     /// 「加到提醒事项和日历」 (features.md X28): text leaves the app, so open review items are
@@ -260,6 +274,24 @@ private struct RecordingDetailContent: View {
             reviewList = ReviewListRequest(kind: kind, run: action)
         } else {
             action()
+        }
+    }
+
+    /// 分享这一段 (features.md X29): audio needs no review; a picture or a copy is text leaving
+    /// the app, so it goes through the soft gate like the other text exports.
+    private func shareClip(_ choice: ClipChoice) {
+        switch choice.kind {
+        case .audio:
+            Task { shareURL = await model.exportClip(choice.clip) }
+        case .image:
+            outgoing(.export) {
+                documentExport.text(title: model.clipTitle(choice.clip), body: model.clipText(choice.clip), format: .png)
+            }
+        case .copy:
+            outgoing(.copy) {
+                UIPasteboard.general.string = model.clipText(choice.clip)
+                model.toast = Toast("已拷贝这一段")
+            }
         }
     }
 
@@ -327,6 +359,20 @@ private struct RecordingDetailContent: View {
                 }
                 Button("纪要和文字稿（Word）", systemImage: "doc.text.fill") {
                     outgoing(.export) { shareURL = model.exportDOCX() }
+                }
+            }
+            if model.canExportSubtitles {
+                // 字幕 (features.md X29): for 剪映、Final Cut and video players.
+                Button("字幕（SRT，剪映等剪辑软件）", systemImage: "captions.bubble") {
+                    outgoing(.export) { shareURL = model.exportSubtitles(vtt: false, speakers: false) }
+                }
+                Button("字幕（WebVTT，网页播放器）", systemImage: "captions.bubble.fill") {
+                    outgoing(.export) { shareURL = model.exportSubtitles(vtt: true, speakers: false) }
+                }
+                if model.transcriptHasSpeakers {
+                    Button("字幕（SRT，带发言人）", systemImage: "person.2.wave.2") {
+                        outgoing(.export) { shareURL = model.exportSubtitles(vtt: false, speakers: true) }
+                    }
                 }
             }
             if model.canExportMindMap {
@@ -1132,7 +1178,8 @@ extension RecordingDetailContent {
                                   flags: marks.flags(in: .line(index)),
                                   text: marks(segment.text, .line(index), links: false),
                                   review: { openReview($0) },
-                                  edit: { lineText = segment.text; editingLine = index })
+                                  edit: { lineText = segment.text; editingLine = index },
+                                  shareClip: { clipStart = ClipStart(index: index) })
                     .id(TranscriptLineID(index: index))
                     .listRowBackground(playing ? Theme.accentWash : Color.clear)
             }
@@ -1249,6 +1296,8 @@ private struct TranscriptLineRow: View {
     let review: (ReviewFlag) -> Void
     /// 修改这一句.
     let edit: () -> Void
+    /// 分享这一段 (features.md X29), from this line.
+    let shareClip: () -> Void
 
     private var looping: Bool { index == model.loopingIndex }
 
@@ -1268,6 +1317,10 @@ private struct TranscriptLineRow: View {
             .accessibilityAction(named: "修改这一句") {
                 guard !model.isPolishing else { return }
                 edit()
+            }
+            .accessibilityAction(named: "分享这一段") {
+                guard model.hasAudio else { return }
+                shareClip()
             }
     }
 
@@ -1325,6 +1378,83 @@ private struct TranscriptLineRow: View {
         if !model.isPolishing {
             Button("修改这一句", systemImage: "pencil", action: edit)
         }
+        if model.hasAudio, !model.audioMissing {
+            Button("分享这一段…", systemImage: "scissors", action: shareClip)
+        }
+    }
+}
+
+/// The line 分享这一段 starts at.
+private struct ClipStart: Identifiable {
+    let index: Int
+    var id: Int { index }
+}
+
+/// What 分享这一段 hands back: the clip and how to share it.
+private struct ClipChoice {
+    enum Kind { case audio, image, copy }
+    let clip: TranscriptClip
+    let kind: Kind
+}
+
+/// 分享这一段 (features.md X29, product-spec.md P06): pick the last line, see the clip, then
+/// share it as audio, as a picture of its lines, or copy them.
+private struct ClipSheet: View {
+    let model: RecordingDetailModel
+    let first: Int
+    let choose: (ClipChoice) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var last: Int
+
+    init(model: RecordingDetailModel, first: Int, choose: @escaping (ClipChoice) -> Void) {
+        self.model = model
+        self.first = first
+        self.choose = choose
+        _last = State(initialValue: first)
+    }
+
+    private var segments: [TranscriptSegment] { model.transcript?.segments ?? [] }
+    private var clip: TranscriptClip? { model.clip(first: first, last: last) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("到哪一句", selection: $last) {
+                        ForEach(Array(segments.indices.dropFirst(first).prefix(60)), id: \.self) { index in
+                            Text("\(model.timeText(segments[index]))  \(segments[index].text)")
+                                .lineLimit(1)
+                                .tag(index)
+                        }
+                    }
+                    .pickerStyle(.navigationLink)
+                    if let clip {
+                        LabeledContent("时长", value: RecordingText.clock(seconds: (clip.endMs - clip.startMs + 999) / 1000))
+                    }
+                } footer: {
+                    Text("从「\(segments.indices.contains(first) ? segments[first].text : "")」开始，最多选 60 句。")
+                }
+                if let clip {
+                    Section("内容") {
+                        Text(model.clipText(clip))
+                            .font(.callout)
+                            .foregroundStyle(Theme.ink)
+                            .textSelection(.enabled)
+                    }
+                    Section {
+                        Button("分享音频（M4A）", systemImage: "waveform") { choose(ClipChoice(clip: clip, kind: .audio)) }
+                        Button("分享成图片", systemImage: "photo") { choose(ClipChoice(clip: clip, kind: .image)) }
+                        Button("拷贝文字", systemImage: "doc.on.doc") { choose(ClipChoice(clip: clip, kind: .copy)) }
+                    }
+                }
+            }
+            .navigationTitle("分享这一段")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 
