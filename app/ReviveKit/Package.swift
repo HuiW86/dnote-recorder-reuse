@@ -55,7 +55,8 @@ let package = Package(
         // extension, offline like the M1 modules (scripts/check-m1-rules.sh).
         .target(name: "LiveStatus"),
         .target(name: "AppModel", dependencies: ["MeetingDocuments", "CardLink", "CardService", "Library", "SyncEngine", "Player", "Glossary",
-                                                 "Transcription", "Assistant", "LinkImport", "Account", "AIRoute"]),
+                                                 "Transcription", "Assistant", "LinkImport", "Account", "AIRoute",
+                                                 "Diarization"]),
         // Summaries through a service the user configures (features.md X11, G1; ADR-009). The one
         // module allowed to use the network: no device module may depend on it (CLAUDE.md rule 3).
         .target(name: "Assistant", dependencies: ["Library", "Player", "Transcription", "Glossary"]),

@@ -89,7 +89,7 @@ public enum SpeakerDiarizer {
     @discardableResult
     public static func label(_ recording: Recording, library: RecordingLibrary, expectedSpeakers: Int? = nil,
                              modelsDirectory: URL = SpeakerModels.directory) async throws -> SpeakerAligner.Result? {
-        guard let transcript = try library.transcript(recordingId: recording.id) else { return nil }
+        guard try library.transcript(recordingId: recording.id) != nil else { return nil }
         let audio: URL
         do {
             audio = try await RecordingExporter.decodedPCM(for: recording, library: library)
@@ -99,6 +99,9 @@ public enum SpeakerDiarizer {
             throw DiarizationError.failed(String(describing: error))
         }
         let found = try await turns(in: audio, expectedSpeakers: expectedSpeakers, modelsDirectory: modelsDirectory)
+        // Read again: a term check or a hand fix may have changed the text meanwhile. Only the
+        // start times matter here, and those do not change with the text.
+        guard let transcript = try library.transcript(recordingId: recording.id) else { return nil }
         let result = SpeakerAligner.align(transcript.segments, turns: found, durationMs: recording.durationMs)
         guard try library.saveSpeakers(recordingId: recording.id, generation: transcript.generation,
                                        speakers: result.segments.map(\.speaker)) != nil else { return nil }

@@ -1126,15 +1126,50 @@ extension RecordingDetailContent {
     @ViewBuilder private var transcriptLines: some View {
         if let transcript = model.transcript {
             let marks = highlight
-            ForEach(Array(transcript.segments.enumerated()), id: \.offset) { index, segment in
+            let segments = transcript.segments
+            let tentative = model.hasSpeakers ? model.tentativeSpeakers : []
+            ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
                 let playing = index == playingLine
                 TranscriptLineRow(model: model, index: index, segment: segment, playing: playing,
+                                  speaker: speakerHeader(segments, at: index, tentative: tentative),
                                   flags: marks.flags(in: .line(index)),
                                   text: marks(segment.text, .line(index), links: false),
                                   review: { openReview($0) },
                                   edit: { lineText = segment.text; editingLine = index })
                     .id(TranscriptLineID(index: index))
                     .listRowBackground(playing ? Theme.accentWash : Color.clear)
+            }
+        }
+    }
+
+    /// 发言人 (features.md X30): named above a line only where the speaker changes; a speaker
+    /// with too little speech is 「待确认」 (ADR-016 decision 5).
+    private func speakerHeader(_ segments: [TranscriptSegment], at index: Int, tentative: Set<Int>) -> String? {
+        guard let speaker = segments[index].speaker,
+              index == 0 || segments[index - 1].speaker != speaker else { return nil }
+        let name = model.speakerName(speaker)
+        return tentative.contains(speaker) ? name + "（待确认）" : name
+    }
+
+    /// 区分发言人 or its progress, and 发言占比 once the speakers are on the transcript.
+    @ViewBuilder private var speakerControls: some View {
+        if model.isLabellingSpeakers {
+            HStack(spacing: 8) {
+                ProgressView()
+                Text("正在本机区分发言人").font(.subheadline).foregroundStyle(Theme.inkMuted)
+            }
+        } else if model.canLabelSpeakers {
+            Button(model.hasSpeakers ? "重新区分发言人" : "区分发言人", systemImage: "person.2") {
+                model.labelSpeakers()
+            }
+            .font(.subheadline)
+        }
+        if model.hasSpeakers, !model.isLabellingSpeakers {
+            let shares = model.speakerShares
+            if shares.count > 1 {
+                Text("发言占比：" + shares.map { "\($0.name) \($0.percent)%" }.joined(separator: "，"))
+                    .font(.caption)
+                    .foregroundStyle(Theme.inkMuted)
             }
         }
     }
@@ -1165,6 +1200,7 @@ extension RecordingDetailContent {
             Button("重新转写", systemImage: "arrow.clockwise") { model.transcribeAgain() }
                 .font(.subheadline)
         }
+        speakerControls
         // 检查术语 (X23): against the glossary, through the user's AI service.
         if model.isCheckingTerms {
             HStack(spacing: 8) {
@@ -1242,6 +1278,8 @@ private struct TranscriptLineRow: View {
     let index: Int
     let segment: TranscriptSegment
     let playing: Bool
+    /// 「发言人 N」 above the line where the speaker changes (features.md X30).
+    let speaker: String?
     /// Open review items in this line.
     let flags: [ReviewFlag]
     /// The line's text with its marks.
@@ -1272,12 +1310,18 @@ private struct TranscriptLineRow: View {
     }
 
     @ViewBuilder private var content: some View {
-        if flags.isEmpty {
+        if flags.isEmpty, speaker == nil {
             line
         } else {
             VStack(alignment: .leading, spacing: 8) {
+                if let speaker {
+                    Text(speaker)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.accent)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 line.buttonStyle(.borderless)
-                ReviewChips(flags: flags, open: review)
+                if !flags.isEmpty { ReviewChips(flags: flags, open: review) }
             }
         }
     }

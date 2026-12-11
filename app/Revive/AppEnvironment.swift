@@ -19,6 +19,8 @@ import Transcription
 @Observable
 final class AppEnvironment {
     let preferences = Preferences()
+    /// 发言人区分's models (features.md X30): fetched only from 设置, then used offline.
+    let speakerModels = SpeakerModelSetup()
     /// The user's AI service, read fresh each time (features.md X11): nil until an address and
     /// a model are saved. The key comes from the Keychain.
     let assistantConfig = AssistantConfigSource.saved()

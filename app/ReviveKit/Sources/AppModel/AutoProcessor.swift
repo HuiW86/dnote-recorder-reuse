@@ -1,5 +1,6 @@
 import AIRoute
 import Assistant
+import Diarization
 import Foundation
 import Glossary
 import Library
@@ -151,6 +152,7 @@ public final class AutoProcessor {
         if (try? library.transcript(recordingId: id)) == nil, recording.hasAudio {
             guard await transcribe(recording) else { return }
             if let stored = try? library.transcript(recordingId: id) { await checkTerms(stored) }
+            await labelSpeakers(recording)
         }
         guard (try? library.summary(recordingId: id)) == nil,
               let transcript = try? library.transcript(recordingId: id),
@@ -202,6 +204,18 @@ public final class AutoProcessor {
             }
         } catch {
             diagnostics?.add("auto", "term check failed: \(Self.describe(error))")
+        }
+    }
+
+    /// 转写后区分发言人 (X30), when turned on and the models are on this device. Logged only.
+    private func labelSpeakers(_ recording: Recording) async {
+        guard preferences.speakerLabelsEnabled, recording.hasAudio, SpeakerDiarizer.isSupportedSystem,
+              SpeakerModels.arePresent() else { return }
+        do {
+            let result = try await SpeakerDiarizer.label(recording, library: library)
+            diagnostics?.add("auto", "speakers: \(result?.speakingMs.count ?? 0)")
+        } catch {
+            diagnostics?.add("auto", "speakers failed: \(Self.describe(error))")
         }
     }
 

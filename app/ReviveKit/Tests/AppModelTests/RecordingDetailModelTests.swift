@@ -951,3 +951,26 @@ private final class HostReply: URLProtocol {
 
     override func stopLoading() {}
 }
+
+/// X30 (ADR-016): speakers stored on the lines are named, shared out and, with under 30 s of
+/// speech each, 「待确认」. Telling them apart needs the models, which tests do not download.
+@MainActor
+struct SpeakerLabelsTests {
+    @Test func namesSharesAndTentativeSpeakers() async throws {
+        let f = try await DetailFixture()
+        let plain = RecordingDetailModel(recordingId: f.recording.id, library: f.library, player: f.player)
+        #expect(!plain.hasSpeakers && plain.speakerShares.isEmpty && plain.tentativeSpeakers.isEmpty)
+
+        try f.library.saveTranscript(Transcript(recordingId: f.recording.id, engine: "test", language: "zh-CN",
+                                                segments: [TranscriptSegment(startMs: 0, text: "开始吧。", speaker: 0),
+                                                           TranscriptSegment(startMs: 500, text: "好的。", speaker: 1),
+                                                           TranscriptSegment(startMs: 1_500, text: "那就这样。", speaker: 0)],
+                                                createdAt: Date()))
+        let model = RecordingDetailModel(recordingId: f.recording.id, library: f.library, player: f.player)
+        #expect(model.hasSpeakers)
+        #expect(model.speakerName(0) == "发言人 1")
+        #expect(model.speakerShares.map(\.name) == ["发言人 1", "发言人 2"])
+        #expect(model.speakerShares.map(\.percent) == [50, 50])
+        #expect(model.tentativeSpeakers == [0, 1])
+    }
+}

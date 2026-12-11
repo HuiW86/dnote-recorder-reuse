@@ -88,6 +88,20 @@ public enum SpeakerAligner {
         return nearest?.voice
     }
 
+    /// How long each numbered speaker talks, read back from stored sentences (a sentence lasts
+    /// until the next one starts; the last until `durationMs`). Coarser than the diarizer's turns,
+    /// which are not stored, but enough for 「发言占比」 and 「待确认」 after the page is reopened.
+    public static func speakingMs(_ segments: [TranscriptSegment], durationMs: Int) -> [Int] {
+        let count = (segments.compactMap(\.speaker).max() ?? -1) + 1
+        var total = Array(repeating: 0, count: count)
+        for (i, segment) in segments.enumerated() {
+            guard let speaker = segment.speaker, speaker >= 0 else { continue }
+            let next = i + 1 < segments.count ? segments[i + 1].startMs : durationMs
+            total[speaker] += max(0, next - segment.startMs)
+        }
+        return total
+    }
+
     /// Share of all speech per speaker, in whole percent that add up to 100 (largest
     /// remainders); empty when nobody spoke. For 「发言占比」 (features.md X30).
     public static func shares(_ speakingMs: [Int]) -> [Int] {

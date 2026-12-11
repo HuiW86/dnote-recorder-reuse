@@ -64,6 +64,15 @@ struct SpeakerAlignerTests {
         #expect(result.tentative == [1])
     }
 
+    @Test func speakingTimeFromStoredSentences() {
+        let segments = [TranscriptSegment(startMs: 0, text: "a", speaker: 1),
+                        TranscriptSegment(startMs: 4_000, text: "b", speaker: 0),
+                        TranscriptSegment(startMs: 5_000, text: "c"),
+                        TranscriptSegment(startMs: 6_000, text: "d", speaker: 1)]
+        #expect(SpeakerAligner.speakingMs(segments, durationMs: 10_000) == [1_000, 8_000])
+        #expect(SpeakerAligner.speakingMs([TranscriptSegment(startMs: 0, text: "a")], durationMs: 5) == [])
+    }
+
     @Test func sharesAddUpToAHundred() {
         #expect(SpeakerAligner.shares([1, 1, 1]) == [34, 33, 33])
         #expect(SpeakerAligner.shares([8_000, 2_000]) == [80, 20])
