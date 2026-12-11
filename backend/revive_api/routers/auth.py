@@ -18,6 +18,7 @@ from ..accounts import (
     normalize_email,
     normalize_phone,
     revoke_all,
+    revoke_family,
     rotate,
     sign_in,
 )
@@ -170,7 +171,13 @@ async def refresh(body: RefreshIn, db: DB, run: Run) -> TokenOut:
 
 @router.post("/logout", status_code=204)
 async def logout(body: RefreshIn, db: DB, run: Run) -> Response:
-    token = await db.scalar(select(RefreshToken).where(RefreshToken.token_hash == sha256_hex(body.refresh_token)))
-    if token is not None and token.revoked_at is None:
-        token.revoked_at = run.clock.now()
+    """Ends the sign-in the token belongs to: every token of its family, also when this one was
+    already replaced (#150: the phone signs out with R1 while the answer that rotated it to R2
+    was lost). Locking the token's row waits for a refresh of it that is under way, so the
+    token that refresh hands out is revoked too."""
+    token = await db.scalar(
+        select(RefreshToken).where(RefreshToken.token_hash == sha256_hex(body.refresh_token)).with_for_update()
+    )
+    if token is not None:
+        await revoke_family(db, token.family_id, run.clock.now())
     return Response(status_code=204)

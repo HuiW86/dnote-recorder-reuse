@@ -108,11 +108,10 @@ public extension AIPaths {
         let situation: @MainActor (AIWork, Bool) async -> AISituation = { work, hasTranscript in
             var signedIn: Bool?
             if let account {
-                let user = await account.user
                 signedIn = await account.isSignedIn
                 // §7.3b: what was agreed to holds for that sign-in only. A sign-in that ended on
-                // its own, or another account, asks again.
-                preferences.keepAIConsents(for: signedIn == true ? user?.id : nil)
+                // its own, another login (even to the same account) or another account asks again.
+                preferences.keepAIConsents(for: await account.signIn)
             }
             let ownTranscription = TranscriberChoice.cloudConfig(preferences: preferences, assistant: assistant) != nil
             return AccountAI.situation(for: work, preferences: preferences, onDeviceSupported: onDeviceSupported(),

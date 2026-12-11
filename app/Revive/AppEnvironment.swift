@@ -40,9 +40,8 @@ final class AppEnvironment {
     /// under another sign-in, or none, are forgotten here (§7.3b).
     func refreshAccount() async {
         guard let account else { return }
-        let user = await account.user
-        preferences.keepAIConsents(for: user?.id)
-        accountSignedIn = user != nil
+        preferences.keepAIConsents(for: await account.signIn)
+        accountSignedIn = await account.isSignedIn
     }
 
     /// 录完自动整理's transcriber: the default way when it can be used now without asking

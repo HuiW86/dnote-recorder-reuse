@@ -25,7 +25,7 @@ public final class Preferences {
         static let autoProcessSince = "revive.autoProcessSince"
         static let defaultTranscriptionPath = "revive.ai.defaultTranscription"
         static let defaultSummaryPath = "revive.ai.defaultSummary"
-        static let aiConsentsAccount = "revive.ai.consentsAccount"
+        static let aiConsentsSignIn = "revive.ai.consentsSignIn"
         static let autoTranscriptionSkipped = "revive.ai.autoTranscriptionSkipped"
         static let earlierAIDefaultsAdopted = "revive.ai.earlierDefaultsAdopted"
         static func consent(_ consent: AIConsent) -> String { "revive.ai.consent.\(consent.rawValue)" }
@@ -257,13 +257,14 @@ public final class Preferences {
     /// skipping until the user chooses a 默认转写方式 (then `defaultTranscriptionPath` is set).
     public var autoTranscriptionSkippedBefore: Bool { defaults.bool(forKey: Key.autoTranscriptionSkipped) }
 
-    /// The consents belong to the account signed in when they were given: for any other account,
-    /// or none (a sign-in that ran out without 退出登录), they are forgotten.
-    public func keepAIConsents(for account: UUID?) {
-        let current = account?.uuidString
-        guard defaults.string(forKey: Key.aiConsentsAccount) != current else { return }
+    /// The consents belong to the sign-in they were given under (`AccountSession.signIn`): for
+    /// any other, or none, they are forgotten. Another login to the same account is another
+    /// sign-in, so a sign-in that ran out and was renewed by logging in again asks again (#150).
+    public func keepAIConsents(for signIn: UUID?) {
+        let current = signIn?.uuidString
+        guard defaults.string(forKey: Key.aiConsentsSignIn) != current else { return }
         forgetAIConsents()
-        defaults.set(current, forKey: Key.aiConsentsAccount)
+        defaults.set(current, forKey: Key.aiConsentsSignIn)
     }
 
     /// Once, on a phone that had the app before §7.3b: keeps the way it transcribed and

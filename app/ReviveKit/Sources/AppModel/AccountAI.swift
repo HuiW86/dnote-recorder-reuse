@@ -20,12 +20,13 @@ public struct LibraryServerIds: ServerRecordingIds {
 
     public func serverId(local: UUID, account: UUID) async throws -> ServerRecordingId? {
         try library.serverRecordingLink(recordingId: local, accountId: account)
-            .map { ServerRecordingId(id: $0.serverId, hasAudio: $0.hasAudio) }
+            .map { ServerRecordingId(id: $0.serverId, hasAudio: $0.hasAudio, textId: $0.textServerId) }
     }
 
     public func keep(_ server: ServerRecordingId, local: UUID, account: UUID) async throws {
         try library.saveServerRecordingLink(ServerRecordingLink(accountId: account, recordingId: local,
-                                                                serverId: server.id, hasAudio: server.hasAudio))
+                                                                serverId: server.id, hasAudio: server.hasAudio,
+                                                                textServerId: server.textId))
     }
 
     public func forget(local: UUID, account: UUID) async throws {
