@@ -345,7 +345,8 @@ public enum RecordingExporter {
     /// Reads `input` with the system reader and writes it to `target` with the settings made from
     /// the input's processing format; the file type follows `target`'s extension. Both files are
     /// closed, and the output finished, when this returns.
-    private static func transcode(_ input: URL, to target: URL,
+    /// `rangeMs` limits it to that part of the input (a clip, features.md X29).
+    private static func transcode(_ input: URL, to target: URL, rangeMs: Range<Int>? = nil,
                                   settings: (AVAudioFormat) -> [String: Any]) throws {
         do {
             let reader = try AVAudioFile(forReading: input)
@@ -355,13 +356,45 @@ public enum RecordingExporter {
             guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 16384) else {
                 throw PlayerError.cannotOpen
             }
-            while reader.framePosition < reader.length {
+            var stop = reader.length
+            if let rangeMs {
+                let frames = clipFrames(rangeMs, sampleRate: format.sampleRate, length: reader.length)
+                reader.framePosition = frames.lowerBound
+                stop = frames.upperBound
+            }
+            while reader.framePosition < stop {
                 try Task.checkCancellation()
-                try reader.read(into: buffer)
+                let left = AVAudioFrameCount(min(Int64(buffer.frameCapacity), stop - reader.framePosition))
+                try reader.read(into: buffer, frameCount: left)
                 if buffer.frameLength == 0 { break }
                 try writer.write(from: buffer)
             }
         }
+    }
+
+    /// The frames of `rangeMs` at `sampleRate`, within a file of `length` frames.
+    public static func clipFrames(_ rangeMs: Range<Int>, sampleRate: Double, length: AVAudioFramePosition)
+        -> Range<AVAudioFramePosition> {
+        let start = AVAudioFramePosition((Double(max(0, rangeMs.lowerBound)) / 1000 * sampleRate).rounded())
+        let end = AVAudioFramePosition((Double(max(0, rangeMs.upperBound)) / 1000 * sampleRate).rounded())
+        let lower = min(start, length)
+        return lower..<max(lower, min(end, length))
+    }
+
+    /// An AAC `.m4a` of part of a recording, for sharing a few lines (features.md X29). Decodes
+    /// the whole OGG first (reusing the decoded copy the player keeps), then encodes the range.
+    public static func exportClip(for recording: Recording, library: RecordingLibrary, rangeMs: Range<Int>,
+                                  title: String, in base: URL? = nil) async throws -> URL {
+        let source = try await decodedPCM(for: recording, library: library)
+        let dir = (base ?? FileManager.default.temporaryDirectory.appendingPathComponent("export", isDirectory: true))
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let target = dir.appendingPathComponent(fileName(for: title, fileExtension: "m4a"))
+        try transcode(source, to: target, rangeMs: rangeMs) { format in
+            [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: format.sampleRate,
+             AVNumberOfChannelsKey: Int(format.channelCount)]
+        }
+        return target
     }
 
     /// `2026-11-01 09:00` -> `2026-11-01 09.00.ogg`; characters file systems reject are replaced.

@@ -1707,6 +1707,55 @@ public final class RecordingDetailModel {
         return nil
     }
 
+    // MARK: - 片段与字幕 (features.md X29)
+
+    /// Lines `first...last` as a clip; nil without audio or a transcript.
+    public func clip(first: Int, last: Int) -> TranscriptClip? {
+        guard let recording, recording.hasAudio, let segments = transcript?.segments else { return nil }
+        return TranscriptClip.make(segments: segments, first: first, last: last, durationMs: recording.durationMs)
+    }
+
+    /// The clip's lines with their times, for the picture and the clipboard.
+    public func clipText(_ clip: TranscriptClip) -> String {
+        clip.text(of: transcript?.segments ?? [])
+    }
+
+    /// 「标题 · 00:12:05」: the clip's file and picture title.
+    public func clipTitle(_ clip: TranscriptClip) -> String {
+        "\(title) · \(RecordingText.clock(seconds: clip.startMs / 1000))"
+    }
+
+    /// A temporary `.m4a` of the clip for the share sheet; nil with a toast on failure.
+    public func exportClip(_ clip: TranscriptClip) async -> URL? {
+        guard let recording, recording.hasAudio, !isExporting else { return nil }
+        isExporting = true
+        defer { isExporting = false }
+        do {
+            return try await RecordingExporter.exportClip(for: recording, library: library,
+                                                          rangeMs: clip.startMs..<clip.endMs, title: "\(title) 片段")
+        } catch PlayerError.audioMissing {
+            audioMissing = true
+        } catch {
+            log.error("cannot export clip: \(String(describing: error), privacy: .public)")
+            toast = Toast("导出失败，请重试")
+        }
+        return nil
+    }
+
+    /// Subtitles need times: a transcript of a recording with audio.
+    public var canExportSubtitles: Bool { hasAudio && !(transcript?.segments.isEmpty ?? true) }
+
+    /// Some line says who spoke (features.md X30), so 「带发言人」 is offered.
+    public var transcriptHasSpeakers: Bool { Subtitles.hasSpeakers(transcript?.segments ?? []) }
+
+    /// A temporary `.srt` or `.vtt` of the whole transcript for the share sheet.
+    public func exportSubtitles(vtt: Bool, speakers: Bool) -> URL? {
+        guard let recording, let segments = transcript?.segments, !segments.isEmpty else { return nil }
+        let text = vtt ? Subtitles.vtt(segments, durationMs: recording.durationMs, speakers: speakers)
+            : Subtitles.srt(segments, durationMs: recording.durationMs, speakers: speakers)
+        return writeExport(Data(text.utf8), fileExtension: vtt ? "vtt" : "srt")
+    }
+
     /// "OGG" for a card recording, "M4A" for a phone one: what 「原始文件」 shares as it is
     /// stored (an imported OGG Opus stays OGG, anything else became M4A).
     public var originalFormat: String {
