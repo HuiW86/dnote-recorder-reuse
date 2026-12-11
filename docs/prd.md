@@ -341,6 +341,8 @@ bondId 不进数据库，存 Keychain，键为 `sn`。
 
 本机转写在 `Transcription` 模块里，用系统语音识别并强制离线（`requiresOnDeviceRecognition`），不联网，纳入 `scripts/check-m1-rules.sh` 的检查。设置里的开关默认关闭，质量由 #67 测量后再决定是否默认打开。
 
+发言人区分（X30，ADR-016）在 `Diarization` 模块里：FluidAudio 的离线流程对整段录音分出声音，`SpeakerAligner`（`Transcription`）按时间对到每句，`RecordingLibrary.saveSpeakers` 写进 `segments` 的 `speaker`，只在文字稿版本号没变时写，不改版本号。分离时不联网；模型（Application Support/SpeakerModels）只在用户点下载时由 `SpeakerModelDownload.swift` 取，`scripts/check-m1-rules.sh` 检查别处不能打开联网。
+
 ### 5.7 M1.5 对已有字段的使用
 
 - `recording.trashed_at`（`v1` 已预留）：非空表示在「最近删除」里，行和音频都保留；满 7 天后在 App 启动时彻底删除（D1b）。首页列表只列 `trashed_at` 为空的。
