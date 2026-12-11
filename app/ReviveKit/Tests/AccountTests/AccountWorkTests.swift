@@ -89,7 +89,9 @@ struct AccountWorkTests {
         let result = try await session.transcribeRecording(local: local, new, audio: Data("0123456789".utf8),
                                                            language: "zh-CN", ids: ids, sleep: { _ in })
         #expect(result.segments.map(\.text) == ["大家好"])
-        #expect(await ids.current() == ServerRecordingId(id: UUID(uuidString: serverA)!, hasAudio: true))
+        // The text-only recording made before stays, for summaries of text made elsewhere.
+        #expect(await ids.current() == ServerRecordingId(id: UUID(uuidString: serverA)!, hasAudio: true,
+                                                         textId: UUID(uuidString: serverB)!))
         #expect(stub.requests.map(route) == [
             "POST /v1/recordings", "POST /v1/recordings/\(serverA)/transcribe", "GET /v1/tasks/\(taskId)",
             "GET /v1/recordings/\(serverA)/transcript",
@@ -130,21 +132,65 @@ struct AccountWorkTests {
         #expect(json(stub.requests[2])["template_id"] as? String == "meeting")
     }
 
-    /// A kept recording (here with audio) is used as it is: no new recording, no audio again.
-    @Test func aKeptRecordingIsUsed() async throws {
+    /// #150: a kept recording with audio holds the server's own transcript (with speakers).
+    /// Text made elsewhere (here the user's service) must not replace it: the summary goes to a
+    /// separate text-only server recording, kept beside the one with audio.
+    @Test func textFromElsewhereDoesNotReplaceTheServersOriginal() async throws {
+        let serverC = "0c1d2e3f-0000-4000-8000-0000000000ac"
         let stub = StubTransport([
-            .json(200, transcript(serverA, provider: "app:own-service")),
-            .json(202, task("summarize", "queued")),
-            .json(200, task("summarize", "succeeded")),
-            .json(200, summaries(serverA)),
+            .json(201, recording(serverC, audio: false)),
+            .json(200, transcript(serverC, provider: "app:own-service")),
+            .json(202, task("summarize", "queued", on: serverC)),
+            .json(200, task("summarize", "succeeded", on: serverC)),
+            .json(200, summaries(serverC)),
         ])
         let session = try await signedIn(stub)
-        let ids = Ids(ServerRecordingId(id: UUID(uuidString: serverA)!, hasAudio: true))
+        let audio = UUID(uuidString: serverA)!
+        let ids = Ids(ServerRecordingId(id: audio, hasAudio: true))
         _ = try await session.summarizeText(local: local, details, lines: lines, engine: "own-service", language: "zh-CN",
                                             templateId: nil, profession: "", ids: ids) { _ in }
-        #expect(stub.requests.first.map(route) == "PUT /v1/recordings/\(serverA)/transcript")
-        #expect(!stub.requests.contains { route($0) == "POST /v1/recordings" })
-        #expect(await ids.current()?.hasAudio == true)
+        #expect(!stub.requests.contains { route($0) == "PUT /v1/recordings/\(serverA)/transcript" })
+        #expect(stub.requests.map(route) == [
+            "POST /v1/recordings", "PUT /v1/recordings/\(serverC)/transcript", "POST /v1/recordings/\(serverC)/summaries",
+            "GET /v1/tasks/\(taskId)", "GET /v1/recordings/\(serverC)/summaries",
+        ])
+        #expect(json(stub.requests[0])["audio"] == nil)
+        #expect(stub.requests[0].value(forHTTPHeaderField: "Idempotency-Key") == "text-\(local.uuidString.lowercased())")
+        #expect(await ids.current() == ServerRecordingId(id: audio, hasAudio: true, textId: UUID(uuidString: serverC)!))
+    }
+
+    /// The text-only recording kept beside the audio is used again; when the server lost it, only
+    /// it is made again (fresh key) and the one with audio stays.
+    @Test func theTextRecordingBesideTheAudioIsReusedAndRemade() async throws {
+        let (serverC, serverD) = ("0c1d2e3f-0000-4000-8000-0000000000ac", "0c1d2e3f-0000-4000-8000-0000000000ad")
+        let audio = UUID(uuidString: serverA)!
+        let reused = StubTransport([
+            .json(200, transcript(serverC)),
+            .json(202, task("summarize", "queued", on: serverC)),
+            .json(200, task("summarize", "succeeded", on: serverC)),
+            .json(200, summaries(serverC)),
+        ])
+        let ids = Ids(ServerRecordingId(id: audio, hasAudio: true, textId: UUID(uuidString: serverC)!))
+        _ = try await signedIn(reused).summarizeText(local: local, details, lines: lines, engine: "on-device",
+                                                     language: "zh-CN", templateId: nil, profession: "", ids: ids) { _ in }
+        #expect(reused.requests.first.map(route) == "PUT /v1/recordings/\(serverC)/transcript")
+        #expect(!reused.requests.contains { $0.httpMethod == "POST" && $0.url!.path == "/v1/recordings" })
+
+        let lost = StubTransport([
+            .json(404, error("recording_not_found", "账号里没有这条录音")),
+            .json(201, recording(serverD, audio: false)),
+            .json(200, transcript(serverD)),
+            .json(202, task("summarize", "queued", on: serverD)),
+            .json(200, task("summarize", "succeeded", on: serverD)),
+            .json(200, summaries(serverD)),
+        ])
+        _ = try await signedIn(lost).summarizeText(local: local, details, lines: lines, engine: "on-device",
+                                                   language: "zh-CN", templateId: nil, profession: "", ids: ids) { _ in }
+        let key = lost.requests[1].value(forHTTPHeaderField: "Idempotency-Key")
+        #expect(key != nil && key != "text-\(local.uuidString.lowercased())")
+        #expect(route(lost.requests[2]) == "PUT /v1/recordings/\(serverD)/transcript")
+        #expect(await ids.current() == ServerRecordingId(id: audio, hasAudio: true, textId: UUID(uuidString: serverD)!))
+        #expect(await ids.forgotten == 0)
     }
 
     /// A transcript the account made stays the server's: no PUT replaces it (its speakers and
@@ -190,7 +236,7 @@ struct AccountWorkTests {
     @Test func otherErrorsPassThrough() async throws {
         let stub = StubTransport([.json(409, error("transcription_running", "服务器正在转写这条录音，请等它完成"))])
         let session = try await signedIn(stub)
-        let ids = Ids(ServerRecordingId(id: UUID(uuidString: serverA)!, hasAudio: true))
+        let ids = Ids(ServerRecordingId(id: UUID(uuidString: serverA)!, hasAudio: false))
         await #expect(throws: AccountError.self) {
             _ = try await session.summarizeText(local: local, details, lines: lines, engine: "on-device",
                                                 language: "zh-CN", templateId: nil, profession: "", ids: ids) { _ in }

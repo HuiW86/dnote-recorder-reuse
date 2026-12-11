@@ -288,6 +288,22 @@ async def test_logout_spends_the_refresh_token(h):
     assert (await h.http.post("/v1/auth/logout", json={"refresh_token": "never-issued"})).status_code == 204
 
 
+async def test_logout_with_a_token_replaced_in_flight_ends_the_whole_sign_in(h):
+    """#150: the server rotated R1 to R2 but the answer never reached the phone. The user signs
+    out, so the phone sends R1. That must end the sign-in R2 belongs to as well."""
+    first = await h.sms_login()
+    rotated = await h.http.post("/v1/auth/refresh", json={"refresh_token": first["refresh_token"]})
+    assert rotated.status_code == 200
+    r2 = rotated.json()["refresh_token"]
+    out = await h.http.post("/v1/auth/logout", json={"refresh_token": first["refresh_token"]})
+    assert out.status_code == 204
+    after = await h.http.post("/v1/auth/refresh", json={"refresh_token": r2})
+    assert after.status_code == 401 and after.json()["error"]["code"] == "refresh_invalid"
+    # Other sign-ins of the account are untouched.
+    other = await h.sms_login()
+    assert (await h.http.post("/v1/auth/refresh", json={"refresh_token": other["refresh_token"]})).status_code == 200
+
+
 async def test_access_tokens_expire_after_15_minutes(h):
     tokens = await h.sms_login()
     assert (await h.http.get("/v1/me", headers=bearer(tokens))).status_code == 200

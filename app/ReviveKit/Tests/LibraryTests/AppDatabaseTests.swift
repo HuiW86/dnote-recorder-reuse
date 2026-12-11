@@ -1149,9 +1149,10 @@ struct RecordingLibraryTests {
         #expect(try lib.serverRecordingLink(recordingId: ids[0], accountId: other)?.hasAudio == true)
         #expect(try lib.serverRecordingLink(recordingId: ids[0], accountId: UUID()) == nil)
 
-        // The audio went up later: one row per account and recording, now with audio.
+        // The audio went up later: one row per account and recording, now with audio, and the
+        // text-only recording kept beside it (#150).
         let withAudio = ServerRecordingLink(accountId: me, recordingId: ids[0], serverId: UUID(), hasAudio: true,
-                                        createdAt: created)
+                                        createdAt: created, textServerId: textOnly.serverId)
         try lib.saveServerRecordingLink(withAudio)
         #expect(try lib.serverRecordingLink(recordingId: ids[0], accountId: me) == withAudio)
         #expect(try lib.database.writer.read { try ServerRecordingLink.fetchCount($0) } == 3)

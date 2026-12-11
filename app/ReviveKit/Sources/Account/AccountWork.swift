@@ -43,10 +43,15 @@ public struct ServerRecordingId: Equatable, Sendable {
     public var id: UUID
     /// False when it was made for the text only.
     public var hasAudio: Bool
+    /// Beside a recording with audio: a text-only one for summaries of text made elsewhere (on
+    /// the phone, by the user's service), so the server's own transcript of the audio, with its
+    /// speakers, is never replaced (#150). Nil when there is none yet, or `hasAudio` is false.
+    public var textId: UUID?
 
-    public init(id: UUID, hasAudio: Bool) {
+    public init(id: UUID, hasAudio: Bool, textId: UUID? = nil) {
         self.id = id
         self.hasAudio = hasAudio
+        self.textId = hasAudio ? textId : nil
     }
 }
 
@@ -109,7 +114,10 @@ extension AccountSession {
         guard let account = user?.id else { throw AccountError.signedOut }
         // The server finds the same audio by its SHA-256, so a fresh key per call is safe.
         let server = try await upload(new, audio: audio, idempotencyKey: UUID().uuidString, progress: progress)
-        try await ids.keep(ServerRecordingId(id: server, hasAudio: true), local: local, account: account)
+        // A text-only recording kept before stays, now beside the audio, for text made elsewhere.
+        let before = try await ids.serverId(local: local, account: account)
+        let text = before.flatMap { $0.hasAudio ? $0.textId : ($0.id == server ? nil : $0.id) }
+        try await ids.keep(ServerRecordingId(id: server, hasAudio: true, textId: text), local: local, account: account)
         let started = try await transcribe(recordingId: server, language: language, idempotencyKey: UUID().uuidString)
         _ = try await waitForTask(started.id, sleep: sleep)
         return try await transcript(recordingId: server)
@@ -131,28 +139,50 @@ extension AccountSession {
         // A retry after a lost answer makes no second recording; after the server lost the
         // first one, a fresh key makes a new one instead of replaying the old answer.
         func create(_ key: String) async throws -> UUID {
-            let made = try await authorized { try await client.createRecording(accessToken: $0, details, idempotencyKey: key) }
-            try await ids.keep(ServerRecordingId(id: made.id, hasAudio: false), local: local, account: account)
-            return made.id
+            try await authorized { try await client.createRecording(accessToken: $0, details, idempotencyKey: key) }.id
         }
-        var server: UUID
-        var known = false
-        var serverTranscript = false
-        if let kept = try await ids.serverId(local: local, account: account) {
-            server = kept.id
-            known = true
-            serverTranscript = fromServer && kept.hasAudio
-        } else {
-            server = try await create("text-\(local.uuidString.lowercased())")
-        }
-        do {
-            if !serverTranscript {
-                _ = try await putTranscript(recordingId: server, engine: engine, language: language, lines: lines)
-            }
-        } catch let error as AccountError where known && error.code == "recording_not_found" {
-            try await ids.forget(local: local, account: account)
-            server = try await create(UUID().uuidString)
+        func put(_ server: UUID) async throws {
             _ = try await putTranscript(recordingId: server, engine: engine, language: language, lines: lines)
+        }
+        let server: UUID
+        switch try await ids.serverId(local: local, account: account) {
+        case let kept? where kept.hasAudio && fromServer:
+            // The account's own transcript: summarized as the server has it.
+            server = kept.id
+        case let kept? where kept.hasAudio:
+            // Text made elsewhere never replaces the server's transcript of the audio (#150): it
+            // goes to the text-only recording beside it.
+            var link = kept
+            if let text = kept.textId {
+                do {
+                    try await put(text)
+                    server = text
+                    break
+                } catch let error as AccountError where error.code == "recording_not_found" {
+                    link.textId = try await create(UUID().uuidString)
+                }
+            } else {
+                link.textId = try await create("text-\(local.uuidString.lowercased())")
+            }
+            try await ids.keep(link, local: local, account: account)
+            try await put(link.textId!)
+            server = link.textId!
+        case let kept?:
+            do {
+                try await put(kept.id)
+                server = kept.id
+            } catch let error as AccountError where error.code == "recording_not_found" {
+                try await ids.forget(local: local, account: account)
+                let made = try await create(UUID().uuidString)
+                try await ids.keep(ServerRecordingId(id: made, hasAudio: false), local: local, account: account)
+                try await put(made)
+                server = made
+            }
+        case nil:
+            let made = try await create("text-\(local.uuidString.lowercased())")
+            try await ids.keep(ServerRecordingId(id: made, hasAudio: false), local: local, account: account)
+            try await put(made)
+            server = made
         }
         let started = try await summarize(recordingId: server, templateId: templateId, profession: profession,
                                           detailLevel: detailLevel, idempotencyKey: UUID().uuidString)
