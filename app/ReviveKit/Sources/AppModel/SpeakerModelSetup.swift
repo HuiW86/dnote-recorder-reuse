@@ -44,19 +44,23 @@ public final class SpeakerModelSetup {
         guard task == nil, state != .ready else { return }
         state = .downloading(0)
         let directory = directory
-        task = Task { [weak self] in
+        // Strong captures: the setup lives as long as the app, and a weak `self` is a captured var
+        // that Swift 6 refuses to send into the progress callback's task.
+        task = Task {
             do {
                 try await SpeakerModels.download(from: mirror ? .hfMirror : .huggingface, to: directory) { fraction in
-                    Task { @MainActor [weak self] in
-                        guard let self, case .downloading = self.state else { return }
-                        self.state = .downloading(min(1, max(0, fraction)))
-                    }
+                    Task { @MainActor in self.report(fraction) }
                 }
-                self?.finish(SpeakerModels.arePresent(in: directory) ? .ready : .failed("下载的文件不完整，请重试"))
+                finish(SpeakerModels.arePresent(in: directory) ? .ready : .failed("下载的文件不完整，请重试"))
             } catch {
-                self?.finish(.failed(mirror ? "连不上国内镜像，请检查网络后重试" : "连不上 HuggingFace，可以换「国内镜像」再试"))
+                finish(.failed(mirror ? "连不上国内镜像，请检查网络后重试" : "连不上 HuggingFace，可以换「国内镜像」再试"))
             }
         }
+    }
+
+    private func report(_ fraction: Double) {
+        guard case .downloading = state else { return }
+        state = .downloading(min(1, max(0, fraction)))
     }
 
     private func finish(_ state: State) {
