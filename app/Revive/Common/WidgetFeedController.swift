@@ -4,6 +4,13 @@ import Observation
 import WidgetFeed
 import WidgetKit
 
+/// The newest recordings, observed so the snapshot follows them. At file scope: the
+/// Observable macro's extension cannot reach a private nested class.
+@MainActor @Observable
+private final class WidgetRecents {
+    var list: [WidgetSnapshot.Recent] = []
+}
+
 /// Keeps the home-screen and lock-screen widgets' snapshot (features.md X35) in step with the
 /// app: the current card, the newest recordings and the open to-dos. Writes only when something
 /// changed, then asks WidgetKit to reload. Local only: no network, and the widgets never reach
@@ -17,13 +24,8 @@ final class WidgetFeedController {
         var locked: Bool
     }
 
-    @MainActor @Observable
-    private final class Recents {
-        var list: [WidgetSnapshot.Recent] = []
-    }
-
     private let store = WidgetSnapshotStore.shared()
-    private let recents = Recents()
+    private let recents = WidgetRecents()
     private var observation: LibraryObservation?
     private var read: (@MainActor () -> Input)?
 
