@@ -11,7 +11,7 @@ let package = Package(
         .library(name: "ReviveKit", targets: [
             "CardProtocol", "CardLink", "CardService", "DeviceSource", "Library", "SyncEngine", "Player",
             "Transcription", "AppModel", "MeetingDocuments", "Assistant", "LinkImport", "Account", "AIRoute",
-            "Glossary", "LiveStatus", "Diarization",
+            "Glossary", "LiveStatus", "Diarization", "CloudLibrary", "LibraryCloud", "CloudSync",
         ]),
         // The Live Activity's state, for the widget extension too (features.md X25).
         .library(name: "LiveStatus", targets: ["LiveStatus"]),
@@ -76,6 +76,19 @@ let package = Package(
         // packs, pinyin and offline candidate recall. Foundation only and offline, importing no
         // other 闻笺 module, so mac-beanpod can share it (scripts/check-m1-rules.sh).
         .target(name: "Glossary"),
+        // What iPhone and Mac exchange through the user's iCloud private database (features.md X31,
+        // ADR-017): record names, content keys, stamped fields and their merge. Foundation only and no
+        // other 闻笺 module, so mac-beanpod can share it; no device module may import it
+        // (scripts/check-m1-rules.sh).
+        .target(name: "CloudLibrary"),
+        // The library's side of iCloud sync (features.md X31, ADR-017): local changes -> exchange
+        // records, arrived records -> the library, two copies of one recording folded into one. No
+        // CloudKit and no networking here; no device module may import it (scripts/check-m1-rules.sh).
+        // CKSyncEngine between LibraryCloud and the user's iCloud private database (features.md X31,
+        // ADR-017). Apple platforms only; off until the user turns it on.
+        .target(name: "CloudSync", dependencies: ["CloudLibrary", "LibraryCloud"]),
+        .target(name: "LibraryCloud", dependencies: ["CloudLibrary", "Library", "MeetingDocuments",
+                                                     .product(name: "GRDB", package: "GRDB.swift")]),
         // Search, read, list todos and add to the library for an AI assistant (features.md X19).
         // Offline like the M1 modules: only Library, no networking (scripts/check-m1-rules.sh).
         .target(name: "LibraryTools", dependencies: ["Library", "MeetingDocuments"]),
@@ -112,6 +125,8 @@ let package = Package(
         .testTarget(name: "AIRouteTests", dependencies: ["AIRoute"]),
         .testTarget(name: "LiveStatusTests", dependencies: ["LiveStatus"]),
         // Fixtures/recall.json is read from the source tree; client/glossary_recall.py writes it.
+        .testTarget(name: "CloudLibraryTests", dependencies: ["CloudLibrary"]),
+        .testTarget(name: "LibraryCloudTests", dependencies: ["CloudLibrary", "Library", "LibraryCloud"]),
         .testTarget(name: "GlossaryTests", dependencies: ["Glossary"], exclude: ["Fixtures"]),
         .testTarget(name: "LibraryToolsTests", dependencies: ["Library", "LibraryTools"]),
         .testTarget(name: "PlayerTests", dependencies: ["CardProtocol", "Library", "Player", "CardTestSupport"]),

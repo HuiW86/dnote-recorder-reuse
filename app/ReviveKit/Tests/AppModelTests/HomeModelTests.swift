@@ -103,6 +103,18 @@ struct RecordingTextTests {
         #expect(RecordingText.time(evening, calendar: calendar) == "23:46")
     }
 
+    /// X31: a recording from another device whose audio is still on its way keeps its length; a
+    /// text file has none.
+    @Test func subtitleOfRecordingWaitingForItsAudio() {
+        var r = recording(file: nil, startedAt: Date(), ms: 45_000)
+        r.audioPath = ""
+        r.audioSha256 = String(repeating: "a", count: 64)
+        #expect(r.isAudioPending && !r.hasAudio)
+        #expect(RecordingText.subtitle(r, deviceName: nil, calendar: calendar).contains("45 秒"))
+        r.audioSha256 = ""
+        #expect(RecordingText.subtitle(r, deviceName: nil, calendar: calendar).contains("文字"))
+    }
+
     /// D1c: a recording that did not come from a card says where it came from.
     @Test func subtitleNamesTheSourceOfNonCardRecordings() {
         var r = recording(file: "20261107140211.opus", startedAt: Date(), ms: 45_000)

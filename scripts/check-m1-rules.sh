@@ -67,17 +67,44 @@ if [[ -d "$diar" ]]; then
   fi
 fi
 
-# Glossary (X23, ADR-015 item 6) is shared with mac-beanpod, which may not import 闻笺's modules:
-# it imports Foundation and nothing else.
-glossary="$app/ReviveKit/Sources/Glossary"
+# Glossary (X23, ADR-015 item 6) and CloudLibrary (X31, ADR-017) are shared with mac-beanpod, which
+# may not import 闻笺's modules: they import Foundation and nothing else.
+for shared in Glossary CloudLibrary; do
+glossary="$app/ReviveKit/Sources/$shared"
 if [[ -d "$glossary" ]]; then
   # Any import: attributes with or without arguments (@testable, @_spi(X)), access levels (internal import) and kinds
   # (import struct X.Y) included; only a plain Foundation passes.
   uses=$(grep -rnE '^[[:space:]]*(@[A-Za-z_]+(\([^)]*\))?[[:space:]]*)*((public|package|internal|fileprivate|private)[[:space:]]+)?import[[:space:]]' \
     "$glossary" --include='*.swift' | grep -vE ':[[:space:]]*import[[:space:]]+Foundation[[:space:]]*$' || true)
   if [[ -n "$uses" ]]; then
-    echo "FAIL: Glossary imports something other than Foundation (ADR-015 item 6; keep it Foundation-only):"
+    echo "FAIL: $shared imports something other than Foundation (ADR-015 item 6, ADR-017; keep it Foundation-only):"
     echo "$uses"
+    fail=1
+  fi
+fi
+done
+
+# iCloud sync (X31, ADR-017 decision 7): pairing, recording, card sync, playback and export never
+# depend on it. Device modules and the local library import neither the exchange records nor CloudKit.
+for m in CardProtocol CardLink CardService DeviceSource SyncEngine Player Library Transcription Diarization LiveStatus; do
+  dir="$app/ReviveKit/Sources/$m"
+  [[ -d "$dir" ]] || continue
+  uses=$(grep -rnE '^[[:space:]]*(@testable[[:space:]]+)?import[[:space:]]+(CloudLibrary|LibraryCloud|CloudSync|CloudKit)\b' "$dir" --include='*.swift' || true)
+  if [[ -n "$uses" ]]; then
+    echo "FAIL: device or library module $m imports iCloud sync (CLAUDE.md rule 3, ADR-017):"
+    echo "$uses"
+    fail=1
+  fi
+done
+
+# LibraryCloud decides what to send and how to apply what arrives; moving records is the CloudKit
+# layer's job. It neither imports CloudKit nor uses the network (ADR-017), so it stays testable offline.
+lc="$app/ReviveKit/Sources/LibraryCloud"
+if [[ -d "$lc" ]]; then
+  net=$(grep -rnE '\bimport (CloudKit|Network|FoundationNetworking)\b|URLSession|URLRequest|NWConnection' "$lc" --include='*.swift' || true)
+  if [[ -n "$net" ]]; then
+    echo "FAIL: LibraryCloud uses CloudKit or the network (ADR-017; that belongs to the CloudKit layer):"
+    echo "$net"
     fail=1
   fi
 fi
@@ -100,11 +127,22 @@ done
 # folder may not delete from, pair with or record on a card, nor use the network (rules 1-3).
 pod="$root/mac-beanpod"
 if [[ -d "$pod" ]]; then
+  # App/Cloud (iCloud sync, X31, ADR-017) keeps a ReviveKit library as its mirror, so it may import
+  # Library, and nothing that reaches a card.
   outside=$(grep -rnE '^[[:space:]]*import[[:space:]]+(CardProtocol|CardLink|CardService|SyncEngine|AppModel|Library|DeviceSource)\b' \
-    "$pod/App" "$pod/Shared" "$pod/Sources" --include='*.swift' | grep -v "^$pod/App/DNote/" || true)
+    "$pod/App" "$pod/Shared" "$pod/Sources" --include='*.swift' | grep -v "^$pod/App/DNote/" \
+    | grep -vE "^$pod/App/Cloud/[^:]+:[0-9]+:[[:space:]]*import[[:space:]]+Library\b" || true)
   if [[ -n "$outside" ]]; then
     echo "FAIL: mac-beanpod imports a 闻笺 card module outside App/DNote (docs/adr/014):"
     echo "$outside"
+    fail=1
+  fi
+  # Only App/Cloud talks to iCloud; App/DNote, the card copy, never does (rule 3).
+  icloud=$(grep -rnE '^[[:space:]]*import[[:space:]]+(CloudKit|CloudSync|LibraryCloud|CloudLibrary)\b' \
+    "$pod/App" "$pod/Shared" "$pod/Sources" --include='*.swift' | grep -v "^$pod/App/Cloud/" || true)
+  if [[ -n "$icloud" ]]; then
+    echo "FAIL: mac-beanpod imports the iCloud modules outside App/Cloud (ADR-017):"
+    echo "$icloud"
     fail=1
   fi
   # New local recording ids come only from BeanStore.newRecordingID (Shared/Trash.swift), which

@@ -686,6 +686,16 @@ private struct RecordingDetailContent: View {
                 PlayerCard(model: model)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 8)
+            } else if model.isAudioPending {
+                // From another device through iCloud (features.md X31): the text is here, the audio follows.
+                Label("音频还在另一台设备上，联网后会从 iCloud 下载，下载完就能播放。", systemImage: "icloud.and.arrow.down")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.inkMuted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .card()
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
             }
         }
     }
@@ -788,11 +798,11 @@ private struct RecordingDetailContent: View {
                 // To the second: the header stops at the minute (#179 review).
                 LabeledContent("开始时间", value: model.startedAtFullText)
                     .monospacedDigit()
-                if model.hasAudio {
+                if model.hasAudio || model.isAudioPending {
                     LabeledContent("时长", value: model.durationText)
                 }
                 if let source = model.sourceText {
-                    LabeledContent("来源", value: model.hasAudio ? source : source + "（文字文件）")
+                    LabeledContent("来源", value: model.hasAudio || model.isAudioPending ? source : source + "（文字文件）")
                 }
                 if model.hasAudio {
                     LabeledContent("大小", value: model.sizeText)

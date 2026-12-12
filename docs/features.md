@@ -65,7 +65,7 @@
 | K1 | 账号：注册、登录、验证、找回与修改密码、App 内注销（后端接口已做：手机号验证码登录、邮箱注册验证、密码登录与找回、修改密码、注销，短信和邮件发送暂用替身；App 端页面已做（P17），构建没填服务器地址时不出现，后端部署后才打开） | M2 | P0 | in-progress | T-M2-20～27、45、46 | AI 功能的前提；App 内注销是苹果审核要求（`backend-design.md` §4.7） |
 | L1 | 会员、购买、账单 | 不做 | — | — | — | 商业闭环暂不考虑（`backend-design.md` §2.2） |
 | M1 | 电子名片 | 不做 | — | — | — | 与录音无关（`backend-design.md` §2.2） |
-| N1 | 云同步与换手机恢复 | M4 | P1 | planned | — | §7.1 第 4 条 |
+| N1 | 云同步与换手机恢复（经我们的后端；Apple 设备之间的同步拆到 X31，走 iCloud） | M4 | P1 | planned | — | §7.1 第 4 条；ADR-017 定后端同步沿用 X31 的交换记录 |
 | O1a | 设置、关于、权限说明、隐私政策 | M1 | P1 | done | 界面走查（`product-spec.md` §9） | 上架和 TestFlight 需要；界面先只做简体中文 |
 | O1b | 意见反馈（后端接口已做：`POST /v1/feedback`；App 端已做：P19，登录后从账号页进入，构建里没有服务器地址时不出现） | M2 | P2 | in-progress | T-M2-31、48 | 需要后端接收 |
 
@@ -103,6 +103,13 @@
 | X28 | 待办加到「提醒事项」、提到的时间加到「日历」，逐条确认（iPhone 已做：P06 待办卡片和「分享」菜单打开「加到提醒事项和日历」，待办多选一次加入、备注带回到录音的 `wenjian://` 链接，日期按录音那天推算、用系统日历编辑页确认后保存；Mac 版未做） | M4 | P1 | in-progress | T-M2-62 | 待办离开闻笺才会被执行（钉钉、飞书同步到任务）；不联网（#220） |
 | X29 | 片段分享（选几句导出 M4A 和文字卡片图）与字幕导出（SRT、VTT）（iPhone 已做：P06 文字稿长按「分享这一段…」，选到哪一句后分享音频、图片或拷贝文字；「分享」菜单导出 SRT、WebVTT，有发言人时可带发言人；Mac 版未做） | M4 | P2 | in-progress | T-M2-66 | 分享一段话而不是整条录音（飞书妙记、Fireflies）（#222） |
 | X30 | 录完自动区分发言人（已做：评测工具 `client/diar_eval.py`，iPhone 文字稿每句的发言人编号，按时间对齐与发言占比的逻辑 `SpeakerAligner`，本机分离模块 `Diarization`（FluidAudio 离线流程，模型按需下载），设置里的模型下载与开关（默认关），转写后自动区分，详情页「区分发言人」、换人处的发言人名和发言占比。未做：改名与合并、全库替换、Mac 界面、账号路径）：本机声纹聚类对齐到任一转写路径的句子，改名可全库替换，显示发言占比 | M2 | P1 | in-progress | T-M2-67 | 已定方向「实时暂定、录完重算」的第二遍；ADR-016：本机 FluidAudio，账号路径用云端分离，评测见 `asr-evaluation.md` §9（#223） |
+| X31 | iPhone 与 Mac 同一个录音库：用户自己的 iCloud 私有库（CloudKit），不经我们的后端、不要账号；按字段合并，音频按 sha256 只传一次，默认关（ADR-017）（已做：交换记录核心 `CloudLibrary`；iPhone 录音库这一侧 `LibraryCloud`：比对录音库找出改动、收到的记录写进录音库、同一段录音两份时并成一条，另一台设备的录音先只有文字、音频等下载；CloudKit 接入 `CloudSync`（`CKSyncEngine`，文字放加密字段，音频按 sha256 作为资源上传，可只传文字）；iPhone「设置 → iCloud 同步」开关，录音页对「音频还在另一台设备上」的提示；Mac 版（mac-beanpod `App/Cloud`）：同一套同步代码管一个 ReviveKit 录音库作为同步库，`MirrorSync` 让它和 beanpod 录音库双向一致（名称、星标、项目、最近删除、重点标记、文字稿、纪要），Mac 录的 WAV 转 AAC 上传，收到的录音解码成 beanpod 的 WAV，「设置 → 连接 → iCloud 同步」开关。未做：手动下载音频、笔记照片、Mac 上的章节与笔记（beanpod 没有这两样）、发言人名字、语音输入和纯文字笔记、两台真机验收） | M4 | P1 | in-progress | T-M4-23 | 路线图 U9；N1 拆成两半，Apple 设备之间由本条做，后端同步（Windows、换机恢复）留在 N1，用同一套交换记录（#238） |
+| X32 | 全库问答：先在本机检索文字稿和纪要，只发命中片段，回答引用到句子并可跳播 | M4 | P2 | planned | — | 路线图 U10，在 G3 全局对话上做（#239） |
+| X33 | 边录边总结与实时暂定发言人（Mac 麦克风和系统声音先做） | M4 | P2 | planned | — | 路线图 U11；ADR-016「实时暂定、录完重算」（#240） |
+| X34 | 每周回顾：本周录音的纪要、决定和未完成待办 | M4 | P2 | planned | — | 路线图 U12（#241） |
+| X35 | 主屏小组件和锁屏控件：卡状态、最近录音、待办，一点开始录音 | M4 | P2 | planned | — | 路线图 U13，用 X25 的 ReviveWidgets（#242） |
+| X36 | Spotlight 搜到录音标题、文字稿和纪要，点结果打开那条录音 | M4 | P2 | planned | — | 路线图 U14（#243） |
+| X37 | 面容 ID 锁：打开 App 要验证，后台时界面模糊，不影响设备功能 | M4 | P2 | planned | — | 路线图 U15（#244） |
 | X38 | 声纹认人（已做：声纹与录音发言人三张表（迁移 `v23`）、分离时取每个发言人的平均声纹、匹配逻辑 `VoiceprintMatcher`、「保存为说话人」与朗读录入的取样；iPhone 的「说话人管理」、文字稿里的确认、改名、保存为说话人与「重新识别说话人」，隐私政策。朗读录入。未做：评测定阈值、Mac）：给发言人「记住这个声音」或朗读 30 秒建声纹，以后录完区分发言人时自动对上名字（高把握自动标名、中等把握问「可能是 X？」）；入口同讯飞听见（「说话人管理」朗读录入、文字稿里「保存为说话人」），可「重新识别说话人」；给他人建声纹要勾选已同意；声纹只存本机，可单个或全部删除 | M2 | P2 | in-progress | T-M2-68 | 依赖 X30；ADR-018，路线图 U23（#247） |
 
 ## 4. 各里程碑汇总
@@ -113,7 +120,7 @@
 | M1.5 | D1b、E1b、X6、X7、X8、X9、X10、X21 |
 | M2 | A4b、F1、G1、G2a、K1、O1b、X2、X3、X4、X11、X22、X23、X26、X27、X30 |
 | M3 | C2、H1 |
-| M4 | A3b、A5a、D1c、D2、E1c、E2、G3、I1、J1、N1、X15、X18、X20、X24、X25、X28、X29 |
+| M4 | A3b、A5a、D1c、D2、E1c、E2、G3、I1、J1、N1、X15、X18、X20、X24、X25、X28、X29、X31、X32、X33、X34、X35、X36、X37 |
 | M5 | X12、X13、X14、X16、X19 |
 | M6 | X17 |
 | 不做 | A5b、A6、G2b、L1、M1 |
@@ -243,6 +250,10 @@
 | 2026-12-10 | X30 第一片（没有界面）：`client/diar_eval.py` 按 `asr-evaluation.md` §9 打分；iPhone 文字稿每句加可空的 `speaker`（JSON 里没有时不写，旧数据不迁移），强制替换术语时保留；`Transcription` 新增 `SpeakerAligner`（每句取重叠最多的声音，按第一次说话的顺序编号，不到 30 秒的标待确认，发言占比合计 100）。X30 改为 in-progress | #223 |
 | 2026-12-10 | X30 第二片（没有界面）：新增 `Diarization` 模块，用 FluidAudio 0.18.6（只开 `Diarizer` 特性，ReviveKit 改为 tools 6.2）的离线流程分出发言人，`SpeakerAligner` 对到句子后由 `RecordingLibrary.saveSpeakers` 存回（不改文字和版本号，版本对不上不写）。分离时 FluidAudio 一律离线，只有 `SpeakerModelDownload.swift` 能在用户点下载时联网（`check-m1-rules.sh` 检查）；模型存在 Application Support/SpeakerModels。macOS 14 有系统 Core ML 缺陷会崩溃，Mac 版要 macOS 15 以上才能用。与 ADR-016 第 7 条的差别：模型下载先用 FluidAudio 自带的下载（HuggingFace 或 hf-mirror，按它锁定的提交号），没有魔搭源和我们自己的 SHA-256；在 Mac 上量出模型体积后，再定打包还是按需下载 | #223 |
 | 2026-12-11 | X30 第三片（iPhone 界面）：设置新增「发言人区分（试验）」，开关默认关，模型从 HuggingFace 或国内镜像下载、可删除；开关开着且有模型时，转写完成后（含录完自动整理）在本机区分；详情页有「区分发言人」，文字稿换人处写「发言人 N」，不到 30 秒的标「待确认」，两人以上显示发言占比（`product-spec.md` §7.3e）。测试编号由与 I1 重复的 T-M2-65 改为 T-M2-67（T-M2-66 已给 X29） | #223 |
+| 2026-12-12 | 体验提升第二波（用户要求开 issue 并持续推进）：新增 X31～X37（路线图 U9～U15）；N1 的 Apple 设备之间同步拆为 X31，走 iCloud 私有库（ADR-017，用户 2026-12-12 接受），N1 留后端同步 | #245 |
+| 2026-12-12 | X31 第二片（没有界面）：新增 `LibraryCloud`（不含 CloudKit、不联网），用自己的 `cloud.sqlite` 记住和 iCloud 对过的记录、待上传队列和「本机这条录音在 iCloud 里叫什么」；`Library` 新增另一台设备写入用的方法，`Recording.isAudioPending` 表示音频还在另一台设备上。测试 T-M4-23 | #238 |
+| 2026-12-12 | X31 第三、四片：`CloudSync` 用 `CKSyncEngine` 连用户的 iCloud 私有库（区域 `Library`，容器 `iCloud.com.huiw86.revive`）；iPhone「设置 → iCloud 同步」（默认关，打开前确认，关闭时可选同时删掉 iCloud 里的副本），App 加 iCloud 与推送权限 | #238 |
+| 2026-12-12 | X31 第五片（Mac）：mac-beanpod 新增 `App/Cloud`，用 iPhone 同一套 `LibraryCloud`/`CloudSync`；同步库在 Application Support/RevivePod/Cloud，`MirrorSync` 按「哪一边自上次以来变了」双向复制；从 iCloud 来的删除在 Mac 上只移到最近删除，一次要删掉大半录音时先不动（防止录音库没读全被当成全删）。Mac App 改用开发者团队签名并加 iCloud 权限；`check-m1-rules.sh` 只许 `App/Cloud` 用 iCloud 模块，`App/Cloud` 不许碰卡的模块 | #238 |
 | 2026-12-12 | 新增 X38 声纹认人（ADR-018，用户当天接受，要求参考飞书妙记和讯飞听见；路线图 U23）：本机声纹库，录完分离后按声纹自动标名；范围新增 | #247 |
 | 2026-12-12 | X38 第一片（没有界面）：`Library` 新增 `voiceprint`、`voiceprint_sample`、`recording_speaker`（迁移 `v23`，`prd.md` §5.21）；`Diarization` 取 FluidAudio 的每人平均声纹并按声纹匹配（`SpeakerRecognizer`、`VoiceprintMatcher`，阈值暂定）；`test-spec.md` T-M2-68 | #247 |
 | 2026-12-12 | X38 第二片（iPhone 界面）：设置「说话人管理」（声纹认人开关、新增、改名、删除、全部删除）；文字稿每个发言人一个菜单（确认、撤销、改名、保存为说话人）；开着时「重新识别说话人」按声纹匹配；隐私政策加「发言人区分与声纹认人」；`product-spec.md` §7.3f | #247 |

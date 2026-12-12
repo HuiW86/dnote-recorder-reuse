@@ -43,6 +43,14 @@ struct SettingsView: View {
             }
             .surfaceRows()
             Section {
+                NavigationLink(value: Route.iCloudSync) {
+                    LabeledContent("iCloud 同步", value: preferences.iCloudSyncEnabled ? "已打开" : "未打开")
+                }
+            } footer: {
+                Text("用你自己的 iCloud，让这部手机和 Mac 上的闻笺是同一个录音库。不经过闻笺的服务器，也不需要登录。")
+            }
+            .surfaceRows()
+            Section {
                 Toggle("同步完成时通知", isOn: notificationsBinding)
                 // Refused in the system: the way to change it, as for every refused permission (#153).
                 if notificationsRefused {

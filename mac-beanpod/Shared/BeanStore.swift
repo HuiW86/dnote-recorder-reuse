@@ -240,6 +240,8 @@ final class BeanStore {
     /// D·NOTE cards through ReviveKit (App/DNote, docs/adr/014): copied read-only, then into this library.
     let dnote: DNoteBridge
     #endif
+    /// iCloud sync with the iPhone (App/Cloud, features.md X31, ADR-017); off unless turned on.
+    let cloud = CloudBridge()
     @ObservationIgnored private var crypto = CryptoSession()
     @ObservationIgnored private var job: PullJob?
     @ObservationIgnored private var listPages: [RemoteFile] = []
@@ -340,6 +342,7 @@ final class BeanStore {
         #if DEBUG
         dnote.attach(self)
         #endif
+        cloud.attach(self)
         // 没有记住的设备时，一打开就开始找，不用先点进设备页
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(1.5))
@@ -1078,8 +1081,10 @@ final class BeanStore {
     /// docs/adr/014); other callers ignore the result, as before.
     @discardableResult
     func saveLibrary() -> Bool {
-        guard let data = try? JSONEncoder().encode(recordings.filter(\.downloaded)) else { return false }
-        return (try? data.write(to: libraryURL, options: .atomic)) != nil
+        guard let data = try? JSONEncoder().encode(recordings.filter(\.downloaded)),
+              (try? data.write(to: libraryURL, options: .atomic)) != nil else { return false }
+        cloud.libraryChanged()
+        return true
     }
 
     func rename(_ id: UInt32, to title: String) {

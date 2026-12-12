@@ -36,3 +36,4 @@ docs/.metrics/
 # The beanpod-based Mac app (docs/adr/014): generated project and build products
 mac-beanpod/*.xcodeproj/
 mac-beanpod/.build/
+mac-beanpod/App/RevivePod.entitlements

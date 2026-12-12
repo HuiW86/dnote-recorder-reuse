@@ -3,15 +3,18 @@ import AIRoute
 import AppModel
 import CardLink
 import CardService
+import CloudSync
 import CoreBluetooth
 import Foundation
 import Library
+import LibraryCloud
 import Assistant
 import Observation
 import os
 import Player
 import SyncEngine
 import Transcription
+import UIKit
 
 /// Composition root: the library, preferences and the one Bluetooth stack. Created in
 /// `didFinishLaunching`, as state restoration requires.
@@ -178,6 +181,13 @@ final class AppEnvironment {
     let debugLog = DebugLog()
     #endif
 
+    /// iCloud sync (features.md X31): nil while 设置 → iCloud 同步 is off.
+    @ObservationIgnored private var iCloud: ICloudLibrary?
+    @ObservationIgnored private var iCloudObservation: LibraryObservation?
+    @ObservationIgnored private var iCloudQueueTask: Task<Void, Never>?
+    /// One line for 设置 → iCloud 同步: the last sync, or why it failed.
+    var iCloudStatus: String?
+
     @ObservationIgnored private let log = Logger(subsystem: "revive", category: "App")
     /// Kept alive for as long as the Bluetooth stack (features.md X8).
     @ObservationIgnored private var syncNotifier: SyncNotifier?
@@ -234,6 +244,95 @@ final class AppEnvironment {
         }
         // The 设置 line under 录完自动整理 reads the sign-in from here (`autoProcessPlan`).
         Task { await refreshAccount() }
+        startICloudSync()
+    }
+
+    // MARK: iCloud sync (features.md X31, ADR-017)
+
+    /// Starts iCloud sync when 设置 has it on. Never in the way of the card: a failure here only
+    /// leaves sync off and says why.
+    func startICloudSync() {
+        guard preferences.iCloudSyncEnabled, iCloud == nil, let library else { return }
+        do {
+            let state = try CloudState(path: library.store.root.appendingPathComponent("cloud.sqlite").path)
+            let audioKey = Preferences.iCloudAudioKey
+            let cloud = ICloudLibrary(sync: LibraryCloudSync(library: library, state: state), settings: {
+                CloudSyncSettings(enabled: true, uploadsAudio: UserDefaults.standard.object(forKey: audioKey) as? Bool ?? true)
+            })
+            iCloud = cloud
+            // Off the main actor: the first pass reads the whole library.
+            Task.detached { [weak self] in
+                do {
+                    try cloud.start()
+                } catch {
+                    await self?.iCloudFailed("start", error)
+                }
+            }
+            // Pushes from iCloud wake the app to fetch what another device sent (CKSyncEngine).
+            UIApplication.shared.registerForRemoteNotifications()
+            // Library changes go up a moment later, gathered.
+            iCloudObservation = library.observeRecordingList(onError: { _ in }, onChange: { [weak self] _ in
+                self?.queueICloudChanges()
+            })
+            iCloudStatus = nil
+        } catch {
+            diagnostics.add("icloud", "start failed: \(error)")
+            iCloudStatus = "iCloud 同步没能启动：\(error.localizedDescription)"
+        }
+    }
+
+    private func queueICloudChanges() {
+        iCloudQueueTask?.cancel()
+        iCloudQueueTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled, let cloud = self?.iCloud else { return }
+            await Task.detached {
+                do {
+                    try cloud.queueLocalChanges()
+                } catch {
+                    await self?.iCloudFailed("queue", error)
+                }
+            }.value
+        }
+    }
+
+    private func iCloudFailed(_ step: String, _ error: Error) {
+        diagnostics.add("icloud", "\(step) failed: \(error)")
+        iCloudStatus = "iCloud 同步出错：\(error.localizedDescription)"
+    }
+
+    func setICloudSync(_ on: Bool) {
+        preferences.iCloudSyncEnabled = on
+        if on { startICloudSync() }
+    }
+
+    func syncICloudNow() async {
+        guard let iCloud else { return }
+        do {
+            try await iCloud.syncNow()
+            iCloudStatus = "已同步 \(Date().formatted(date: .omitted, time: .shortened))"
+        } catch {
+            diagnostics.add("icloud", "sync failed: \(error)")
+            iCloudStatus = "同步没有完成：\(error.localizedDescription)"
+        }
+    }
+
+    /// Turns sync off. The library keeps every recording; with `deleteFromICloud` the copies in
+    /// iCloud go too.
+    func stopICloudSync(deleteFromICloud: Bool) async {
+        preferences.iCloudSyncEnabled = false
+        iCloudObservation?.cancel()
+        iCloudObservation = nil
+        iCloudQueueTask?.cancel()
+        guard let cloud = iCloud else { return }
+        iCloud = nil
+        do {
+            try await cloud.stop(deleteFromICloud: deleteFromICloud)
+            iCloudStatus = nil
+        } catch {
+            diagnostics.add("icloud", "stop failed: \(error)")
+            iCloudStatus = deleteFromICloud ? "已关闭，但 iCloud 里的副本没能删掉：\(error.localizedDescription)" : nil
+        }
     }
 
     /// Creates the Bluetooth stack once and returns it.
