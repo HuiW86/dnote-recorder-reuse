@@ -67,20 +67,35 @@ if [[ -d "$diar" ]]; then
   fi
 fi
 
-# Glossary (X23, ADR-015 item 6) is shared with mac-beanpod, which may not import 闻笺's modules:
-# it imports Foundation and nothing else.
-glossary="$app/ReviveKit/Sources/Glossary"
+# Glossary (X23, ADR-015 item 6) and CloudLibrary (X31, ADR-017) are shared with mac-beanpod, which
+# may not import 闻笺's modules: they import Foundation and nothing else.
+for shared in Glossary CloudLibrary; do
+glossary="$app/ReviveKit/Sources/$shared"
 if [[ -d "$glossary" ]]; then
   # Any import: attributes with or without arguments (@testable, @_spi(X)), access levels (internal import) and kinds
   # (import struct X.Y) included; only a plain Foundation passes.
   uses=$(grep -rnE '^[[:space:]]*(@[A-Za-z_]+(\([^)]*\))?[[:space:]]*)*((public|package|internal|fileprivate|private)[[:space:]]+)?import[[:space:]]' \
     "$glossary" --include='*.swift' | grep -vE ':[[:space:]]*import[[:space:]]+Foundation[[:space:]]*$' || true)
   if [[ -n "$uses" ]]; then
-    echo "FAIL: Glossary imports something other than Foundation (ADR-015 item 6; keep it Foundation-only):"
+    echo "FAIL: $shared imports something other than Foundation (ADR-015 item 6, ADR-017; keep it Foundation-only):"
     echo "$uses"
     fail=1
   fi
 fi
+done
+
+# iCloud sync (X31, ADR-017 decision 7): pairing, recording, card sync, playback and export never
+# depend on it. Device modules and the local library import neither the exchange records nor CloudKit.
+for m in CardProtocol CardLink CardService DeviceSource SyncEngine Player Library Transcription Diarization LiveStatus; do
+  dir="$app/ReviveKit/Sources/$m"
+  [[ -d "$dir" ]] || continue
+  uses=$(grep -rnE '^[[:space:]]*(@testable[[:space:]]+)?import[[:space:]]+(CloudLibrary|CloudKit)\b' "$dir" --include='*.swift' || true)
+  if [[ -n "$uses" ]]; then
+    echo "FAIL: device or library module $m imports iCloud sync (CLAUDE.md rule 3, ADR-017):"
+    echo "$uses"
+    fail=1
+  fi
+done
 
 # SyncEngine and DeviceSource are device-neutral (ADR-010): no D·NOTE module behind them.
 for m in SyncEngine DeviceSource; do

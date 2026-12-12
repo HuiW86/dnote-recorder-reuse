@@ -710,6 +710,8 @@ App 先轮询 `GET /tasks/{id}`（间隔 2 s 起，指数退避到 30 s）；推
 
 ### 7.5 同步模型（M4）
 
+Apple 设备之间的同步先走用户自己的 iCloud 私有库（X31，ADR-017），不经后端；后端的 `/sync` 到 M4 时用同一套交换记录（`CloudLibrary`）作为载荷，冲突规则以 ADR-017 的按字段合并为准，下面几条届时按它修订。
+
 - 每条记录有 `id`、`updated_at`、`version`、`deleted`（软删除墓碑）。
 - 拉取：`GET /sync?since=<cursor>` 返回 cursor 之后变化的记录和新 cursor。
 - 推送：`POST /sync` 带上本地改动及其 `base_version`；版本冲突时以 `updated_at` 较新的为准（最后修改者胜），被覆盖的一方写入冲突日志。
