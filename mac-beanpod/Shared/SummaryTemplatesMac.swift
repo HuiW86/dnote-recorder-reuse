@@ -14,6 +14,21 @@ extension Scene {
     }
 }
 
+extension RecordingScene {
+    /// The name shown on screen: ReviveKit's `name` is the Chinese prompt word, not localized.
+    var displayName: String { (Scene(rawValue: rawValue) ?? .other).name }
+}
+
+extension SummaryTemplateError {
+    /// ReviveKit's `errorDescription` is Chinese only; the Mac shows these through its own catalog.
+    var macDescription: String {
+        switch self {
+        case .notATemplateFile: String(localized: "这不是闻笺的模板文件。")
+        case .newerVersion: String(localized: "这个模板文件来自更新的闻笺，请先升级。")
+        }
+    }
+}
+
 /// Which template a summary uses (same order as the iPhone's RecordingDetailModel / AutoProcessor):
 /// a template the user just picked; else none when the user fixed a built-in scene; else the
 /// default template; else the templates the model may pick on its own.
@@ -137,7 +152,11 @@ final class MacSummaryTemplates {
 
     /// A blank template, or one copied from a built-in scene, for 「新建模板」.
     func draft(from scene: RecordingScene?) -> SummaryTemplate {
-        if let scene { return SummaryTemplate.copying(scene, now: now()) }
+        if let scene {
+            var copy = SummaryTemplate.copying(scene, now: now())
+            copy.name = scene.displayName
+            return copy
+        }
         return SummaryTemplate(name: "", scene: .other, headings: [""], createdAt: now())
     }
 

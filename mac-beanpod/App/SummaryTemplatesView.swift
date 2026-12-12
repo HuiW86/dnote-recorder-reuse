@@ -46,7 +46,7 @@ struct SummaryTemplatesPane: View {
                         Button("从空白开始") { editing = templates.draft(from: nil) }
                         Section("复制内置场景") {
                             ForEach(RecordingScene.allCases) { scene in
-                                Button(scene.name) { editing = templates.draft(from: scene) }
+                                Button(scene.displayName) { editing = templates.draft(from: scene) }
                             }
                         }
                     }
@@ -99,6 +99,8 @@ struct SummaryTemplatesPane: View {
         do {
             let count = try templates.importData(Data(contentsOf: url))
             message = count == 0 ? String(localized: "没有新的模板") : String(localized: "导入了 \(count) 个模板")
+        } catch let error as SummaryTemplateError {
+            message = error.macDescription
         } catch let error as LocalizedError {
             message = error.errorDescription ?? String(localized: "导入失败，请重试")
         } catch {
@@ -167,7 +169,7 @@ private struct MacTemplateEditor: View {
                 Section {
                     TextField("名称", text: $template.name, prompt: Text("比如「周报」"))
                     Picker("代表的场景", selection: $template.scene) {
-                        ForEach(RecordingScene.allCases) { scene in Text(scene.name).tag(scene) }
+                        ForEach(RecordingScene.allCases) { scene in Text(scene.displayName).tag(scene) }
                     }
                 } footer: {
                     Text("纪要上显示的场景。").font(.callout).foregroundStyle(.secondary)
