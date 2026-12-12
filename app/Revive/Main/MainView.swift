@@ -575,6 +575,7 @@ struct RouteDestination: View {
                 }
             }
         case .tags: TagsView(env: env)
+        case .weeklyReview: WeeklyReviewView(env: env)
         case .tag(let name): TagRecordingsView(env: env, tag: name, model: model, path: $path)
         case .about: AboutView()
         case .privacy: PrivacyView()
