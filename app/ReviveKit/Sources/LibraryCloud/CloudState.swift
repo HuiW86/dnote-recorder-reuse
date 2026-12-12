@@ -59,6 +59,12 @@ public final class CloudState: Sendable {
         public var record: ExchangeRecord
         public var pending: Bool
         public var local: Bool
+
+        public init(record: ExchangeRecord, pending: Bool, local: Bool) {
+            self.record = record
+            self.pending = pending
+            self.local = local
+        }
     }
 
     // MARK: Records
