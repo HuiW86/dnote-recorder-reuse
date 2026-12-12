@@ -2,6 +2,7 @@
 // the other ReviveKit modules.
 
 import AppModel
+import CoreSpotlight
 import SwiftUI
 import UIKit
 import UserNotifications
@@ -25,6 +26,14 @@ struct ReviveApp: App {
                         // Audio another app shared or opened in 闻笺 (features.md E2); imported on 录音.
                         delegate.env.incomingAudio.append(url)
                     }
+                }
+                // A tapped Spotlight result (features.md X36): the recording, or the transcript
+                // at the passage found.
+                .onContinueUserActivity(CSSearchableItemActionType) { activity in
+                    guard let identifier = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
+                          let target = SpotlightFeed.target(of: identifier) else { return }
+                    delegate.env.notifications.openAtMs = target.startMs
+                    delegate.env.notifications.recordingToOpen = target.recording
                 }
         }
     }

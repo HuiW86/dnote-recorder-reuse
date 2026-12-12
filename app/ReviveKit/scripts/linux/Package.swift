@@ -28,6 +28,8 @@ let package = Package(
         .target(name: "Account"),
         .target(name: "AIRoute"),
         .target(name: "CloudLibrary"),
+        // Spotlight entries (features.md X36): Foundation, plus CoreSpotlight where there is one.
+        .target(name: "Spotlight"),
         .target(name: "LibraryCloud", dependencies: ["CloudLibrary", "Library", "MeetingDocuments", .product(name: "GRDB", package: "GRDB.swift"), crypto]),
         .target(name: "Glossary"),
         .target(name: "LibraryTools", dependencies: ["Library", "MeetingDocuments", "ThreadingShim"]),
@@ -47,6 +49,7 @@ let package = Package(
         .testTarget(name: "AccountTests", dependencies: ["Account"]),
         .testTarget(name: "AIRouteTests", dependencies: ["AIRoute"]),
         .testTarget(name: "CloudLibraryTests", dependencies: ["CloudLibrary"]),
+        .testTarget(name: "SpotlightTests", dependencies: ["Spotlight"]),
         .testTarget(name: "LibraryCloudTests", dependencies: ["CloudLibrary", "Library", "LibraryCloud"]),
         .testTarget(name: "GlossaryTests", dependencies: ["Glossary"], exclude: ["Fixtures"]),
         .testTarget(name: "LibraryToolsTests", dependencies: ["Library", "LibraryTools"]),

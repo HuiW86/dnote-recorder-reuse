@@ -242,6 +242,8 @@ final class BeanStore {
     #endif
     /// iCloud sync with the iPhone (App/Cloud, features.md X31, ADR-017); off unless turned on.
     let cloud = CloudBridge()
+    /// Recordings in Spotlight (App/Spotlight, features.md X36); on unless turned off.
+    let spotlight = SpotlightBridge()
     @ObservationIgnored private var crypto = CryptoSession()
     @ObservationIgnored private var job: PullJob?
     @ObservationIgnored private var listPages: [RemoteFile] = []
@@ -343,6 +345,7 @@ final class BeanStore {
         dnote.attach(self)
         #endif
         cloud.attach(self)
+        spotlight.attach(self)
         // 没有记住的设备时，一打开就开始找，不用先点进设备页
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(1.5))
@@ -1084,6 +1087,7 @@ final class BeanStore {
         guard let data = try? JSONEncoder().encode(recordings.filter(\.downloaded)),
               (try? data.write(to: libraryURL, options: .atomic)) != nil else { return false }
         cloud.libraryChanged()
+        spotlight.libraryChanged()
         return true
     }
 

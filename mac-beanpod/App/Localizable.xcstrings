@@ -16973,6 +16973,46 @@
           }
         }
       }
+    },
+    "系统搜索": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System Search"
+          }
+        }
+      }
+    },
+    "索引只在这台 Mac 上；关掉后立刻清空。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The index stays on this Mac and is cleared as soon as this is turned off."
+          }
+        }
+      }
+    },
+    "在系统搜索中显示": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show in System Search"
+          }
+        }
+      }
+    },
+    "用聚焦搜索能搜到录音的名称、纪要和文字稿，点结果打开那条录音，搜到的是文字稿时从那一句开始播放。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spotlight finds recording names, notes and transcripts. A result opens its recording; a transcript result plays from that line."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

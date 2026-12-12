@@ -33,6 +33,8 @@ struct RecordingDetailView: View {
     var initialPane: DetailPane?
     /// Opened by 「整理最新一条」 (features.md X24): transcribe and summarize on arrival.
     var organizes = false
+    /// Shows the transcript line at this time once it is there (a Spotlight passage, X36).
+    var startAtMs: Int?
     /// Called after the recording was moved to 最近删除, so the list can offer "撤销" (#85).
     var onDeleted: (UUID) -> Void = { _ in }
     @State private var model: RecordingDetailModel?
@@ -41,7 +43,7 @@ struct RecordingDetailView: View {
         Group {
             if let model {
                 RecordingDetailContent(model: model, env: env, initialPane: initialPane ?? LaunchOptions.startPane,
-                                       onDeleted: onDeleted)
+                                       startAtMs: startAtMs, onDeleted: onDeleted)
             } else {
                 ProgressView().paperPage()
             }
@@ -66,7 +68,10 @@ private struct RecordingDetailContent: View {
     @Bindable var model: RecordingDetailModel
     let env: AppEnvironment
     var initialPane: DetailPane?
+    var startAtMs: Int?
     var onDeleted: (UUID) -> Void = { _ in }
+    /// The line at `startAtMs` was brought into view once; the page is the user's after that.
+    @State private var shownStart = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pane: DetailPane?
@@ -649,6 +654,17 @@ private struct RecordingDetailContent: View {
                 withMotion(Motion.follow) { proxy.scrollTo(TranscriptLineID(index: line), anchor: .center) }
             }
             .onChange(of: currentPane) { _, _ in followPaused = false }
+            .onChange(of: model.transcript?.segments.count ?? 0, initial: true) { _, _ in
+                guard let ms = startAtMs, !shownStart, currentPane == .transcript,
+                      let starts = model.transcript?.segments.map(\.startMs),
+                      let line = RecordingDetailModel.segmentIndex(starts, atMs: ms) else { return }
+                shownStart = true
+                Task {
+                    // After the rows exist: List scrolls only to rows it has laid out once.
+                    try? await Task.sleep(for: .milliseconds(300))
+                    withMotion(Motion.follow) { proxy.scrollTo(TranscriptLineID(index: line), anchor: .center) }
+                }
+            }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if followPaused, currentPane == .transcript, model.isPlaying, let line = playingLine {
                     Button {

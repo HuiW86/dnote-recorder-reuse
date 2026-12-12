@@ -1022,6 +1022,14 @@ private struct ConnectPane: View {
         PaneFrame {
             ICloudSyncGroup()
 
+            SettingsGroup(String(localized: "系统搜索"), footer: String(localized: "索引只在这台 Mac 上；关掉后立刻清空。")) {
+                SettingRow(icon: "magnifyingglass", title: String(localized: "在系统搜索中显示"),
+                           detail: String(localized: "用聚焦搜索能搜到录音的名称、纪要和文字稿，点结果打开那条录音，搜到的是文字稿时从那一句开始播放。")) {
+                    Toggle("在系统搜索中显示", isOn: Binding(get: { store.spotlight.enabled }, set: { store.spotlight.setEnabled($0) }))
+                        .labelsHidden().toggleStyle(.switch)
+                }
+            }
+
             SettingsGroup(String(localized: "AI 助手"), footer: String(localized: "连上之后，在它们那边就能直接查你的录音、纪要和待办，也能把文字和音频存进闻笺。")) {
                 SettingRow(icon: "link", title: "Claude、Codex、OpenClaw、Grok Bot",
                            detail: connector.connectedCount > 0 ? String(localized: "已经连上 \(connector.connectedCount) 个。") : String(localized: "还没有连上任何一个。")) {

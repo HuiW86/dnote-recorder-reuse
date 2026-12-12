@@ -15,6 +15,7 @@ public final class Preferences {
         static let syncNotifications = "revive.syncNotifications"
         static let iCloudSync = "revive.icloud.enabled"
         static let iCloudAudio = Preferences.iCloudAudioKey
+        static let spotlight = "revive.spotlight"
         static let onDeviceTranscript = "revive.onDeviceTranscript"
         static let appearance = "revive.appearance"
         static let assistantBaseURL = Preferences.assistantBaseURLKey
@@ -97,6 +98,18 @@ public final class Preferences {
         }
         set {
             withMutation(keyPath: \.iCloudSyncEnabled) { defaults.set(newValue, forKey: Key.iCloudSync) }
+        }
+    }
+
+    /// 「在系统搜索中显示」(features.md X36): titles, summaries and transcripts in Spotlight, on
+    /// this phone only. On unless turned off.
+    public var spotlightEnabled: Bool {
+        get {
+            access(keyPath: \.spotlightEnabled)
+            return defaults.object(forKey: Key.spotlight) as? Bool ?? true
+        }
+        set {
+            withMutation(keyPath: \.spotlightEnabled) { defaults.set(newValue, forKey: Key.spotlight) }
         }
     }
 

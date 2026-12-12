@@ -239,7 +239,12 @@ private struct MainContent: View {
             guard let id else { return }
             env.notifications.recordingToOpen = nil
             tab = .recordings
-            paths[.recordings] = [.recording(id)]
+            if let ms = env.notifications.openAtMs {
+                env.notifications.openAtMs = nil
+                paths[.recordings] = [.recordingAt(id, ms)]
+            } else {
+                paths[.recordings] = [.recording(id)]
+            }
         }
         // The Live Activity (features.md X25): recording, syncing, transcribing, summarizing.
         .task { followLiveActivity() }
@@ -509,6 +514,10 @@ struct RouteDestination: View {
             RecordingDetailView(env: env, recordingId: id) { model.offerUndo(forTrashed: $0) }
         case .recordingSummary(let id):
             RecordingDetailView(env: env, recordingId: id, initialPane: .summary) { model.offerUndo(forTrashed: $0) }
+        case .recordingAt(let id, let ms):
+            RecordingDetailView(env: env, recordingId: id, initialPane: .transcript, startAtMs: ms) {
+                model.offerUndo(forTrashed: $0)
+            }
         case .recordingOrganize(let id):
             RecordingDetailView(env: env, recordingId: id, initialPane: .summary, organizes: true) {
                 model.offerUndo(forTrashed: $0)
@@ -517,7 +526,8 @@ struct RouteDestination: View {
         case .settings: SettingsView(diagnostics: env.diagnostics, preferences: env.preferences,
                                      speakerModels: env.speakerModels, account: env.account,
                                      autoProcessPlan: { env.autoProcessPlan() },
-                                     refreshAccount: { await env.refreshAccount() })
+                                     refreshAccount: { await env.refreshAccount() },
+                                     setSpotlight: { env.setSpotlight($0) })
         case .trash: TrashView(env: env)
         case .assistant: AssistantSettingsView(preferences: env.preferences)
         case .corrections: CorrectionsView(env: env)
