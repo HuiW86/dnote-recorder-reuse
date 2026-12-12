@@ -43,11 +43,31 @@ public enum VoiceprintMatcher {
     /// (too little speech, ADR-016 decision 5) are at most suggested.
     public static func match(speakers: [Int: [Float]], people: [UUID: [[Float]]], tentative: Set<Int> = [],
                              thresholds: Thresholds = .standard) -> [Int: Match] {
-        var scores: [(speaker: Int, person: UUID, similarity: Double)] = []
-        var bySpeaker: [Int: [(person: UUID, similarity: Double)]] = [:]
+        match(scores: scores(speakers: speakers, people: people), tentative: tentative, thresholds: thresholds)
+    }
+
+    /// Each speaker's similarity to each person (their closest sample); people with no sample
+    /// of the same length are left out. Logged for the threshold evaluation (asr-evaluation.md
+    /// §9.5): numbers only, no embedding.
+    public static func scores(speakers: [Int: [Float]], people: [UUID: [[Float]]]) -> [Int: [UUID: Double]] {
+        var out: [Int: [UUID: Double]] = [:]
         for (speaker, voice) in speakers {
             for (person, samples) in people {
                 guard let best = samples.compactMap({ cosine(voice, $0) }).max() else { continue }
+                out[speaker, default: [:]][person] = best
+            }
+        }
+        return out
+    }
+
+    /// The bands and the one-to-one assignment on similarities already worked out.
+    /// `client/voiceprint_eval.py` repeats this exactly; change both together.
+    public static func match(scores table: [Int: [UUID: Double]], tentative: Set<Int> = [],
+                             thresholds: Thresholds = .standard) -> [Int: Match] {
+        var scores: [(speaker: Int, person: UUID, similarity: Double)] = []
+        var bySpeaker: [Int: [(person: UUID, similarity: Double)]] = [:]
+        for (speaker, row) in table {
+            for (person, best) in row {
                 scores.append((speaker, person, best))
                 bySpeaker[speaker, default: []].append((person, best))
             }

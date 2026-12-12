@@ -44,4 +44,16 @@ struct SpeakerDiarizerTests {
         #expect(SpeakerRecognizer.spans(of: 1, in: lines, durationMs: 10_000) == [5_000...7_000])
         #expect(SpeakerRecognizer.spans(of: 2, in: lines, durationMs: 10_000).isEmpty)
     }
+
+    /// The diagnostics line the threshold evaluation reads: short ids, no names, no embeddings.
+    @Test func scoreLinesForTheEvaluation() {
+        let rec = UUID(uuidString: "ABCDEF01-0000-0000-0000-000000000000")!
+        let a = UUID(uuidString: "11111111-0000-0000-0000-000000000000")!
+        let b = UUID(uuidString: "22222222-0000-0000-0000-000000000000")!
+        let lines = SpeakerRecognizer.scoreLines(recordingId: rec, scores: [1: [b: 0.5, a: 0.71234], 0: [a: 0.2]],
+                                                 speakingMs: [40_000, 12_000])
+        #expect(lines == ["voiceprint-scores rec=abcdef01 speaker=0 speech_ms=40000 11111111=0.2000",
+                          "voiceprint-scores rec=abcdef01 speaker=1 speech_ms=12000 11111111=0.7123 22222222=0.5000"])
+    }
 }
+

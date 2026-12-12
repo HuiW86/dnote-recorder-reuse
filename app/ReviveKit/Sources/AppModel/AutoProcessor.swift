@@ -212,8 +212,10 @@ public final class AutoProcessor {
         guard preferences.speakerLabelsEnabled, recording.hasAudio, SpeakerDiarizer.isSupportedSystem,
               SpeakerModels.arePresent() else { return }
         do {
+            let diagnostics = diagnostics
             let result = try await SpeakerDiarizer.label(recording, library: library,
-                                                         recognizeVoices: preferences.voiceprintsEnabled)
+                                                         recognizeVoices: preferences.voiceprintsEnabled,
+                                                         log: { line in Task { @MainActor in diagnostics?.add("voice", line) } })
             diagnostics?.add("auto", "speakers: \(result?.speakingMs.count ?? 0)")
         } catch {
             diagnostics?.add("auto", "speakers failed: \(Self.describe(error))")

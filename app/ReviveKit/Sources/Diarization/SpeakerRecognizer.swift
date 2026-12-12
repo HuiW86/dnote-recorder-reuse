@@ -33,7 +33,8 @@ public enum SpeakerRecognizer {
     /// Rows for a recording whose speakers were just worked out: each numbered speaker's voice
     /// matched against everyone kept. Empty when nobody is kept.
     static func rows(for recordingId: UUID, result: SpeakerAligner.Result, voices: [String: [Float]],
-                     library: RecordingLibrary, thresholds: VoiceprintMatcher.Thresholds) throws -> [RecordingSpeaker] {
+                     library: RecordingLibrary, thresholds: VoiceprintMatcher.Thresholds,
+                     onScores: (([Int: [UUID: Double]]) -> Void)? = nil) throws -> [RecordingSpeaker] {
         let people = try library.voiceprints()
         guard !people.isEmpty else { return [] }
         var samples: [UUID: [[Float]]] = [:]
@@ -44,8 +45,9 @@ public enum SpeakerRecognizer {
         for (number, voice) in result.voices.enumerated() {
             if let embedding = voices[voice] { speakers[number] = embedding }
         }
-        let matches = VoiceprintMatcher.match(speakers: speakers, people: samples, tentative: result.tentative,
-                                              thresholds: thresholds)
+        let scores = VoiceprintMatcher.scores(speakers: speakers, people: samples)
+        onScores?(scores)
+        let matches = VoiceprintMatcher.match(scores: scores, tentative: result.tentative, thresholds: thresholds)
         return VoiceprintMatcher.rows(recordingId: recordingId, matches: matches, people: people)
     }
 
@@ -137,4 +139,21 @@ public enum SpeakerRecognizer {
             throw DiarizationError.failed(String(describing: error))
         }
     }
+}
+
+extension SpeakerRecognizer {
+    /// One diagnostics line per speaker for the threshold evaluation (asr-evaluation.md §9.5,
+    /// `client/voiceprint_eval.py`): short ids, speech length and similarities only. No names,
+    /// no embeddings.
+    public static func scoreLines(recordingId: UUID, scores: [Int: [UUID: Double]], speakingMs: [Int]) -> [String] {
+        scores.keys.sorted().map { speaker in
+            let row = (scores[speaker] ?? [:]).sorted { $0.key.uuidString < $1.key.uuidString }
+                .map { "\(short($0.key))=\(String(format: "%.4f", $0.value))" }
+            let speech = speaker < speakingMs.count ? speakingMs[speaker] : 0
+            return (["voiceprint-scores rec=\(short(recordingId)) speaker=\(speaker) speech_ms=\(speech)"] + row)
+                .joined(separator: " ")
+        }
+    }
+
+    static func short(_ id: UUID) -> String { String(id.uuidString.prefix(8)).lowercased() }
 }

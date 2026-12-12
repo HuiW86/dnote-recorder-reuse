@@ -247,3 +247,4 @@
 | 2026-12-12 | X38 第一片（没有界面）：`Library` 新增 `voiceprint`、`voiceprint_sample`、`recording_speaker`（迁移 `v23`，`prd.md` §5.21）；`Diarization` 取 FluidAudio 的每人平均声纹并按声纹匹配（`SpeakerRecognizer`、`VoiceprintMatcher`，阈值暂定）；`test-spec.md` T-M2-68 | #247 |
 | 2026-12-12 | X38 第二片（iPhone 界面）：设置「说话人管理」（声纹认人开关、新增、改名、删除、全部删除）；文字稿每个发言人一个菜单（确认、撤销、改名、保存为说话人）；开着时「重新识别说话人」按声纹匹配；隐私政策加「发言人区分与声纹认人」；`product-spec.md` §7.3f | #247 |
 | 2026-12-12 | X38 第三片：说话人管理里朗读约 30 秒录入（`VoiceReading`），录音只放临时目录，生成声纹后删除 | #247 |
+| 2026-12-12 | X38 阈值评测工具：区分发言人时诊断日志为每个发言人写 `voiceprint-scores`（短编号、时长、相似度）；`client/voiceprint_eval.py` 按真相表打分、扫阈值；`asr-evaluation.md` §9.5 | #247 |
