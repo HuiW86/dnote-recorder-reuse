@@ -13,6 +13,16 @@ nonisolated final class SystemAudioTap: NSObject, SCStreamOutput, SCStreamDelega
     private var peak: Float = 0
     private var firstBuffer: Date?
     private var failure: String?
+    private let downmix = LiveDownmix()
+    private var feedsLive = false
+
+    /// 闻笺 X33: the same sound at 16 kHz mono for live text, while that is wanted.
+    var live: LiveDownmix? { lock.withLock { feedsLive ? downmix : nil } }
+    /// Turn on before `start()` so live text and the file begin with the same first buffer.
+    func setFeedsLive(_ on: Bool) {
+        lock.withLock { feedsLive = on }
+        if !on { _ = downmix.take() }
+    }
 
     /// 第一段声音是什么时候到的，用来和麦克风那一路对齐。
     var startedAt: Date? { lock.withLock { firstBuffer } }
@@ -63,6 +73,7 @@ nonisolated final class SystemAudioTap: NSObject, SCStreamOutput, SCStreamDelega
                     lock.withLock { firstBuffer = Date().addingTimeInterval(-duration) }
                 }
                 try file?.write(from: pcm)
+                if lock.withLock({ feedsLive }) { downmix.append(pcm) }
                 // 这一小段的音量
                 if let channels = pcm.floatChannelData, pcm.frameLength > 0 {
                     var energy: Float = 0
