@@ -2,6 +2,7 @@ import AVFoundation
 import BeanKit
 import CryptoKit
 import Foundation
+import enum Player.RecordingExporter
 
 /// Audio between beanpod's folder and the iCloud mirror (ADR-017 decision 5): beanpod keeps 16 kHz
 /// WAV, which is too big for iCloud, so a Mac recording goes up as AAC; what comes from another
@@ -24,8 +25,8 @@ nonisolated enum BridgeFiles {
     }
 
     /// beanpod's WAV as AAC in an .m4a, same rate and channels (32 kbit/s mono at 16 kHz: about
-    /// 14 MB an hour instead of 115 MB).
-    static func m4a(fromWAV wav: URL, to out: URL) throws {
+    /// 14 MB an hour instead of 115 MB). `rangeMs` limits it to that part (a clip, features.md X29).
+    static func m4a(fromWAV wav: URL, to out: URL, rangeMs: Range<Int>? = nil) throws {
         let input = try AVAudioFile(forReading: wav)
         let format = input.processingFormat
         let settings: [String: Any] = [
@@ -39,8 +40,12 @@ nonisolated enum BridgeFiles {
                                      interleaved: format.isInterleaved)
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 32_768) else { throw NoAudio() }
         var frames: AVAudioFramePosition = 0
-        while input.framePosition < input.length {
-            try input.read(into: buffer)
+        let span = rangeMs.map { RecordingExporter.clipFrames($0, sampleRate: format.sampleRate, length: input.length) }
+            ?? 0..<input.length
+        input.framePosition = span.lowerBound
+        while input.framePosition < span.upperBound {
+            let left = min(AVAudioFramePosition(buffer.frameCapacity), span.upperBound - input.framePosition)
+            try input.read(into: buffer, frameCount: AVAudioFrameCount(left))
             if buffer.frameLength == 0 { break }
             try output.write(from: buffer)
             frames += AVAudioFramePosition(buffer.frameLength)

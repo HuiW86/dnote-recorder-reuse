@@ -167,6 +167,15 @@ if [[ -d "$pod" ]]; then
     echo "$ids"
     fail=1
   fi
+  # Calendar events (X28, #237) are never written by the app: the user edits a CalendarDraft and
+  # confirms it in the system's Calendar app, so no calendar permission is declared either.
+  events=$(grep -rnE '\bEKEvent\b|AccessToEvents|defaultCalendarForNewEvents|requestAccess\(to:[[:space:]]*\.event\b|NSCalendars[A-Za-z]*UsageDescription' \
+    "$pod/App" "$pod/Shared" "$pod/Sources" "$pod/project.yml" --include='*.swift' --include='*.plist' --include='*.yml' || true)
+  if [[ -n "$events" ]]; then
+    echo "FAIL: mac-beanpod writes calendar events itself; hand a CalendarDraft to CalendarHandoff.open (App/CalendarHandoff.swift):"
+    echo "$events"
+    fail=1
+  fi
   bridge="$pod/App/DNote"
   if [[ -d "$bridge" ]]; then
     bad=$(grep -rnE '0x(93|94|b0|b1|91|a0|a2)\b|\.delete\(|\bpair\(|unpair|startRecording|stopRecording|deleteAfterSync[[:space:]]*=[[:space:]]*true|CardService\(|URLSession|URLRequest|NWConnection|\bprocess\(|processAllPending|upgradeRoughNotes|import[[:space:]]+(Network|Assistant|LinkImport|Account)\b' \

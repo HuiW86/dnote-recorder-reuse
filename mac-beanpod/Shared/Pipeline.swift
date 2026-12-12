@@ -278,6 +278,8 @@ extension BeanStore {
 
         // 2. 整理
         guard let i = index(id), let spoken = recordings[i].transcript else { return false }
+        // 我的模板（SummaryTemplatesMac.swift）：刚选的模板用掉一次；否则默认模板，或让模型按适用场合挑
+        let templates = MacSummaryTemplates.shared.take(for: id, sceneLocked: recordings[i].sceneLocked)
         // 录音时标过重点的句子，单独告诉分析模型：这些是说话人自己认为要紧的
         let flagged = Self.markedSentences(recordings[i])
         let transcript = flagged.isEmpty ? spoken
@@ -293,7 +295,8 @@ extension BeanStore {
         }
         stages[id] = .analyzing
         analysisLive[id] = nil
-        let fixed = recordings[i].sceneLocked ? recordings[i].scene : nil
+        let chosen = templates.template, candidates = templates.candidates
+        let fixed = chosen.map { Scene(template: $0) } ?? (recordings[i].sceneLocked ? recordings[i].scene : nil)
         var result: Analysis
         refreshASRAvailability()
         if analysisAvailable {
@@ -310,6 +313,7 @@ extension BeanStore {
                 }
                 result = try await withLLM { config in
                     try await Analyzer.analyze(transcript: transcript, duration: duration, profession: profession, fixedScene: fixed,
+                                               template: chosen, candidates: candidates,
                                                detail: detail, config: config, progress: report)
                 }
             } catch {

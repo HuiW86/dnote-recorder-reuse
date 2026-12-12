@@ -1,6 +1,206 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "加到提醒事项和日历": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Add to Reminders and Calendar" } } }
+    },
+    "加到提醒事项和日历…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Add to Reminders and Calendar…" } } }
+    },
+    "只交给这台 Mac 的「提醒事项」和「日历」，闻笺不会发给任何服务。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Goes only to Reminders and Calendar on this Mac. 闻笺 sends nothing to any service." } } }
+    },
+    "待办加到提醒事项": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "To-dos to Reminders" } } }
+    },
+    "提到的时间加到日历": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Mentioned dates to Calendar" } } }
+    },
+    "时间按录音那天推算。点一条，改好标题和时间，再到系统的「日历」里确认。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Dates are worked out from the day of the recording. Click one, edit its title and time, then confirm in Calendar." } } }
+    },
+    "加入提醒事项": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Add to Reminders" } } }
+    },
+    "已在「日历」里打开，在那里确认后才会加入。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Opened in Calendar. It is added only after you confirm there." } } }
+    },
+    "先改标题和时间，再到系统的「日历」里确认": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Edit the title and time, then confirm in Calendar" } } }
+    },
+    "来自闻笺录音「%@」": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "From the 闻笺 recording “%@”" } } }
+    },
+    "闻笺没有「提醒事项」的权限：到系统设置的「隐私与安全性 → 提醒事项」里打开。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "闻笺 has no access to Reminders. Turn it on in System Settings → Privacy & Security → Reminders." } } }
+    },
+    "已加到提醒事项 %lld 条": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Added %lld to Reminders" } } }
+    },
+    "这台 Mac 上找不到系统的「日历」App，没有加入。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The Calendar app was not found on this Mac. Nothing was added." } } }
+    },
+    "加到日历": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Add to Calendar" } } }
+    },
+    "备注": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Notes" } } }
+    },
+    "全天": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "All day" } } }
+    },
+    "开始时间": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Starts" } } }
+    },
+    "结束时间": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Ends" } } }
+    },
+    "下一步会打开系统的「日历」，在那里确认后才会加入；在那里取消就不会加入。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Next, Calendar opens. The event is added only after you confirm there; cancel there and nothing is added." } } }
+    },
+    "到「日历」里确认…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Confirm in Calendar…" } } }
+    },
+    "分享这一段": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share this clip"
+          }
+        }
+      }
+    },
+    "分享这一段…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share this clip…"
+          }
+        }
+      }
+    },
+    "从「%@」开始，最多选 %lld 句。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starts at “%@”, up to %lld sentences."
+          }
+        }
+      }
+    },
+    "到哪一句": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Through"
+          }
+        }
+      }
+    },
+    "时长": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Length"
+          }
+        }
+      }
+    },
+    "这一段没有时长，往后多选一句再试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This clip has no length. Include a later sentence and try again."
+          }
+        }
+      }
+    },
+    "拷贝文字": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy text"
+          }
+        }
+      }
+    },
+    "导出图片…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export image…"
+          }
+        }
+      }
+    },
+    "导出音频（M4A）…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export audio (M4A)…"
+          }
+        }
+      }
+    },
+    "片段": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "clip"
+          }
+        }
+      }
+    },
+    "已拷贝这一段": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clip text copied"
+          }
+        }
+      }
+    },
+    "这台 Mac 上没有这条录音的音频文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This recording’s audio file is not on this Mac"
+          }
+        }
+      }
+    },
+    "按每句开始到下一句开始估算": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estimated from the start of each sentence to the start of the next"
+          }
+        }
+      }
+    },
+    "发言统计：": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speaking time: "
+          }
+        }
+      }
+    },
     "正在准备导出…": {
       "localizations": {
         "en": {
@@ -5560,6 +5760,56 @@
           "stringUnit": {
             "state": "translated",
             "value": "Export transcript"
+          }
+        }
+      }
+    },
+    "导出字幕": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export subtitles"
+          }
+        }
+      }
+    },
+    "SRT（剪映等剪辑软件）…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SRT (video editors)…"
+          }
+        }
+      }
+    },
+    "SRT（带发言人）…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SRT (with speakers)…"
+          }
+        }
+      }
+    },
+    "WebVTT（网页播放器）…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WebVTT (web players)…"
+          }
+        }
+      }
+    },
+    "WebVTT（带发言人）…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WebVTT (with speakers)…"
           }
         }
       }
@@ -17100,6 +17350,568 @@
           "stringUnit": {
             "state": "translated",
             "value": "Turn off the lock for 闻笺"
+          }
+        }
+      }
+    },
+    "模板": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Templates"
+          }
+        }
+      }
+    },
+    "模板文件读不出来，暂时不能修改。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can't read the template file, so templates can't be changed for now."
+          }
+        }
+      }
+    },
+    "默认模板": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default template"
+          }
+        }
+      }
+    },
+    "整理纪要没有另外选模板时用它，录完自动整理也用它。选「自动判断场景」时，写了适用场合的模板也会参与判断。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Used when you summarize without picking another template, and for automatic summaries after recording. With “Detect scene automatically”, templates that say when to use them are considered too."
+          }
+        }
+      }
+    },
+    "自动判断场景": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detect scene automatically"
+          }
+        }
+      }
+    },
+    "我的模板": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "My templates"
+          }
+        }
+      }
+    },
+    "按自己的格式整理纪要：自己定栏目和要求，可以设为默认。只存在这台 Mac 上；模板文件可以和 iPhone 互相导入。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Summarize notes in your own format: set your own sections and requirements, and make one the default. Stored only on this Mac; template files can be imported between Mac and iPhone."
+          }
+        }
+      }
+    },
+    "导入或导出": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import or export"
+          }
+        }
+      }
+    },
+    "导入模板文件…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import template file…"
+          }
+        }
+      }
+    },
+    "导出全部模板…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export all templates…"
+          }
+        }
+      }
+    },
+    "新建模板": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New template"
+          }
+        }
+      }
+    },
+    "从空白开始": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start from blank"
+          }
+        }
+      }
+    },
+    "复制内置场景": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy a built-in scene"
+          }
+        }
+      }
+    },
+    "还没有自己的模板": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No templates yet"
+          }
+        }
+      }
+    },
+    "从内置场景复制一份再改，或者从空白开始写。整理纪要时可以选它，也可以设为默认。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy a built-in scene and edit it, or start from blank. Pick it when you summarize, or make it the default."
+          }
+        }
+      }
+    },
+    "删除模板「%@」？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete template “%@”?"
+          }
+        }
+      }
+    },
+    "已经用它整理好的纪要不会变。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notes already summarized with it won't change."
+          }
+        }
+      }
+    },
+    "没有新的模板": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No new templates"
+          }
+        }
+      }
+    },
+    "导入了 %lld 个模板": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Imported %lld template"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Imported %lld templates"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "导入失败，请重试": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import failed. Please try again."
+          }
+        }
+      }
+    },
+    "读不了这个文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can't read this file"
+          }
+        }
+      }
+    },
+    "闻笺模板": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "闻笺 Templates"
+          }
+        }
+      }
+    },
+    "导出失败，请重试": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export failed. Please try again."
+          }
+        }
+      }
+    },
+    "默认": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default"
+          }
+        }
+      }
+    },
+    "适用于%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use when: %@"
+          }
+        }
+      }
+    },
+    "编辑": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit"
+          }
+        }
+      }
+    },
+    "编辑模板": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit template"
+          }
+        }
+      }
+    },
+    "名称": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name"
+          }
+        }
+      }
+    },
+    "比如「周报」": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "e.g. “Weekly report”"
+          }
+        }
+      }
+    },
+    "代表的场景": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scene"
+          }
+        }
+      }
+    },
+    "纪要上显示的场景。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The scene shown on the notes."
+          }
+        }
+      }
+    },
+    "栏目 %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Section %lld"
+          }
+        }
+      }
+    },
+    "上移": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move up"
+          }
+        }
+      }
+    },
+    "下移": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move down"
+          }
+        }
+      }
+    },
+    "删掉这一栏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove this section"
+          }
+        }
+      }
+    },
+    "添加栏目": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add section"
+          }
+        }
+      }
+    },
+    "栏目": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sections"
+          }
+        }
+      }
+    },
+    "纪要按这些栏目、这个顺序分段，最多 %lld 个。某一栏没有内容时不出现。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notes are split into these sections in this order, up to %lld. A section with nothing in it is left out."
+          }
+        }
+      }
+    },
+    "适用场合": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When to use"
+          }
+        }
+      }
+    },
+    "比如「每周一的部门例会」": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "e.g. “Monday team meeting”"
+          }
+        }
+      }
+    },
+    "适用场合（可不填）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When to use (optional)"
+          }
+        }
+      }
+    },
+    "填了，自动判断场景时遇到这类录音会用这个模板；不填，只在你手动选时用。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If filled in, automatic scene detection uses this template for recordings like this. If left empty, it's used only when you pick it."
+          }
+        }
+      }
+    },
+    "补充要求": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extra requirements"
+          }
+        }
+      }
+    },
+    "比如「每个议题写明负责人和截止时间」": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "e.g. “Name an owner and a deadline for each topic”"
+          }
+        }
+      }
+    },
+    "补充要求（可不填）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extra requirements (optional)"
+          }
+        }
+      }
+    },
+    "只影响写什么、先写什么、怎么写；纪要里的每一条仍然来自录音原文。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Affects only what to write, in what order, and how. Every point in the notes still comes from the recording."
+          }
+        }
+      }
+    },
+    "保存": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save"
+          }
+        }
+      }
+    },
+    "没有存上": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't save"
+          }
+        }
+      }
+    },
+    "模板需要名称和至少一个栏目；最多存 %lld 个。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A template needs a name and at least one section. You can keep up to %lld."
+          }
+        }
+      }
+    },
+    "用「%@」重新整理": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Summarize again with “%@”"
+          }
+        }
+      }
+    },
+    "新建我的模板…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New template…"
+          }
+        }
+      }
+    },
+    "管理我的模板…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage my templates…"
+          }
+        }
+      }
+    },
+    "模板没有存上，请重试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The template wasn't saved. Please try again."
+          }
+        }
+      }
+    },
+    "这不是闻笺的模板文件。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This isn't a 闻笺 template file."
+          }
+        }
+      }
+    },
+    "这个模板文件来自更新的闻笺，请先升级。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This template file is from a newer version of 闻笺. Update 闻笺 first."
           }
         }
       }

@@ -5,7 +5,7 @@ import SwiftUI
 /// 设置窗口。分成五个页签，每页一屏放完：以前是一条很长的表单，找一个选项要滚半天，
 /// 而且把「llama-server」这种只有开发者认识的词直接摆在用户面前。
 struct SettingsView: View {
-    enum Pane: String { case general, dictation, models, vocabulary, connect }
+    enum Pane: String { case general, dictation, models, vocabulary, templates, connect }
 
     @Environment(BeanStore.self) private var store
     @AppStorage("settingsPane") private var pane = Pane.general
@@ -16,6 +16,7 @@ struct SettingsView: View {
             Tab("语音输入", systemImage: "mic", value: Pane.dictation) { DictationPane() }
             Tab("模型", systemImage: "cpu", value: Pane.models) { ModelsPane() }
             Tab("词库", systemImage: "character.book.closed", value: Pane.vocabulary) { VocabularyPane() }
+            Tab("模板", systemImage: "list.bullet.rectangle", value: Pane.templates) { SummaryTemplatesPane() }
             Tab("连接", systemImage: "link", value: Pane.connect) { ConnectPane() }
         }
         .preferredColorScheme(store.settings.appearance.scheme)
@@ -44,7 +45,7 @@ extension SettingsView {
 
 /// 一页设置的外框：固定宽度，高度跟着内容走，窗口会自己变高变矮。
 /// 每个页签的外框：窗口高度跟着内容走，但不超过屏幕；内容更高时在里面滚动（模型页就比一屏高）。
-private struct PaneFrame<Content: View>: View {
+struct PaneFrame<Content: View>: View {
     @ViewBuilder var content: Content
     @State private var contentHeight: CGFloat = 0
 

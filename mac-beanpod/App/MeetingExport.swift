@@ -86,7 +86,7 @@ extension BeanStore {
     }
 
     /// Multi-page images are committed as one numbered directory, so a failed write cannot leave a partial set.
-    private func saveMeetingFiles(title: String, ext: String, render: @escaping @Sendable () throws -> [Data]) {
+    func saveMeetingFiles(title: String, ext: String, render: @escaping @Sendable () throws -> [Data]) {
         toast("doc", String(localized: "正在准备导出…"))
         Task {
             do {
