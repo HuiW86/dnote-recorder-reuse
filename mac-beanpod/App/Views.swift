@@ -2186,9 +2186,7 @@ struct NotesView: View {
             }
             if !recording.todos.isEmpty {
                 Card(title: String(localized: "待办"), icon: "checkmark.square.fill") {
-                    // 闻笺 X28 on the Mac (#237): to-dos to Reminders, dated lines to Calendar.
-                    Button("加到提醒事项和日历…", systemImage: "calendar.badge.plus") { showsHandoff = true }
-                        .buttonStyle(.plain).foregroundStyle(Theme.accent).font(.callout)
+                    handoffButton
                     ForEach(recording.todos) { todo in
                         Toggle(isOn: Binding(get: { todo.done }, set: { _ in store.toggleTodo(recording.id, todo.id) })) {
                             Text(MarkdownView.inline(SummaryMarkup.todoMarkdown(todo.text))).font(.system(size: 14)).strikethrough(todo.done).foregroundStyle(Theme.warm800)
@@ -2201,6 +2199,8 @@ struct NotesView: View {
                     }
                 }
             }
+            // Dates can be in the summary or sections of notes without to-dos.
+            if recording.todos.isEmpty, !MacHandoffItem.items(for: recording).isEmpty { handoffButton }
             if !recording.tags.isEmpty || !recording.people.isEmpty {
                 // 人物和标签多的时候一行放不下：换行排，不能挤在一行里把字压成竖排（issue #2）
                 FlowLayout(spacing: 6) {
@@ -2224,6 +2224,12 @@ struct NotesView: View {
             }
             Text(credits).font(.system(size: 11)).foregroundStyle(Theme.warm500)
         }
+    }
+
+    /// 闻笺 X28 on the Mac (#237): to-dos to Reminders, dated lines to Calendar.
+    private var handoffButton: some View {
+        Button("加到提醒事项和日历…", systemImage: "calendar.badge.plus") { showsHandoff = true }
+            .buttonStyle(.plain).foregroundStyle(Theme.accent).font(.callout)
     }
 
     private func chip(_ text: String, _ icon: String) -> some View {

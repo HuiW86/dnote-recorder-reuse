@@ -1,6 +1,66 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "加到提醒事项和日历": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Add to Reminders and Calendar" } } }
+    },
+    "加到提醒事项和日历…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Add to Reminders and Calendar…" } } }
+    },
+    "只交给这台 Mac 的「提醒事项」和「日历」，闻笺不会发给任何服务。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Goes only to Reminders and Calendar on this Mac. 闻笺 sends nothing to any service." } } }
+    },
+    "待办加到提醒事项": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "To-dos to Reminders" } } }
+    },
+    "提到的时间加到日历": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Mentioned dates to Calendar" } } }
+    },
+    "时间按录音那天推算。点一条，改好标题和时间，再到系统的「日历」里确认。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Dates are worked out from the day of the recording. Click one, edit its title and time, then confirm in Calendar." } } }
+    },
+    "加入提醒事项": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Add to Reminders" } } }
+    },
+    "已在「日历」里打开，在那里确认后才会加入。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Opened in Calendar. It is added only after you confirm there." } } }
+    },
+    "先改标题和时间，再到系统的「日历」里确认": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Edit the title and time, then confirm in Calendar" } } }
+    },
+    "来自闻笺录音「%@」": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "From the 闻笺 recording “%@”" } } }
+    },
+    "闻笺没有「提醒事项」的权限：到系统设置的「隐私与安全性 → 提醒事项」里打开。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "闻笺 has no access to Reminders. Turn it on in System Settings → Privacy & Security → Reminders." } } }
+    },
+    "已加到提醒事项 %lld 条": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Added %lld to Reminders" } } }
+    },
+    "这台 Mac 上找不到系统的「日历」App，没有加入。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The Calendar app was not found on this Mac. Nothing was added." } } }
+    },
+    "加到日历": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Add to Calendar" } } }
+    },
+    "备注": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Notes" } } }
+    },
+    "全天": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "All day" } } }
+    },
+    "开始时间": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Starts" } } }
+    },
+    "结束时间": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Ends" } } }
+    },
+    "下一步会打开系统的「日历」，在那里确认后才会加入；在那里取消就不会加入。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Next, Calendar opens. The event is added only after you confirm there; cancel there and nothing is added." } } }
+    },
+    "到「日历」里确认…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Confirm in Calendar…" } } }
+    },
     "分享这一段": {
       "localizations": {
         "en": {
