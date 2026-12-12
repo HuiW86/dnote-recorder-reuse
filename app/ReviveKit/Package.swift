@@ -100,7 +100,7 @@ let package = Package(
         ]),
         .testTarget(name: "LibraryTests", dependencies: ["Library", "Glossary", "MeetingDocuments"]),
         .testTarget(name: "TranscriptionTests", dependencies: ["Library", "Glossary", "Transcription"]),
-        .testTarget(name: "DiarizationTests", dependencies: ["Diarization", "Transcription"]),
+        .testTarget(name: "DiarizationTests", dependencies: ["Diarization", "Library", "Transcription"]),
         .testTarget(
             name: "AssistantTests",
             dependencies: ["Library", "Glossary", "Assistant", "Transcription", "Player", "CardProtocol", "CardTestSupport"],

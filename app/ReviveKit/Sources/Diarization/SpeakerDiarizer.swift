@@ -52,6 +52,19 @@ public enum SpeakerDiarizer {
     /// clustering as a range of one either side (ADR-016 decision 5); nil lets it decide.
     public static func turns(in audio: URL, expectedSpeakers: Int? = nil,
                              modelsDirectory: URL = SpeakerModels.directory) async throws -> [SpeakerTurn] {
+        try await diarize(audio, expectedSpeakers: expectedSpeakers, modelsDirectory: modelsDirectory).turns
+    }
+
+    /// What one run finds: the turns, and each voice's mean embedding by its label (FluidAudio's
+    /// `speakerDatabase`), for matching against voiceprints (ADR-018). The embeddings are only
+    /// held in memory; nothing here stores them.
+    public struct Found: Sendable {
+        public var turns: [SpeakerTurn]
+        public var voices: [String: [Float]]
+    }
+
+    public static func diarize(_ audio: URL, expectedSpeakers: Int? = nil,
+                               modelsDirectory: URL = SpeakerModels.directory) async throws -> Found {
         guard isSupportedSystem else { throw DiarizationError.unsupportedSystem }
         guard SpeakerModels.arePresent(in: modelsDirectory) else { throw DiarizationError.modelsMissing }
         ModelHub.offlineMode = true
@@ -69,7 +82,8 @@ public enum SpeakerDiarizer {
         manager.initialize(models: models)
         do {
             let result = try await manager.process(audio)
-            return turns(from: result.segments.map { (speaker: $0.speakerId, start: $0.startTimeSeconds, end: $0.endTimeSeconds) })
+            return Found(turns: turns(from: result.segments.map { (speaker: $0.speakerId, start: $0.startTimeSeconds, end: $0.endTimeSeconds) }),
+                         voices: result.speakerDatabase ?? [:])
         } catch {
             throw DiarizationError.failed(String(describing: error))
         }
@@ -87,7 +101,11 @@ public enum SpeakerDiarizer {
     /// Tells the speakers of one recording apart and stores them on its transcript. Nil when
     /// the transcript changed meanwhile or there is none (nothing is written then).
     @discardableResult
+    /// With `recognizeVoices`, the speakers are then matched against the voiceprints the user
+    /// kept (features.md X38, ADR-018); either way the recording's old speaker names are replaced,
+    /// since the numbers now mean other voices.
     public static func label(_ recording: Recording, library: RecordingLibrary, expectedSpeakers: Int? = nil,
+                             recognizeVoices: Bool = false, thresholds: VoiceprintMatcher.Thresholds = .standard,
                              modelsDirectory: URL = SpeakerModels.directory) async throws -> SpeakerAligner.Result? {
         guard try library.transcript(recordingId: recording.id) != nil else { return nil }
         let audio: URL
@@ -98,13 +116,18 @@ public enum SpeakerDiarizer {
         } catch {
             throw DiarizationError.failed(String(describing: error))
         }
-        let found = try await turns(in: audio, expectedSpeakers: expectedSpeakers, modelsDirectory: modelsDirectory)
+        let found = try await diarize(audio, expectedSpeakers: expectedSpeakers, modelsDirectory: modelsDirectory)
         // Read again: a term check or a hand fix may have changed the text meanwhile. Only the
         // start times matter here, and those do not change with the text.
         guard let transcript = try library.transcript(recordingId: recording.id) else { return nil }
-        let result = SpeakerAligner.align(transcript.segments, turns: found, durationMs: recording.durationMs)
+        let result = SpeakerAligner.align(transcript.segments, turns: found.turns, durationMs: recording.durationMs)
         guard try library.saveSpeakers(recordingId: recording.id, generation: transcript.generation,
                                        speakers: result.segments.map(\.speaker)) != nil else { return nil }
+        let rows = recognizeVoices
+            ? try SpeakerRecognizer.rows(for: recording.id, result: result, voices: found.voices, library: library,
+                                         thresholds: thresholds)
+            : []
+        try library.replaceRecordingSpeakers(recordingId: recording.id, with: rows)
         return result
     }
 }

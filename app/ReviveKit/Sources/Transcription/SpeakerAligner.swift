@@ -33,6 +33,9 @@ public enum SpeakerAligner {
         public var speakingMs: [Int]
         /// Speakers with less than `steadySpeechMs` of speech.
         public var tentative: Set<Int>
+        /// The diarizer's label of each numbered speaker; index = speaker. For putting the
+        /// voice's embedding on the number (ADR-018).
+        public var voices: [String] = []
     }
 
     /// Gives each sentence the voice whose turns overlap it most; ties go to the voice heard
@@ -63,7 +66,9 @@ public enum SpeakerAligner {
         var out = segments
         for i in out.indices { out[i].speaker = voices[i].flatMap { number[$0] } }
         let tentative = Set(speakingMs.indices.filter { speakingMs[$0] < steadySpeechMs })
-        return Result(segments: out, speakingMs: speakingMs, tentative: tentative)
+        var voiceOf = Array(repeating: "", count: number.count)
+        for (voice, n) in number { voiceOf[n] = voice }
+        return Result(segments: out, speakingMs: speakingMs, tentative: tentative, voices: voiceOf)
     }
 
     private static func voice(start: Int, end: Int, turns: [SpeakerTurn], firstHeard: [String: Int],
