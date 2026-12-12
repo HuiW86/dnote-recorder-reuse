@@ -1,6 +1,126 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "分享这一段": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share this clip"
+          }
+        }
+      }
+    },
+    "分享这一段…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share this clip…"
+          }
+        }
+      }
+    },
+    "从「%@」开始，最多选 %lld 句。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starts at “%@”, up to %lld sentences."
+          }
+        }
+      }
+    },
+    "到哪一句": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Through"
+          }
+        }
+      }
+    },
+    "时长": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Length"
+          }
+        }
+      }
+    },
+    "这一段没有时长，往后多选一句再试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This clip has no length. Include a later sentence and try again."
+          }
+        }
+      }
+    },
+    "拷贝文字": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy text"
+          }
+        }
+      }
+    },
+    "导出图片…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export image…"
+          }
+        }
+      }
+    },
+    "导出音频（M4A）…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export audio (M4A)…"
+          }
+        }
+      }
+    },
+    "片段": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "clip"
+          }
+        }
+      }
+    },
+    "已拷贝这一段": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clip text copied"
+          }
+        }
+      }
+    },
+    "这台 Mac 上没有这条录音的音频文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This recording’s audio file is not on this Mac"
+          }
+        }
+      }
+    },
     "按每句开始到下一句开始估算": {
       "localizations": {
         "en": {

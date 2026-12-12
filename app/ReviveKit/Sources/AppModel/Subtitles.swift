@@ -24,9 +24,9 @@ public struct TranscriptClip: Equatable, Sendable {
     public var durationMs: Int { endMs - startMs }
 
     /// The lines, each led by its time in the recording, for the picture and the clipboard.
-    public func text(of segments: [TranscriptSegment]) -> String {
+    public func text(of segments: [TranscriptSegment], name: (Int) -> String = Subtitles.speakerName) -> String {
         segments[first...last].map { segment in
-            let who = segment.speaker.map { Subtitles.speakerName($0) + "：" } ?? ""
+            let who = segment.speaker.map { name($0) + "：" } ?? ""
             return "[\(RecordingText.clock(seconds: segment.startMs / 1000))] " + who + segment.text
         }.joined(separator: "\n")
     }

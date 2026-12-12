@@ -2264,6 +2264,7 @@ struct TranscriptView: View {
     /// Whether the transcript is in another language than the translation target. Scanning the whole
     /// transcript is costly, so it is worked out when the text or target changes, not on every playhead tick.
     @State private var foreign = false
+    @State private var clipStart: ClipStart?
 
     enum Shown: String, CaseIterable {
         case original = "原文", both = "双语", translated = "译文"
@@ -2344,6 +2345,7 @@ struct TranscriptView: View {
         .task(id: ForeignKey(transcript: recording.transcript, target: store.settings.translateTo, translated: recording.translation?.language)) {
             foreign = store.needsTranslation(recording)
         }
+        .clipSharing(recording, clean: showClean, start: $clipStart)
         .alert("给这位说话人起个名字", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("名字", text: $newName)
             Button("好") { if let r = renaming { store.renameSpeaker(recording.id, r, to: newName) }; renaming = nil }
@@ -2595,6 +2597,7 @@ struct TranscriptView: View {
                 .contentShape(.rect)
                 .onTapGesture { if canListen, !editing { listen(index) } }
                 .accessibilityAction(named: "从这句播") { if canListen { listen(index) } }
+                .accessibilityAction(named: "分享这一段…") { if canListen { clipStart = ClipStart(index: index) } }
                 if looping {
                     Label("第 \(store.loopCount) 遍", systemImage: "repeat").labelStyle(.titleAndIcon)
                         .font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(Theme.accent)
@@ -2634,6 +2637,8 @@ struct TranscriptView: View {
             if canListen {
                 Button("这句再听一遍") { store.playSpan(recording.id, span(index), loop: false) }
                 Button("循环这一句") { loopOn = true; store.playSpan(recording.id, span(index), loop: true) }
+                Divider()
+                Button("分享这一段…") { clipStart = ClipStart(index: index) }
             }
         }
     }

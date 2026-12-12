@@ -28,9 +28,13 @@ extension Recording {
     }
 
     /// The polished line where there is one, the same text iCloud sync gives the iPhone.
-    private var subtitleLines: [TranscriptSegment] {
+    private var subtitleLines: [TranscriptSegment] { transcriptLines(clean: true) }
+
+    /// The lines in the iPhone's form; `clean` takes the polished text where there is one.
+    func transcriptLines(clean: Bool) -> [TranscriptSegment] {
         segments.map {
-            TranscriptSegment(startMs: Int(($0.start * 1000).rounded()), text: $0.clean ?? $0.text, speaker: $0.speaker)
+            TranscriptSegment(startMs: Int(($0.start * 1000).rounded()), text: clean ? ($0.clean ?? $0.text) : $0.text,
+                              speaker: $0.speaker)
         }
     }
 
