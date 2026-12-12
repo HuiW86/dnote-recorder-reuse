@@ -22,6 +22,7 @@ public final class Preferences {
         static let summaryDetail = Preferences.summaryDetailKey
         static let autoTitleOnSummary = "revive.ai.autoTitleOnSummary"
         static let autoTermCheck = "revive.ai.autoTermCheck"
+        static let speakerLabels = "revive.ai.speakerLabels"
         static let autoProcessSince = "revive.autoProcessSince"
         static let defaultTranscriptionPath = "revive.ai.defaultTranscription"
         static let defaultSummaryPath = "revive.ai.defaultSummary"
@@ -91,6 +92,18 @@ public final class Preferences {
         }
         set {
             withMutation(keyPath: \.onDeviceTranscriptEnabled) { defaults.set(newValue, forKey: Key.onDeviceTranscript) }
+        }
+    }
+
+    /// 「转写后区分发言人（试验）」 (features.md X30, ADR-016 decision 10): off until the evaluation
+    /// in asr-evaluation.md §9 passes. Runs on this device only, with downloaded models.
+    public var speakerLabelsEnabled: Bool {
+        get {
+            access(keyPath: \.speakerLabelsEnabled)
+            return defaults.bool(forKey: Key.speakerLabels)
+        }
+        set {
+            withMutation(keyPath: \.speakerLabelsEnabled) { defaults.set(newValue, forKey: Key.speakerLabels) }
         }
     }
 

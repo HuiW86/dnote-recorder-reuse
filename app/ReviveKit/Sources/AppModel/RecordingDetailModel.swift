@@ -1,6 +1,7 @@
 import Account
 import AIRoute
 import Assistant
+import Diarization
 import Foundation
 import Glossary
 import Library
@@ -600,6 +601,7 @@ public final class RecordingDetailModel {
                 reloadReviewFlags()
                 succeeded = true
                 autoCheckTerms(stored)
+                autoLabelSpeakers()
             } catch let error as TranscriptionError where path == .onDevice && error.offersOtherPaths {
                 // 本机转写失败 (§7.3b): say why and offer the other ways; the user picks one.
                 if case .failed(let failure) = error { diagnostics?.add("asr", failure) }
@@ -643,6 +645,75 @@ public final class RecordingDetailModel {
         case .noSpeech: "没有识别到说话声"
         case .audioMissing: "找不到这条录音的音频文件"
         case .failed: "转写失败，请重试"
+        }
+    }
+
+    // MARK: - 发言人 (features.md X30, ADR-016)
+
+    /// Speakers are being told apart on this device.
+    public private(set) var isLabellingSpeakers = false
+
+    /// 「区分发言人」: there is audio and a transcript, and the models are on this device.
+    public var canLabelSpeakers: Bool {
+        hasAudio && transcript != nil && !isTranscribing && SpeakerDiarizer.isSupportedSystem && SpeakerModels.arePresent()
+    }
+
+    /// The transcript has speakers on it.
+    public var hasSpeakers: Bool { transcript?.segments.contains { $0.speaker != nil } ?? false }
+
+    /// 「发言人 1」 for speaker 0, and so on.
+    public func speakerName(_ speaker: Int) -> String { "发言人 \(speaker + 1)" }
+
+    /// Speakers with too little speech for a steady label (「待确认」, ADR-016 decision 5).
+    public var tentativeSpeakers: Set<Int> {
+        guard let transcript, let recording else { return [] }
+        let spoken = SpeakerAligner.speakingMs(transcript.segments, durationMs: recording.durationMs)
+        return Set(spoken.indices.filter { spoken[$0] < SpeakerAligner.steadySpeechMs })
+    }
+
+    /// 「发言占比」: each speaker's name and whole percent, by speaker number.
+    public var speakerShares: [(name: String, percent: Int)] {
+        guard let transcript, let recording else { return [] }
+        let shares = SpeakerAligner.shares(SpeakerAligner.speakingMs(transcript.segments, durationMs: recording.durationMs))
+        return shares.enumerated().map { (name: speakerName($0.offset), percent: $0.element) }
+    }
+
+    /// After a transcription, when 「转写后区分发言人」 is on and the models are here. Silent.
+    private func autoLabelSpeakers() {
+        guard preferences?.speakerLabelsEnabled == true, canLabelSpeakers else { return }
+        labelSpeakers(byHand: false)
+    }
+
+    /// Tells the speakers apart on this device and puts them on the transcript (nothing leaves
+    /// the device). `byHand` says so in a toast when it fails or finds nobody.
+    public func labelSpeakers(byHand: Bool = true) {
+        guard let recording, !isLabellingSpeakers, canLabelSpeakers else { return }
+        isLabellingSpeakers = true
+        Task {
+            defer { isLabellingSpeakers = false }
+            do {
+                let result = try await SpeakerDiarizer.label(recording, library: library)
+                transcript = try library.transcript(recordingId: recordingId)
+                if byHand {
+                    if result == nil {
+                        toast = Toast("区分期间文字稿有改动，请再点一次「区分发言人」")
+                    } else if result?.speakingMs.isEmpty == true {
+                        toast = Toast("没有分出发言人")
+                    }
+                }
+            } catch {
+                diagnostics?.add("diar", String(describing: error))
+                if byHand { toast = Toast(Self.text(for: error as? DiarizationError)) }
+            }
+        }
+    }
+
+    private static func text(for error: DiarizationError?) -> String {
+        switch error {
+        case .unsupportedSystem: "这台 Mac 要升级到 macOS 15 以上才能区分发言人"
+        case .modelsMissing: "先在「设置」里下载发言人模型"
+        case .audioMissing: "找不到这条录音的音频文件"
+        case .failed, nil: "区分发言人失败，请重试"
         }
     }
 

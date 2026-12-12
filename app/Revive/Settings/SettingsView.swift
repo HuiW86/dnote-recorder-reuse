@@ -7,8 +7,12 @@ import SwiftUI
 struct SettingsView: View {
     let diagnostics: DiagnosticLog
     @Bindable var preferences: Preferences
+    /// 发言人区分's models: their state, and 下载 / 删除 (features.md X30).
+    let speakerModels: SpeakerModelSetup
     /// Nil unless the build names a server: then there is no 账号 row at all.
     var account: AccountSession?
+    /// 「删除模型」 asks first: getting them back means downloading them again.
+    @State private var confirmingModelRemoval = false
     /// The system refused notifications when the switch was turned on.
     @State private var notificationsRefused = false
     /// "未登录" or the signed-in account, for the 账号 row.
@@ -129,6 +133,7 @@ struct SettingsView: View {
                      : "开启后，新存入的录音会按上面的默认方式自动转文字、生成纪要。只在闻笺运行时进行。")
             }
             .surfaceRows()
+            if speakerModels.isSupported { speakerSection }
             Section {
                 NavigationLink("权限说明", value: Route.permissions)
                 DiagnosticShareLink(log: diagnostics)
@@ -213,6 +218,43 @@ extension SettingsView {
     private var transcriptionPathBinding: Binding<AIPath> {
         Binding(get: { preferences.defaultTranscriptionPath ?? .onDevice },
                 set: { preferences.defaultTranscriptionPath = $0 })
+    }
+
+
+    /// 发言人区分（试验）(features.md X30, ADR-016): off by default; runs only on this device.
+    @ViewBuilder private var speakerSection: some View {
+        Section {
+            Toggle("录完自动区分发言人", isOn: $preferences.speakerLabelsEnabled)
+            LabeledContent("模型", value: speakerModels.statusText)
+            switch speakerModels.state {
+            case .missing, .failed:
+                Button("下载模型（HuggingFace）") { speakerModels.download(mirror: false) }
+                Button("下载模型（国内镜像）") { speakerModels.download(mirror: true) }
+            case .downloading(let fraction):
+                ProgressView(value: fraction)
+                    .tint(Theme.accent)
+                    .accessibilityLabel("模型下载进度")
+            case .ready:
+                Button("删除模型", role: .destructive) { confirmingModelRemoval = true }
+            }
+            if case .failed(let reason) = speakerModels.state {
+                Text(reason)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.inkMuted)
+            }
+        } header: {
+            Text("发言人区分（试验）")
+        } footer: {
+            Text(preferences.speakerLabelsEnabled && !speakerModels.isReady
+                 ? "要先下载模型（只需一次）才会自动区分。区分只在这部手机上进行，录音不会上传。"
+                 : "转写完成后，按声音把文字稿分成「发言人 1」「发言人 2」等。只在这部手机上进行，录音不会上传；人多、声音相近时可能分错，可在录音详情里重新区分。")
+        }
+        .surfaceRows()
+        .confirmationDialog("删除发言人区分模型？", isPresented: $confirmingModelRemoval, titleVisibility: .visible) {
+            Button("删除模型", role: .destructive) { speakerModels.remove() }
+        } message: {
+            Text("已区分好的文字稿不受影响。之后要用，需要重新下载。")
+        }
     }
 
     private var autoProcessBinding: Binding<Bool> {

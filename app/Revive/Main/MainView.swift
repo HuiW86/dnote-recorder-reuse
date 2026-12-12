@@ -514,7 +514,8 @@ struct RouteDestination: View {
                 model.offerUndo(forTrashed: $0)
             }
         case .device(let id): DeviceView(env: env, deviceId: id)
-        case .settings: SettingsView(diagnostics: env.diagnostics, preferences: env.preferences, account: env.account,
+        case .settings: SettingsView(diagnostics: env.diagnostics, preferences: env.preferences,
+                                     speakerModels: env.speakerModels, account: env.account,
                                      autoProcessPlan: { env.autoProcessPlan() },
                                      refreshAccount: { await env.refreshAccount() })
         case .trash: TrashView(env: env)
