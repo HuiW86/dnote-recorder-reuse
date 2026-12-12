@@ -10,8 +10,8 @@ struct VoiceprintsView: View {
 
     var body: some View {
         Group {
-            if let model {
-                VoiceprintsContent(model: model, preferences: env.preferences)
+            if let model, let library = env.library {
+                VoiceprintsContent(model: model, preferences: env.preferences, library: library)
             } else {
                 ContentUnavailableView("无法读取声纹", systemImage: "exclamationmark.triangle")
                     .paperPage()
@@ -29,7 +29,10 @@ struct VoiceprintsView: View {
 private struct VoiceprintsContent: View {
     @Bindable var model: VoiceprintSettings
     @Bindable var preferences: Preferences
+    let library: RecordingLibrary
     @State private var adding = false
+    /// 朗读录入 for this person.
+    @State private var reading: Voiceprint?
     @State private var renaming: Voiceprint?
     @State private var newName = ""
     @State private var pendingDelete: Voiceprint?
@@ -46,17 +49,19 @@ private struct VoiceprintsContent: View {
             .surfaceRows()
             Section {
                 if model.people.isEmpty {
-                    Text("还没有人。在录音的文字稿里点发言人名字，选「保存为说话人」。")
+                    Text("还没有人。点「新增说话人」后朗读约 30 秒，或在录音的文字稿里点发言人名字，选「保存为说话人」。")
                         .font(.subheadline)
                         .foregroundStyle(Theme.inkMuted)
                 }
                 ForEach(model.people) { person in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(person.isMe ? "\(person.name)（我）" : person.name)
-                        Text(counts[person.id].map { "已存 \($0) 段声音" } ?? "还没有声音，在文字稿里「保存为说话人」")
+                        Text(counts[person.id].map { "已存 \($0) 段声音，点一下再朗读一段" } ?? "还没有声音：点一下朗读约 30 秒，或在文字稿里「保存为说话人」")
                             .font(.footnote)
                             .foregroundStyle(Theme.inkMuted)
                     }
+                    .contentShape(Rectangle())
+                    .onTapGesture { reading = person }
                     .swipeActions {
                         Button("删除", role: .destructive) { pendingDelete = person }
                         Button("改名") {
@@ -82,8 +87,17 @@ private struct VoiceprintsContent: View {
         .paperBackground()
         .sheet(isPresented: $adding) {
             NewSpeakerSheet(canBeMe: model.canAddMe, problem: model.problem) { name, isMe, consented in
-                model.add(name: name, isMe: isMe, consented: consented) != nil
+                guard let person = model.add(name: name, isMe: isMe, consented: consented) else { return false }
+                // Straight on to the reading, once this sheet has gone.
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(600))
+                    reading = person
+                }
+                return true
             }
+        }
+        .sheet(item: $reading, onDismiss: { model.reload() }) { person in
+            ReadingSheet(person: person, reading: VoiceReading(library: library))
         }
         .alert("改名", isPresented: renamingBinding, presenting: renaming) { person in
             TextField("名字", text: $newName)
@@ -148,5 +162,83 @@ struct NewSpeakerSheet: View {
             }
         }
         .presentationDetents([.medium])
+    }
+}
+
+/// 朗读录入 (features.md X38, like 讯飞听见): read the passage aloud for about 30 seconds; only
+/// the voiceprint is kept, the recording is removed.
+private struct ReadingSheet: View {
+    let person: Voiceprint
+    @State var reading: VoiceReading
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(person.isMe ? "请你用平常说话的音量，朗读下面这段话：" : "请「\(person.name)」用平常说话的音量，朗读下面这段话：")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.inkMuted)
+                Text(VoiceReading.passage)
+                    .font(.title3)
+                    .foregroundStyle(Theme.ink)
+                TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                    switch reading.state {
+                    case .recording:
+                        let seconds = Int(reading.elapsed)
+                        ProgressView(value: min(reading.elapsed, VoiceReading.targetSeconds), total: VoiceReading.targetSeconds)
+                            .tint(Theme.accent)
+                        Text(seconds < Int(VoiceReading.targetSeconds) ? "已读 \(seconds) 秒，读到 30 秒左右最好" : "已读 \(seconds) 秒，可以点「完成」")
+                            .font(.footnote)
+                            .foregroundStyle(Theme.inkMuted)
+                    case .saving:
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("正在本机生成声纹").font(.footnote).foregroundStyle(Theme.inkMuted)
+                        }
+                    case .saved:
+                        Label("已保存声纹，录音已删除", systemImage: "checkmark.circle")
+                            .font(.footnote)
+                            .foregroundStyle(Theme.ok)
+                    case .idle:
+                        Text("只保存由声音算出的声纹，朗读的录音用完即删。")
+                            .font(.footnote)
+                            .foregroundStyle(Theme.inkMuted)
+                    }
+                }
+                if let problem = reading.problem {
+                    Text(problem).font(.footnote).foregroundStyle(Theme.amber)
+                }
+                Spacer()
+                switch reading.state {
+                case .idle:
+                    Button("开始朗读") { Task { await reading.start() } }
+                        .buttonStyle(.primary)
+                        .frame(maxWidth: .infinity)
+                case .recording:
+                    Button("完成") { Task { await reading.finish(as: person.id) } }
+                        .buttonStyle(.primary)
+                        .frame(maxWidth: .infinity)
+                case .saving:
+                    EmptyView()
+                case .saved:
+                    Button("好") { dismiss() }
+                        .buttonStyle(.primary)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .padding()
+            .navigationTitle("朗读录入")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") {
+                        reading.cancel()
+                        dismiss()
+                    }
+                    .disabled(reading.state == .saving)
+                }
+            }
+        }
+        .interactiveDismissDisabled(reading.state == .recording || reading.state == .saving)
     }
 }
