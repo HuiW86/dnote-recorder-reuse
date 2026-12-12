@@ -121,4 +121,72 @@ struct VoiceprintsTests {
             try lib.nameSpeaker(recordingId: rec.id, speaker: 3, name: "", voiceprintId: UUID())
         }
     }
+
+    /// 「其他录音里同一个人也改」 (X30): never by number or an unconfirmed voice match.
+    @Test func renameScopeNeedsAConfirmedIdentity() throws {
+        let (lib, root) = try makeLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let a = try recording(lib), b = try recording(lib), c = try recording(lib), trashed = try recording(lib)
+        let ana = try lib.addVoiceprint(name: "安娜", isMe: false, consented: true, now: now).id
+        try lib.replaceRecordingSpeakers(recordingId: a.id, with: [
+            RecordingSpeaker(recordingId: a.id, speaker: 0, name: "安娜", voiceprintId: ana, match: .confirmed),
+            RecordingSpeaker(recordingId: a.id, speaker: 1, name: "安娜", voiceprintId: ana, match: .auto, similarity: 0.9),
+            RecordingSpeaker(recordingId: a.id, speaker: 2, name: "客户", voiceprintId: nil, match: .named),
+        ])
+        try lib.replaceRecordingSpeakers(recordingId: b.id, with: [
+            RecordingSpeaker(recordingId: b.id, speaker: 0, name: "安娜", voiceprintId: ana, match: .auto, similarity: 0.8),
+            RecordingSpeaker(recordingId: b.id, speaker: 1, name: "安娜", voiceprintId: ana, match: .suggested, similarity: 0.6),
+        ])
+        try lib.replaceRecordingSpeakers(recordingId: c.id, with: [
+            RecordingSpeaker(recordingId: c.id, speaker: 0, name: "安娜", voiceprintId: ana, match: .confirmed),
+            RecordingSpeaker(recordingId: c.id, speaker: 2, name: "客户", voiceprintId: nil, match: .named),
+            RecordingSpeaker(recordingId: c.id, speaker: 3, name: "客户经理", voiceprintId: nil, match: .named),
+        ])
+        try lib.replaceRecordingSpeakers(recordingId: trashed.id, with: [
+            RecordingSpeaker(recordingId: trashed.id, speaker: 2, name: "客户", voiceprintId: nil, match: .named),
+        ])
+        try lib.trashRecording(id: trashed.id)
+
+        #expect(try lib.speakerRenameScope(recordingId: a.id, speaker: 0)
+            == .person(id: ana, name: "安娜", confirmedRecordings: 1, autoRecordings: 1))
+        #expect(try lib.speakerRenameScope(recordingId: a.id, speaker: 1) == .thisRecordingOnly)  // auto: a guess
+        #expect(try lib.speakerRenameScope(recordingId: b.id, speaker: 1) == .thisRecordingOnly)  // suggested
+        #expect(try lib.speakerRenameScope(recordingId: a.id, speaker: 3) == .thisRecordingOnly)  // bare 「发言人 4」
+        // Same typed name only, exact; not the same number, not the trashed one.
+        #expect(try lib.speakerRenameScope(recordingId: a.id, speaker: 2)
+            == .sameTypedName(name: "客户", candidates: [SpeakerRef(recordingId: c.id, speaker: 2)]))
+        #expect(try lib.speakerRenameScope(recordingId: c.id, speaker: 3) == .thisRecordingOnly)
+    }
+
+    @Test func renameTypedNameOnlyWhereTicked() throws {
+        let (lib, root) = try makeLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let a = try recording(lib), b = try recording(lib), c = try recording(lib)
+        for rec in [a, b, c] {
+            try lib.replaceRecordingSpeakers(recordingId: rec.id, with: [
+                RecordingSpeaker(recordingId: rec.id, speaker: 1, name: "客户", voiceprintId: nil, match: .named),
+            ])
+        }
+        let changed = try lib.renameSpeaker(recordingId: a.id, speaker: 1, to: " 王总 ", expectedName: "客户",
+                                            alsoIn: [SpeakerRef(recordingId: b.id, speaker: 1)])
+        #expect(changed == 1)
+        #expect(try lib.recordingSpeakers(recordingId: a.id).map(\.name) == ["王总"])
+        #expect(try lib.recordingSpeakers(recordingId: b.id).map(\.name) == ["王总"])
+        #expect(try lib.recordingSpeakers(recordingId: c.id).map(\.name) == ["客户"])  // not ticked
+
+        // A stale list: the ticked speaker was renamed meanwhile, so it is left alone.
+        try lib.nameSpeaker(recordingId: c.id, speaker: 1, name: "李工")
+        #expect(try lib.renameSpeaker(recordingId: a.id, speaker: 1, to: "王总监", expectedName: "王总",
+                                      alsoIn: [SpeakerRef(recordingId: c.id, speaker: 1)]) == 0)
+        #expect(try lib.recordingSpeakers(recordingId: c.id).map(\.name) == ["李工"])
+        // This speaker changed meanwhile: nothing is saved anywhere.
+        #expect(throws: VoiceprintError.changedMeanwhile) {
+            try lib.renameSpeaker(recordingId: a.id, speaker: 1, to: "x", expectedName: "客户",
+                                  alsoIn: [SpeakerRef(recordingId: b.id, speaker: 1)])
+        }
+        #expect(try lib.recordingSpeakers(recordingId: b.id).map(\.name) == ["王总"])
+        #expect(throws: VoiceprintError.emptyName) {
+            try lib.renameSpeaker(recordingId: a.id, speaker: 1, to: " ", expectedName: "王总监", alsoIn: [])
+        }
+    }
 }

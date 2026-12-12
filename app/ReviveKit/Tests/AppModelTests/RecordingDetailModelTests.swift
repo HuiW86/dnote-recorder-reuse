@@ -1006,6 +1006,21 @@ struct VoiceprintNamesTests {
         #expect(model.speakerMatch(0) == nil)
         model.chooseSpeaker(0, person: ana.id)
         #expect(model.speakerMatch(0)?.matchKind == .confirmed)
+
+        // 「其他录音里同一个人也改」: the person, once confirmed here.
+        #expect(model.renameScope(0) == .person(id: ana.id, name: "安娜", confirmedRecordings: 0, autoRecordings: 0))
+        model.renamePerson(of: 0, person: ana.id, to: "Anna")
+        #expect(model.speakerName(0) == "Anna" && model.speakerName(1) == "Anna")
+        #expect(try f.library.voiceprints().map(\.name) == ["Anna"])
+        model.renamePerson(of: 0, person: UUID(), to: "x")  // not who it is now: nothing changes
+        #expect(model.speakerName(0) == "Anna")
+        #expect(model.toast?.text == "发言人刚刚变了，请重新改名")
+        // A typed name with no other recording using it: this recording only.
+        model.renameSpeaker(1, to: "客户")
+        #expect(model.renameScope(1) == .thisRecordingOnly)
+        model.renameSpeaker(1, from: "客户", to: "王总", alsoIn: [])
+        #expect(model.speakerName(1) == "王总")
+        #expect(model.toast?.text == "已改名")
     }
 
     @Test func settingsList() async throws {

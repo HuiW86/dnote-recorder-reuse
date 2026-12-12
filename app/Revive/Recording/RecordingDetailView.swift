@@ -113,6 +113,8 @@ private struct RecordingDetailContent: View {
     @State private var renamingSpeaker: Int?
     @State private var speakerNameText = ""
     @State private var keepingSpeaker: SpeakerNumber?
+    /// 改名 with 「其他录音里同一个人也改」 (features.md X30): only for a confirmed person or a typed name.
+    @State private var renamingAcross: SpeakerRenameTarget?
 
     var body: some View {
         withSheets(withUpdates(withAlerts(page.toolbar { toolbarContent })))
@@ -174,7 +176,19 @@ private struct RecordingDetailContent: View {
                 Button("保存") { if let speaker = renamingSpeaker { model.renameSpeaker(speaker, to: speakerNameText) } }
                 Button("取消", role: .cancel) {}
             } message: {
-                Text("只改这条录音。要以后自动认出，选「保存为说话人」。留空恢复为「发言人 N」。")
+                Text("只改这条录音。其他录音里的「发言人 N」不一定是同一个人，不会跟着改。留空恢复为「发言人 N」。")
+            }
+            .sheet(item: $renamingAcross) { target in
+                SpeakerRenameSheet(target: target, label: { model.renameCandidateLabel($0) }) { name, everywhere, ticked in
+                    switch target.scope {
+                    case .person(let person, _, _, _) where everywhere:
+                        model.renamePerson(of: target.speaker, person: person, to: name)
+                    case .sameTypedName(let typed, _) where !ticked.isEmpty:
+                        model.renameSpeaker(target.speaker, from: typed, to: name, alsoIn: Array(ticked))
+                    default:
+                        model.renameSpeaker(target.speaker, to: name)
+                    }
+                }
             }
             .sheet(item: $keepingSpeaker) { target in
                 NewSpeakerSheet(canBeMe: !model.voiceprintPeople.contains { $0.isMe }, problem: nil) { name, isMe, consented in
@@ -856,6 +870,93 @@ private struct SpeakerNumber: Identifiable {
     var id: Int { number }
 }
 
+/// The speaker 「改名」 is for when other recordings may change too (features.md X30).
+private struct SpeakerRenameTarget: Identifiable {
+    let speaker: Int
+    let currentName: String
+    let scope: SpeakerRenameScope
+    var id: Int { speaker }
+}
+
+/// 发言人改名 with 「其他录音里同一个人也改」 (features.md X30). Off until the user turns it on
+/// or ticks a recording: who is the same person is never guessed from a number or a voice.
+private struct SpeakerRenameSheet: View {
+    let target: SpeakerRenameTarget
+    let label: (SpeakerRef) -> String
+    /// The name, 「其他录音里也改」 for a person, and the ticked speakers for a typed name.
+    let save: (String, Bool, Set<SpeakerRef>) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var name: String
+    @State private var everywhere = false
+    @State private var ticked: Set<SpeakerRef> = []
+
+    init(target: SpeakerRenameTarget, label: @escaping (SpeakerRef) -> String,
+         save: @escaping (String, Bool, Set<SpeakerRef>) -> Void) {
+        self.target = target
+        self.label = label
+        self.save = save
+        _name = State(initialValue: target.currentName)
+    }
+
+    private var reachesOthers: Bool { everywhere || !ticked.isEmpty }
+    private var isBlank: Bool { name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("名字", text: $name)
+                } footer: {
+                    Text(reachesOthers ? "一起改时名字不能留空。" : "留空恢复为「发言人 N」。")
+                }
+                switch target.scope {
+                case .person(_, let person, let confirmed, let auto):
+                    Section {
+                        Toggle("其他录音里的「\(person)」也改", isOn: $everywhere)
+                    } footer: {
+                        Text(everywhere ? Self.personNote(person, confirmed: confirmed, auto: auto)
+                                        : "只改这条录音，这条里的发言人不再算作「\(person)」。")
+                    }
+                case .sameTypedName(let typed, let candidates):
+                    Section {
+                        ForEach(candidates, id: \.self) { ref in
+                            Toggle(label(ref), isOn: Binding(
+                                get: { ticked.contains(ref) },
+                                set: { if $0 { ticked.insert(ref) } else { ticked.remove(ref) } }))
+                        }
+                    } header: {
+                        Text("其他录音里也叫「\(typed)」的发言人")
+                    } footer: {
+                        Text("这些是你在其他录音里手动改成「\(typed)」的。同名不一定是同一个人，只有勾上的会一起改。")
+                    }
+                case .thisRecordingOnly:
+                    EmptyView()
+                }
+            }
+            .navigationTitle("发言人改名")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(ticked.isEmpty ? "保存" : "保存（另改 \(ticked.count) 处）") {
+                        save(name, everywhere, ticked)
+                        dismiss()
+                    }
+                    .disabled(reachesOthers && isBlank)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private static func personNote(_ person: String, confirmed: Int, auto: Int) -> String {
+        var parts = ["「说话人管理」里的「\(person)」一起改名"]
+        if confirmed > 0 { parts.append("你确认过是「\(person)」的另外 \(confirmed) 条录音跟着改") }
+        if auto > 0 { parts.append("自动认出的 \(auto) 条录音也显示新名字，仍标「自动认出」，认错了可以撤销") }
+        return parts.joined(separator: "；") + "。其他录音里没认出是「\(person)」的发言人不动。"
+    }
+}
+
 extension RecordingDetailContent {
     /// 改写和提问 (features.md X15, G3): the user's own AI service, on this recording's text.
     @ViewBuilder fileprivate var rewriteSection: some View {
@@ -1295,8 +1396,14 @@ extension RecordingDetailContent {
             }
         }
         Button("改名…", systemImage: "pencil") {
-            speakerNameText = model.speakerRows.first { $0.speaker == speaker }?.shownName ?? ""
-            renamingSpeaker = speaker
+            let current = model.speakerRows.first { $0.speaker == speaker }?.shownName ?? ""
+            let scope = model.renameScope(speaker)
+            if scope == .thisRecordingOnly {
+                speakerNameText = current
+                renamingSpeaker = speaker
+            } else {
+                renamingAcross = SpeakerRenameTarget(speaker: speaker, currentName: current, scope: scope)
+            }
         }
         if model.voiceprintsEnabled {
             Menu("保存为说话人", systemImage: "person.wave.2") {

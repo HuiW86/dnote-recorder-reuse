@@ -76,6 +76,7 @@ public final class VoiceprintSettings {
         case .consentRequired: "要先确认对方同意保存声纹"
         case .meExists: "已经有「我」了"
         case .notFound: "这个人已被删除"
+        case .changedMeanwhile: "发言人名字已更改，请重新确认"
         case nil: "没能保存，请重试"
         }
     }
