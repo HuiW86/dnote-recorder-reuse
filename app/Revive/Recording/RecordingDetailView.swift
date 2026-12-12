@@ -35,6 +35,8 @@ struct RecordingDetailView: View {
     var organizes = false
     /// Shows the transcript line at this time once it is there (a Spotlight passage, X36).
     var startAtMs: Int?
+    /// With `startAtMs`: also plays from that line (a cited sentence of 全库问答, X32).
+    var playsAtStart = false
     /// Called after the recording was moved to 最近删除, so the list can offer "撤销" (#85).
     var onDeleted: (UUID) -> Void = { _ in }
     @State private var model: RecordingDetailModel?
@@ -43,7 +45,7 @@ struct RecordingDetailView: View {
         Group {
             if let model {
                 RecordingDetailContent(model: model, env: env, initialPane: initialPane ?? LaunchOptions.startPane,
-                                       startAtMs: startAtMs, onDeleted: onDeleted)
+                                       startAtMs: startAtMs, playsAtStart: playsAtStart, onDeleted: onDeleted)
             } else {
                 ProgressView().paperPage()
             }
@@ -69,6 +71,7 @@ private struct RecordingDetailContent: View {
     let env: AppEnvironment
     var initialPane: DetailPane?
     var startAtMs: Int?
+    var playsAtStart = false
     var onDeleted: (UUID) -> Void = { _ in }
     /// The line at `startAtMs` was brought into view once; the page is the user's after that.
     @State private var shownStart = false
@@ -659,6 +662,7 @@ private struct RecordingDetailContent: View {
                       let starts = model.transcript?.segments.map(\.startMs),
                       let line = RecordingDetailModel.segmentIndex(starts, atMs: ms) else { return }
                 shownStart = true
+                if playsAtStart, let segment = model.transcript?.segments[line] { model.play(from: segment) }
                 Task {
                     // After the rows exist: List scrolls only to rows it has laid out once.
                     try? await Task.sleep(for: .milliseconds(300))

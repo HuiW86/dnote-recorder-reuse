@@ -9,6 +9,8 @@ enum Route: Hashable {
     case recording(UUID)
     /// Opened on 文字稿 at a time: a Spotlight passage (features.md X36).
     case recordingAt(UUID, Int)
+    /// Opened on 文字稿 and playing from that line: a cited sentence of 全库问答 (features.md X32).
+    case recordingPlayAt(UUID, Int)
     /// A recording opened by 「整理最新一条」 (features.md X24), which transcribes and summarizes it.
     case recordingOrganize(UUID)
     case device(UUID)
