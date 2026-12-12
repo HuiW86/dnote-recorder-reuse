@@ -72,6 +72,7 @@ extension BeanStore {
             }
             if source.usesSystem {
                 let t = SystemAudioTap()
+                t.setFeedsLive(settings.liveTranscribe)     // 闻笺 X33: live text starts with the file
                 do { try await t.start() } catch {
                     problem = Problem(title: String(localized: "闻笺还不能录电脑里的声音"),
                                       detail: String(localized: "系统要你亲自允许一次：到「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」里把闻笺打开，然后退出闻笺再重新打开。\n闻笺只取其中的声音，不会保存屏幕画面。"), action: .screenPermission)
@@ -111,7 +112,7 @@ extension BeanStore {
             liveNote = nil
             addLog("开始用\(Self.thisDevice)录音：\(source.name)")
             #if os(macOS)
-            if source.usesMic { beginMacLiveText() }
+            beginMacLiveText()
             #endif
             macMeter?.cancel()
             macMeter = Task { [weak self] in

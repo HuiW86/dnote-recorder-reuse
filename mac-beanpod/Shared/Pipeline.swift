@@ -1,3 +1,4 @@
+import struct Assistant.SummaryTemplate
 import UserNotifications
 #if os(macOS)
 import AppKit
@@ -8,6 +9,16 @@ import BeanKit
 import Foundation
 import Glossary
 import MeetingDocuments
+
+/// The inputs of one formal summary (`BeanStore.summaryInput`).
+nonisolated struct SummaryInput {
+    var transcript: String
+    var fixedScene: Scene?
+    var template: SummaryTemplate?
+    var candidates: [SummaryTemplate]
+    var profession: Profession
+    var detail: SummaryDetail
+}
 
 /// Which engine a (re)transcription asks for. `.automatic` follows the engine chosen in Settings;
 /// `.local` never sends audio anywhere, whatever Settings says; `.cloud` uses the cloud service.
@@ -280,10 +291,8 @@ extension BeanStore {
         guard let i = index(id), let spoken = recordings[i].transcript else { return false }
         // 我的模板（SummaryTemplatesMac.swift）：刚选的模板用掉一次；否则默认模板，或让模型按适用场合挑
         let templates = MacSummaryTemplates.shared.take(for: id, sceneLocked: recordings[i].sceneLocked)
-        // 录音时标过重点的句子，单独告诉分析模型：这些是说话人自己认为要紧的
-        let flagged = Self.markedSentences(recordings[i])
-        let transcript = flagged.isEmpty ? spoken
-            : spoken + "\n\n【录音时用户特意标记为重点的句子，整理纪要时务必保留并优先体现】\n" + flagged.map { "- " + $0 }.joined(separator: "\n")
+        let input = summaryInput(recordings[i], template: templates.template, candidates: templates.candidates)
+        let transcript = input.transcript
         guard transcript.count >= 8 else {
             recordings[i].outline = []
             recordings[i].sections = []
@@ -295,14 +304,13 @@ extension BeanStore {
         }
         stages[id] = .analyzing
         analysisLive[id] = nil
-        let chosen = templates.template, candidates = templates.candidates
-        let fixed = chosen.map { Scene(template: $0) } ?? (recordings[i].sceneLocked ? recordings[i].scene : nil)
+        let chosen = input.template, candidates = input.candidates, fixed = input.fixedScene
         var result: Analysis
         refreshASRAvailability()
         if analysisAvailable {
             // 转写模型和分析模型不同时占内存
             await QwenASR.shared.stop()
-            let profession = settings.profession, detail = settings.summaryDetail, duration = rec.duration
+            let profession = input.profession, detail = input.detail, duration = rec.duration
             do {
                 // 纪要实时预览：每一步、写了多少字、能读出来的标题和栏目，交给详情页和列表
                 let report: @Sendable (AnalysisProgress) -> Void = { [weak self] progress in
@@ -795,6 +803,20 @@ extension BeanStore {
         toast("checkmark.circle.fill", String(localized: "已导出 \(written) 个文件到「\(folder.lastPathComponent)」"))
     }
     #endif
+
+    /// What the formal summary of `r` is made from: its stored transcript plus its marked sentences,
+    /// the scene and template, and the summary settings. Never the stage's live text or points (X33).
+    /// `process` and LivePromptTests (T-M4-29) both go through here.
+    func summaryInput(_ r: Recording, template: SummaryTemplate?, candidates: [SummaryTemplate]) -> SummaryInput {
+        let spoken = r.transcript ?? ""
+        // 录音时标过重点的句子，单独告诉分析模型：这些是说话人自己认为要紧的
+        let flagged = Self.markedSentences(r)
+        let transcript = flagged.isEmpty ? spoken
+            : spoken + "\n\n【录音时用户特意标记为重点的句子，整理纪要时务必保留并优先体现】\n" + flagged.map { "- " + $0 }.joined(separator: "\n")
+        let fixed = template.map { Scene(template: $0) } ?? (r.sceneLocked ? r.scene : nil)
+        return SummaryInput(transcript: transcript, fixedScene: fixed, template: template, candidates: candidates,
+                            profession: settings.profession, detail: settings.summaryDetail)
+    }
 
     /// 重点标记落在哪几句话上。
     nonisolated static func markedSentences(_ r: Recording) -> [String] {
