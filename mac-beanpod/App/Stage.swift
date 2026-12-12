@@ -132,8 +132,11 @@ struct RecordStage: View {
                     .id(last.id).transition(.opacity.combined(with: .offset(y: 8)))
             } else if let note = store.liveNote {
                 Text(note).font(.title3).foregroundStyle(Theme.amber)
-            } else if store.recordingOnMac {
-                Text("用 Mac 录音时暂时不出实时字幕。录完会完整转写、整理成纪要。").font(.title3).foregroundStyle(Theme.paper.opacity(0.45))
+            } else if store.recordingOnMac && !store.liveActive {
+                // 闻笺 X33: the microphone has live text; the computer's own sound alone does not yet.
+                Text(store.macSource.usesMic ? "没开实时转写，这里不出字。录完会完整转写、整理成纪要。"
+                     : "只录电脑里的声音时暂时不出实时字幕。录完会完整转写、整理成纪要。")
+                    .font(.title3).foregroundStyle(Theme.paper.opacity(0.45))
             } else if !store.liveActive {
                 Text("没开实时转写，这里不出字，声音也画不出来。录音照常在录。").font(.title3).foregroundStyle(Theme.paper.opacity(0.45))
             } else {
