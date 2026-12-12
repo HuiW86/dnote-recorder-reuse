@@ -217,8 +217,9 @@ nonisolated enum MirrorView {
 
     // MARK: Digests
 
-    static func digest<V: Encodable>(_ value: V?) -> String {
-        guard let value else { return "none" }
+    /// One generic path for every caller, so a part with no value digests the same whether it is
+    /// passed as `T?` or as a generic `V` that happens to be optional.
+    static func digest<V: Encodable>(_ value: V) -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         guard let data = try? encoder.encode(value) else { return "unencodable" }
