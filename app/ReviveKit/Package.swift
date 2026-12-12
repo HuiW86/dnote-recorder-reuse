@@ -11,7 +11,7 @@ let package = Package(
         .library(name: "ReviveKit", targets: [
             "CardProtocol", "CardLink", "CardService", "DeviceSource", "Library", "SyncEngine", "Player",
             "Transcription", "AppModel", "MeetingDocuments", "Assistant", "LinkImport", "Account", "AIRoute",
-            "Glossary", "LiveStatus", "Diarization", "CloudLibrary", "LibraryCloud", "CloudSync",
+            "Glossary", "LiveStatus", "Diarization", "CloudLibrary", "LibraryCloud", "CloudSync", "Spotlight",
         ]),
         // The Live Activity's state, for the widget extension too (features.md X25).
         .library(name: "LiveStatus", targets: ["LiveStatus"]),
@@ -56,7 +56,7 @@ let package = Package(
         .target(name: "LiveStatus"),
         .target(name: "AppModel", dependencies: ["MeetingDocuments", "CardLink", "CardService", "Library", "SyncEngine", "Player", "Glossary",
                                                  "Transcription", "Assistant", "LinkImport", "Account", "AIRoute",
-                                                 "Diarization"]),
+                                                 "Diarization", "Spotlight"]),
         // Summaries through a service the user configures (features.md X11, G1; ADR-009). The one
         // module allowed to use the network: no device module may depend on it (CLAUDE.md rule 3).
         .target(name: "Assistant", dependencies: ["Library", "Player", "Transcription", "Glossary"]),
@@ -81,6 +81,8 @@ let package = Package(
         // other 闻笺 module, so mac-beanpod can share it; no device module may import it
         // (scripts/check-m1-rules.sh).
         .target(name: "CloudLibrary"),
+        // Spotlight entries (features.md X36): Foundation, plus CoreSpotlight where there is one.
+        .target(name: "Spotlight"),
         // The library's side of iCloud sync (features.md X31, ADR-017): local changes -> exchange
         // records, arrived records -> the library, two copies of one recording folded into one. No
         // CloudKit and no networking here; no device module may import it (scripts/check-m1-rules.sh).
@@ -126,6 +128,7 @@ let package = Package(
         .testTarget(name: "LiveStatusTests", dependencies: ["LiveStatus"]),
         // Fixtures/recall.json is read from the source tree; client/glossary_recall.py writes it.
         .testTarget(name: "CloudLibraryTests", dependencies: ["CloudLibrary"]),
+        .testTarget(name: "SpotlightTests", dependencies: ["Spotlight"]),
         .testTarget(name: "LibraryCloudTests", dependencies: ["CloudLibrary", "Library", "LibraryCloud"]),
         .testTarget(name: "GlossaryTests", dependencies: ["Glossary"], exclude: ["Fixtures"]),
         .testTarget(name: "LibraryToolsTests", dependencies: ["Library", "LibraryTools"]),
@@ -135,7 +138,7 @@ let package = Package(
         ]),
         .testTarget(name: "AppModelTests", dependencies: [
             "AppModel", "Glossary", "CardProtocol", "CardLink", "CardService", "Library", "SyncEngine", "Player", "CardTestSupport",
-            "Assistant", "LinkImport", "Account", "AIRoute",
+            "Assistant", "LinkImport", "Account", "AIRoute", "Spotlight",
         ]),
         .testTarget(name: "ArchitectureTests", dependencies: [
             "CardProtocol", "CardLink", "CardService", "DeviceSource", "Library", "SyncEngine", "Player", "AppModel",

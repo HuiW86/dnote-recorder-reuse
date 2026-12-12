@@ -23,6 +23,8 @@ struct SettingsView: View {
     var autoProcessPlan: () -> AutoProcessPlan = { AutoProcessPlan() }
     /// Reads the account's sign-in again, so the plan follows a sign-in or sign-out elsewhere.
     var refreshAccount: () async -> Void = {}
+    /// 在系统搜索中显示 (features.md X36): on writes the index, off empties it.
+    var setSpotlight: (Bool) -> Void = { _ in }
 
     var body: some View {
         List {
@@ -48,6 +50,12 @@ struct SettingsView: View {
                 }
             } footer: {
                 Text("用你自己的 iCloud，让这部手机和 Mac 上的闻笺是同一个录音库。不经过闻笺的服务器，也不需要登录。")
+            }
+            .surfaceRows()
+            Section {
+                Toggle("在系统搜索中显示", isOn: Binding(get: { preferences.spotlightEnabled }, set: { setSpotlight($0) }))
+            } footer: {
+                Text("在 iPhone 的搜索里能搜到录音的名称、纪要和文字稿，点结果直接打开那条录音，搜到的是文字稿时打开到那一句。索引只在这部手机上；关掉后立刻清空。")
             }
             .surfaceRows()
             Section {

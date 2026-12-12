@@ -12,6 +12,7 @@ import Assistant
 import Observation
 import os
 import Player
+import Spotlight
 import SyncEngine
 import Transcription
 import UIKit
@@ -188,6 +189,11 @@ final class AppEnvironment {
     /// One line for 设置 → iCloud 同步: the last sync, or why it failed.
     var iCloudStatus: String?
 
+    /// Spotlight (features.md X36): nil while 设置 → 在系统搜索中显示 is off.
+    @ObservationIgnored private var spotlight: SpotlightIndexer?
+    @ObservationIgnored private var spotlightObservation: LibraryObservation?
+    @ObservationIgnored private var spotlightTask: Task<Void, Never>?
+
     @ObservationIgnored private let log = Logger(subsystem: "revive", category: "App")
     /// Kept alive for as long as the Bluetooth stack (features.md X8).
     @ObservationIgnored private var syncNotifier: SyncNotifier?
@@ -245,6 +251,71 @@ final class AppEnvironment {
         // The 设置 line under 录完自动整理 reads the sign-in from here (`autoProcessPlan`).
         Task { await refreshAccount() }
         startICloudSync()
+        startSpotlight()
+    }
+
+    // MARK: Spotlight (features.md X36)
+
+    /// Keeps the system index in step with the library while 在系统搜索中显示 is on: a moment
+    /// after each change, only what changed is written again.
+    func startSpotlight() {
+        guard preferences.spotlightEnabled, spotlight == nil, let library, !LaunchOptions.demoLibrary else { return }
+        let state = library.store.root.appendingPathComponent("spotlight.json")
+        spotlight = SpotlightIndexer(stateURL: state)
+        spotlightObservation = library.observeRecordingList(onError: { _ in }, onChange: { [weak self] _ in
+            self?.refreshSpotlight()
+        })
+    }
+
+    private func refreshSpotlight() {
+        guard let spotlight, let library else { return }
+        let previous = spotlightTask
+        previous?.cancel()
+        spotlightTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            // One update at a time: the one before finishes first.
+            await previous?.value
+            let result = await Task.detached { () -> Error? in
+                do {
+                    let snapshot = try library.snapshotForSync()
+                    let feed = SpotlightFeed.recordings(snapshot.recordings, transcripts: snapshot.transcripts,
+                                                        summaries: snapshot.summaries)
+                    try await spotlight.update(feed)
+                    return nil
+                } catch {
+                    return error
+                }
+            }.value
+            if let result { self?.diagnostics.add("spotlight", "update failed: \(result)") }
+        }
+    }
+
+    /// 设置 → 在系统搜索中显示. Off empties the index.
+    func setSpotlight(_ on: Bool) {
+        preferences.spotlightEnabled = on
+        if on {
+            startSpotlight()
+            refreshSpotlight()
+            return
+        }
+        spotlightObservation?.cancel()
+        spotlightObservation = nil
+        let running = spotlightTask
+        running?.cancel()
+        spotlightTask = nil
+        let indexer = spotlight ?? library.map { SpotlightIndexer(stateURL: $0.store.root.appendingPathComponent("spotlight.json")) }
+        spotlight = nil
+        guard let indexer else { return }
+        Task { [weak self] in
+            // An update already writing finishes first, so nothing is added back after clearing.
+            await running?.value
+            do {
+                try await indexer.removeAll()
+            } catch {
+                self?.diagnostics.add("spotlight", "clear failed: \(error)")
+            }
+        }
     }
 
     // MARK: iCloud sync (features.md X31, ADR-017)
