@@ -1,7 +1,7 @@
 # ADR-017：iPhone 与 Mac 共用一个录音库——iCloud 私有库，平台无关的交换记录
 
 **日期**　2026-12-12
-**状态**　Proposed（等用户确认「决定」各条；确认后改为 Accepted）
+**状态**　Accepted（用户 2026-12-12 接受：走 iCloud，Windows 以后再接）
 **来源**　#238（features.md X31）、路线图 U9（`docs/ux-roadmap.md`）；上游 `backend-design.md` §1.3、`prd.md` §7.5（N1）、ADR-007、ADR-014
 
 ## 背景
