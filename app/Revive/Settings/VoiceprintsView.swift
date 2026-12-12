@@ -206,23 +206,23 @@ private struct ReadingSheet: View {
                     }
                 }
                 if let problem = reading.problem {
-                    Text(problem).font(.footnote).foregroundStyle(.red)
+                    Text(problem).font(.footnote).foregroundStyle(Theme.amber)
                 }
                 Spacer()
                 switch reading.state {
                 case .idle:
                     Button("开始朗读") { Task { await reading.start() } }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.primary)
                         .frame(maxWidth: .infinity)
                 case .recording:
                     Button("完成") { Task { await reading.finish(as: person.id) } }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.primary)
                         .frame(maxWidth: .infinity)
                 case .saving:
                     EmptyView()
                 case .saved:
                     Button("好") { dismiss() }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.primary)
                         .frame(maxWidth: .infinity)
                 }
             }
