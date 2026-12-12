@@ -1,5 +1,6 @@
-// The widget extension: the Live Activity (features.md X25) and, from iOS 18, the Control Center
-// button for 开始录音 (features.md X24). Nothing here uses the network.
+// The widget extension: the Live Activity (features.md X25), from iOS 18 the Control Center
+// button for 开始录音 (features.md X24), and the home-screen and lock-screen widgets (X35,
+// LibraryWidgets.swift). Nothing here uses the network.
 
 import AppIntents
 import LiveStatus
@@ -10,6 +11,9 @@ import WidgetKit
 struct ReviveWidgets: WidgetBundle {
     var body: some Widget {
         RecordingLiveActivity()
+        LibraryWidget()
+        LockScreenRecordWidget()
+        LockScreenLatestWidget()
         if #available(iOS 18.0, *) {
             StartRecordingControl()
         }

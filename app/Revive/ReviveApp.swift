@@ -6,6 +6,7 @@ import CoreSpotlight
 import SwiftUI
 import UIKit
 import UserNotifications
+import WidgetFeed
 
 @main
 struct ReviveApp: App {
@@ -19,6 +20,9 @@ struct ReviveApp: App {
                     // recording (features.md X28); opened like a tapped sync notification.
                     if let id = RecordingLink.recordingId(in: url) {
                         delegate.env.notifications.recordingToOpen = id
+                    } else if WidgetLink.isTodos(url) {
+                        // A widget's to-do count (features.md X35).
+                        delegate.env.notifications.todosToOpen = true
                     } else if let command = ShortcutCommand(url: url) {
                         // The Control Center button (features.md X24).
                         ShortcutInbox.shared.send(command)

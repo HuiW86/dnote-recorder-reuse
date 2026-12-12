@@ -3,6 +3,7 @@ import CardService
 import Library
 import LiveStatus
 import SwiftUI
+import WidgetFeed
 
 /// The four tabs under the bottom bar (#89, product-spec.md §2.2).
 enum MainTab: String, Hashable, CaseIterable {
@@ -75,6 +76,8 @@ private struct MainContent: View {
     @State private var showsStage = false
     /// The one Live Activity (features.md X25).
     @State private var liveActivity = LiveActivityController()
+    /// The home-screen and lock-screen widgets' snapshot (features.md X35).
+    @State private var widgets = WidgetFeedController()
     /// Recording with the phone's microphone (features.md X18).
     @State private var showsPhoneStage = false
     /// Toasts of the 录音卡 tab's page, shown in the top stack.
@@ -248,6 +251,15 @@ private struct MainContent: View {
         }
         // The Live Activity (features.md X25): recording, syncing, transcribing, summarizing.
         .task { followLiveActivity() }
+        // The widgets (features.md X35): card, newest recordings, open to-dos.
+        .task { followWidgets() }
+        // A widget's to-do count opens 总览, where the to-dos are.
+        .onChange(of: env.notifications.todosToOpen, initial: true) { _, open in
+            guard open else { return }
+            env.notifications.todosToOpen = false
+            tab = .overview
+            paths[.overview] = []
+        }
         // Shortcuts, Siri and the Action button (features.md X24).
         .onChange(of: ShortcutInbox.shared.pending, initial: true) { _, command in
             guard let command else { return }
@@ -322,6 +334,23 @@ private struct MainContent: View {
                 input.syncFraction = fraction
             }
             return ActivityPlan.state(input, now: Date())
+        }
+    }
+
+    /// Keeps the widgets' snapshot in step (features.md X35). Titles are left out while 面容 ID 锁
+    /// is on (X37): a widget shows on the lock screen without unlocking 闻笺.
+    private func followWidgets() {
+        let home = model
+        let todos = overview
+        let preferences = env.preferences
+        widgets.follow(library: env.library) {
+            let card = home.currentDevice.map { device in
+                let connected = [.idle, .recording, .paused].contains(home.status)
+                return WidgetSnapshot.CardNow(name: device.name, connected: connected,
+                                              battery: connected ? home.battery : nil)
+            }
+            return WidgetFeedController.Input(card: card, openTodos: todos.digest.openTodos.count,
+                                              locked: preferences.appLockEnabled)
         }
     }
 
