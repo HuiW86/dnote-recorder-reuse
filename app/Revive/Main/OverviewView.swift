@@ -69,6 +69,19 @@ struct OverviewView: View {
                 .surfaceRows()
             }
 
+            // 每周回顾 (features.md X34): what this week recorded, decided and left to do.
+            if !model.recordings.isEmpty {
+                Section {
+                    NavigationLink(value: Route.weeklyReview) {
+                        HStack(spacing: 12) {
+                            IconTile(symbol: "calendar", tint: .accent)
+                            Text("本周回顾").foregroundStyle(Theme.ink)
+                        }
+                    }
+                }
+                .surfaceRows()
+            }
+
             if !overview.visibleTodos.isEmpty {
                 Section {
                     ForEach(overview.visibleTodos) { todo in

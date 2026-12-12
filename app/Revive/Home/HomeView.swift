@@ -33,6 +33,8 @@ enum Route: Hashable {
     case account
     /// 知识库 → 标签, and one tag's recordings (features.md D1c).
     case tags
+    /// 每周回顾 from 总览 (features.md X34).
+    case weeklyReview
     case tag(String)
     /// P02 → P03 from home: "重新搜索" after `unknownCard`; "重新配对" goes to P03 directly.
     case connectGuide, pairing
