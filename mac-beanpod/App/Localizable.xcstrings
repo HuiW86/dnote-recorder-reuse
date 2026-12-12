@@ -1,6 +1,26 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "按每句开始到下一句开始估算": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estimated from the start of each sentence to the start of the next"
+          }
+        }
+      }
+    },
+    "发言统计：": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speaking time: "
+          }
+        }
+      }
+    },
     "正在准备导出…": {
       "localizations": {
         "en": {
@@ -5560,6 +5580,56 @@
           "stringUnit": {
             "state": "translated",
             "value": "Export transcript"
+          }
+        }
+      }
+    },
+    "导出字幕": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export subtitles"
+          }
+        }
+      }
+    },
+    "SRT（剪映等剪辑软件）…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SRT (video editors)…"
+          }
+        }
+      }
+    },
+    "SRT（带发言人）…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SRT (with speakers)…"
+          }
+        }
+      }
+    },
+    "WebVTT（网页播放器）…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WebVTT (web players)…"
+          }
+        }
+      }
+    },
+    "WebVTT（带发言人）…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WebVTT (with speakers)…"
           }
         }
       }

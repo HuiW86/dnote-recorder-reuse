@@ -47,16 +47,16 @@ public enum Subtitles {
         segments.contains { $0.speaker != nil }
     }
 
-    public static func srt(_ segments: [TranscriptSegment], durationMs: Int, speakers: Bool) -> String {
+    public static func srt(_ segments: [TranscriptSegment], durationMs: Int, speakers: Bool, name: (Int) -> String = Subtitles.speakerName) -> String {
         cues(segments, durationMs: durationMs).enumerated().map { index, cue in
-            let who = speakers ? cue.speaker.map { speakerName($0) + "：" } ?? "" : ""
+            let who = speakers ? cue.speaker.map { name($0) + "：" } ?? "" : ""
             return "\(index + 1)\n\(time(cue.start, comma: true)) --> \(time(cue.end, comma: true))\n\(who)\(cue.text)\n"
         }.joined(separator: "\n")
     }
 
-    public static func vtt(_ segments: [TranscriptSegment], durationMs: Int, speakers: Bool) -> String {
+    public static func vtt(_ segments: [TranscriptSegment], durationMs: Int, speakers: Bool, name: (Int) -> String = Subtitles.speakerName) -> String {
         let body = cues(segments, durationMs: durationMs).map { cue in
-            let text = speakers ? cue.speaker.map { "<v \(speakerName($0))>\(escape(cue.text))" } ?? escape(cue.text)
+            let text = speakers ? cue.speaker.map { "<v \(escape(name($0)))>\(escape(cue.text))" } ?? escape(cue.text)
                 : escape(cue.text)
             return "\(time(cue.start, comma: false)) --> \(time(cue.end, comma: false))\n\(text)\n"
         }

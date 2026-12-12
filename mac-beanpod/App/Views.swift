@@ -1638,6 +1638,7 @@ struct RecordingDetail: View {
                         Button("导出思维导图 PNG…") { store.exportMeetingMap(recording) }.disabled(recording.meetingOutline.isEmpty)
                     case .transcript:
                         MeetingDocumentMenu(label: String(localized: "导出文字稿"), title: recording.displayTitle + " - " + String(localized: "文字稿"), text: recording.transcriptExportBody)
+                        SubtitleMenu(recording: recording)
                     case .rewrite:
                         Menu("导出改写") {
                             ForEach(recording.rewrites) { item in
@@ -2315,6 +2316,12 @@ struct TranscriptView: View {
                     Text(recording.transcript ?? "").textSelection(.enabled).lineSpacing(5)
                 }
                 if let t = translated(0) { translationLine(t, solo: view == .translated) }
+            }
+            let stats = recording.speakerStats
+            if !stats.isEmpty {
+                Text(String(localized: "发言统计：") + stats.map { "\($0.name) \($0.durationText)（\($0.percent)%）" }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(Theme.warm500)
+                    .help("按每句开始到下一句开始估算")
             }
             if canListen { listenBar }
             let index = TranscriptIndex(starts: recording.segments.map(\.start), marks: recording.marks)

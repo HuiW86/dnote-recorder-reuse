@@ -1,0 +1,67 @@
+import enum AppModel.Subtitles
+import Foundation
+import struct Library.TranscriptSegment
+import SwiftUI
+
+nonisolated enum SubtitleFormat: String, CaseIterable, Sendable {
+    case srt, vtt
+}
+
+/// The whole transcript as subtitles (features.md X29). Cue times, skipped blank lines and markup
+/// follow the iPhone's `Subtitles`; only the speakers' names, which can be edited here, are added.
+extension Recording {
+    /// Subtitles need times: a transcript of a recording with audio, as on the iPhone.
+    var canExportSubtitles: Bool {
+        !textOnly && subtitleLines.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    var subtitlesHaveSpeakers: Bool { Subtitles.hasSpeakers(subtitleLines) }
+
+    func subtitles(_ format: SubtitleFormat, speakers withSpeakers: Bool) -> String {
+        let durationMs = Int((duration * 1000).rounded())
+        switch format {
+        case .srt:
+            return Subtitles.srt(subtitleLines, durationMs: durationMs, speakers: withSpeakers, name: subtitleName)
+        case .vtt:
+            return Subtitles.vtt(subtitleLines, durationMs: durationMs, speakers: withSpeakers, name: subtitleName)
+        }
+    }
+
+    /// The polished line where there is one, the same text iCloud sync gives the iPhone.
+    private var subtitleLines: [TranscriptSegment] {
+        segments.map {
+            TranscriptSegment(startMs: Int(($0.start * 1000).rounded()), text: $0.clean ?? $0.text, speaker: $0.speaker)
+        }
+    }
+
+    func subtitleName(_ speaker: Int) -> String {
+        let name = speakers.indices.contains(speaker)
+            ? speakers[speaker].components(separatedBy: .newlines).joined(separator: " ").trimmingCharacters(in: .whitespaces) : ""
+        return name.isEmpty ? Subtitles.speakerName(speaker) : name
+    }
+}
+
+struct SubtitleMenu: View {
+    @Environment(BeanStore.self) private var store
+    let recording: Recording
+
+    var body: some View {
+        Menu("导出字幕") {
+            Button("SRT（剪映等剪辑软件）…") { store.exportSubtitles(recording, format: .srt, speakers: false) }
+            Button("WebVTT（网页播放器）…") { store.exportSubtitles(recording, format: .vtt, speakers: false) }
+            if recording.subtitlesHaveSpeakers {
+                Divider()
+                Button("SRT（带发言人）…") { store.exportSubtitles(recording, format: .srt, speakers: true) }
+                Button("WebVTT（带发言人）…") { store.exportSubtitles(recording, format: .vtt, speakers: true) }
+            }
+        }
+        .disabled(!recording.canExportSubtitles)
+    }
+}
+
+extension BeanStore {
+    func exportSubtitles(_ recording: Recording, format: SubtitleFormat, speakers: Bool) {
+        let data = Data(recording.subtitles(format, speakers: speakers).utf8)
+        saveMeetingFiles(title: recording.displayTitle, ext: format.rawValue) { [data] }
+    }
+}
