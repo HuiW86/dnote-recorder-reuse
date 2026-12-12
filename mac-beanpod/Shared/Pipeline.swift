@@ -103,6 +103,10 @@ extension BeanStore {
             while let self {
                 while !self.workQueue.isEmpty {
                     let next = self.workQueue.removeFirst()
+                    // Speakers are worked out again only for a transcript made in this pass (`run`
+                    // replaces the sentences, so they carry no speakers yet); a re-summary leaves them.
+                    let transcribes = self.retranscribing.contains(next)
+                        || (self.recordings.first { $0.id == next }?.transcript ?? "").isEmpty
                     let completed = await self.run(next)
                     self.analysisLive[next] = nil
                     if completed {
@@ -114,6 +118,8 @@ extension BeanStore {
                            let by = r.analyzedBy, by != "关键词规则", by != "—" {
                             await self.chapterRecording(next, quietly: true)
                         }
+                        // 录完重算发言人（X30）：开关开着、本机有模型才做；失败只记日志
+                        if transcribes { await self.relabelSpeakers(next) }
                     }
                     self.retranscribing.remove(next)
                     self.transcriptionRoutes[next] = nil
