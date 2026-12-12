@@ -18,6 +18,7 @@ struct SpeakerAlignerTests {
         let result = SpeakerAligner.align(lines([0, 4_000, 6_000]), turns: turns, durationMs: 10_000)
         #expect(result.segments.map(\.speaker) == [0, 1, 0])
         #expect(result.segments.map(\.text) == ["第0句", "第1句", "第2句"])  // text and times untouched
+        #expect(result.voices == ["B", "A"])  // speaker number -> the diarizer's label (ADR-018)
         #expect(result.segments.map(\.startMs) == [0, 4_000, 6_000])
         #expect(result.speakingMs == [8_000, 2_000])
     }

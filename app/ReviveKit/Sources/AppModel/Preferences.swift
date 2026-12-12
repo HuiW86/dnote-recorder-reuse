@@ -23,6 +23,7 @@ public final class Preferences {
         static let autoTitleOnSummary = "revive.ai.autoTitleOnSummary"
         static let autoTermCheck = "revive.ai.autoTermCheck"
         static let speakerLabels = "revive.ai.speakerLabels"
+        static let voiceprints = "revive.ai.voiceprints"
         static let autoProcessSince = "revive.autoProcessSince"
         static let defaultTranscriptionPath = "revive.ai.defaultTranscription"
         static let defaultSummaryPath = "revive.ai.defaultSummary"
@@ -104,6 +105,18 @@ public final class Preferences {
         }
         set {
             withMutation(keyPath: \.speakerLabelsEnabled) { defaults.set(newValue, forKey: Key.speakerLabels) }
+        }
+    }
+
+    /// 「声纹认人」 (features.md X38, ADR-018): after the speakers are told apart, name the ones
+    /// whose voice the user kept. Off by default; voiceprints stay on this device.
+    public var voiceprintsEnabled: Bool {
+        get {
+            access(keyPath: \.voiceprintsEnabled)
+            return defaults.bool(forKey: Key.voiceprints)
+        }
+        set {
+            withMutation(keyPath: \.voiceprintsEnabled) { defaults.set(newValue, forKey: Key.voiceprints) }
         }
     }
 

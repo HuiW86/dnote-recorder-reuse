@@ -347,6 +347,40 @@ public final class AppDatabase: Sendable {
             }
         }
 
+        // Voiceprints the user chose to keep, and who each numbered speaker of a recording is
+        // (features.md X38, ADR-018, prd.md §5.21). Biometric data: these tables stay on this
+        // device and are never exported, shared or synced.
+        migrator.registerMigration("v23") { db in
+            try db.create(table: "voiceprint") { t in
+                t.primaryKey("id", .blob)
+                t.column("name", .text).notNull()
+                t.column("is_me", .boolean).notNull().defaults(to: false)
+                t.column("consented_at", .datetime)
+                t.column("created_at", .datetime).notNull()
+                t.column("updated_at", .datetime).notNull()
+            }
+            try db.create(table: "voiceprint_sample") { t in
+                t.primaryKey("id", .blob)
+                t.column("voiceprint_id", .blob).notNull().indexed().references("voiceprint", onDelete: .cascade)
+                t.column("model", .text).notNull()
+                t.column("source", .text).notNull()
+                t.column("vector", .blob).notNull()
+                t.column("recording_id", .blob).references("recording", onDelete: .setNull)
+                t.column("spans", .text).notNull()
+                t.column("speech_ms", .integer).notNull()
+                t.column("created_at", .datetime).notNull()
+            }
+            try db.create(table: "recording_speaker") { t in
+                t.column("recording_id", .blob).notNull().references("recording", onDelete: .cascade)
+                t.column("speaker", .integer).notNull()
+                t.column("name", .text)
+                t.column("voiceprint_id", .blob).indexed().references("voiceprint", onDelete: .setNull)
+                t.column("match", .text).notNull()
+                t.column("similarity", .double)
+                t.primaryKey(["recording_id", "speaker"])
+            }
+        }
+
         return migrator
     }
 

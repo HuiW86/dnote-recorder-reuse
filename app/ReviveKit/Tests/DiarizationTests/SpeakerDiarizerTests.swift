@@ -1,4 +1,5 @@
 import Foundation
+import Library
 import Testing
 @testable import Diarization
 import Transcription
@@ -30,5 +31,17 @@ struct SpeakerDiarizerTests {
         }
         // Nothing was fetched into the folder.
         #expect(try FileManager.default.contentsOfDirectory(atPath: empty.path).isEmpty)
+    }
+
+    /// 「保存为说话人」 uses every sentence of that speaker, joined where they follow each other.
+    @Test func spansOfOneSpeaker() {
+        let lines = [TranscriptSegment(startMs: 0, text: "a", speaker: 0),
+                     TranscriptSegment(startMs: 2_000, text: "b", speaker: 0),
+                     TranscriptSegment(startMs: 5_000, text: "c", speaker: 1),
+                     TranscriptSegment(startMs: 7_000, text: "d", speaker: 0),
+                     TranscriptSegment(startMs: 9_000, text: "e", speaker: nil)]
+        #expect(SpeakerRecognizer.spans(of: 0, in: lines, durationMs: 10_000) == [0...5_000, 7_000...9_000])
+        #expect(SpeakerRecognizer.spans(of: 1, in: lines, durationMs: 10_000) == [5_000...7_000])
+        #expect(SpeakerRecognizer.spans(of: 2, in: lines, durationMs: 10_000).isEmpty)
     }
 }
