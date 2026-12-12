@@ -16773,6 +16773,206 @@
           }
         }
       }
+    },
+    "iCloud 同步": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloud Sync"
+          }
+        }
+      }
+    },
+    "录音、文字稿、纪要、重点标记和项目在登录同一个 Apple 账户的 iPhone 和 Mac 之间同步。关掉「同步音频」时只同步文字，另一台设备上的录音要等这里再打开才能播放。语音输入和只有文字的笔记留在这台 Mac 上。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recordings, transcripts, notes, marks and projects sync between the iPhone and Mac signed in to the same Apple Account. With Sync Audio off only text syncs, and recordings from the other device play once it is turned back on. Dictation and text-only notes stay on this Mac."
+          }
+        }
+      }
+    },
+    "打开后，录音和文字存进你自己的 iCloud，iPhone 上的闻笺和这台 Mac 用同一个录音库。不经过闻笺的服务器，也不需要登录闻笺账号。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When on, recordings and text are kept in your own iCloud, so 闻笺 on your iPhone and this Mac share one library. Nothing goes through 闻笺's servers and no 闻笺 account is needed."
+          }
+        }
+      }
+    },
+    "在 iPhone 和 Mac 之间同步": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync between iPhone and Mac"
+          }
+        }
+      }
+    },
+    "同步音频": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync Audio"
+          }
+        }
+      }
+    },
+    "Mac 上录的音频转成 AAC 再上传，一小时约 14 MB。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio recorded on the Mac is converted to AAC before upload, about 14 MB an hour."
+          }
+        }
+      }
+    },
+    "录音、录音卡和播放都不依赖 iCloud；没有网络时照常使用，联网后再同步。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording, cards and playback never depend on iCloud. Without a network everything works as usual and syncs once online."
+          }
+        }
+      }
+    },
+    "正在同步…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Syncing…"
+          }
+        }
+      }
+    },
+    "打开 iCloud 同步？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on iCloud Sync?"
+          }
+        }
+      }
+    },
+    "录音和文字稿会存进你的 iCloud，占用 iCloud 空间。中国大陆的 Apple 账户，iCloud 由云上贵州运营。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recordings and transcripts are stored in your iCloud and use iCloud storage. For Apple Accounts in mainland China, iCloud is operated by GCBD."
+          }
+        }
+      }
+    },
+    "关闭 iCloud 同步？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn off iCloud Sync?"
+          }
+        }
+      }
+    },
+    "关闭，iCloud 里的副本留着": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn Off and Keep the iCloud Copy"
+          }
+        }
+      }
+    },
+    "关闭，并删掉 iCloud 里的副本": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn Off and Delete the iCloud Copy"
+          }
+        }
+      }
+    },
+    "这台 Mac 上的录音都会留着。删掉 iCloud 里的副本后，其他设备也不再从 iCloud 收到这些录音，它们自己已有的不受影响。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Every recording on this Mac stays. Once the iCloud copy is deleted, other devices no longer receive these recordings from iCloud; what they already have is not affected."
+          }
+        }
+      }
+    },
+    "这个版本没有签上 iCloud 权限：在 Xcode 里用自己的开发者团队签名后再打开。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This build is not signed for iCloud. Sign it with your developer team in Xcode, then turn this on again."
+          }
+        }
+      }
+    },
+    "iCloud 同步没能启动：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloud Sync could not start: %@"
+          }
+        }
+      }
+    },
+    "已同步 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Synced at %@"
+          }
+        }
+      }
+    },
+    "同步没有完成：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync did not finish: %@"
+          }
+        }
+      }
+    },
+    "已关闭，但 iCloud 里的副本没能删掉：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turned off, but the iCloud copy could not be deleted: %@"
+          }
+        }
+      }
+    },
+    "iCloud 同步出错：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloud Sync error: %@"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

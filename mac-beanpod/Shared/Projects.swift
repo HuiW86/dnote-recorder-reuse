@@ -13,6 +13,14 @@ extension BeanStore {
 
     private func saveProjects() {
         try? JSONEncoder().encode(projects).write(to: projectsURL, options: .atomic)
+        cloud.libraryChanged()
+    }
+
+    /// A folder made on another device (iCloud sync, App/Cloud): kept with its id.
+    func addProjectFromOtherDevice(_ project: Project) {
+        guard !projects.contains(where: { $0.id == project.id }) else { return }
+        projects.append(project)
+        saveProjects()
     }
 
     func project(_ id: UUID?) -> Project? { id.flatMap { pid in projects.first { $0.id == pid } } }

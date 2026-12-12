@@ -1020,6 +1020,8 @@ private struct ConnectPane: View {
 
     var body: some View {
         PaneFrame {
+            ICloudSyncGroup()
+
             SettingsGroup(String(localized: "AI 助手"), footer: String(localized: "连上之后，在它们那边就能直接查你的录音、纪要和待办，也能把文字和音频存进闻笺。")) {
                 SettingRow(icon: "link", title: "Claude、Codex、OpenClaw、Grok Bot",
                            detail: connector.connectedCount > 0 ? String(localized: "已经连上 \(connector.connectedCount) 个。") : String(localized: "还没有连上任何一个。")) {

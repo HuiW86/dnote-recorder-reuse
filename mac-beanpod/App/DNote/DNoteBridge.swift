@@ -87,6 +87,14 @@ final class DNoteBridge {
         return cards
     }
 
+    /// The card and file a copied recording came from, for iCloud sync's content key (ADR-017
+    /// decision 3): read from this Mac's D·NOTE library, never from the card.
+    func cardOrigin(of id: UUID) -> MirrorSync.CardOrigin? {
+        guard let library, let r = try? library.recording(id: id), let deviceId = r.deviceId, let name = r.cardFileName,
+              let device = try? library.device(id: deviceId) else { return nil }
+        return MirrorSync.CardOrigin(sn: device.sn, fileName: name, fileSize: r.cardFileSize)
+    }
+
     private func mirror(_ recordings: [Library.Recording]) {
         guard let store, let library else { return }
         for recording in recordings where recording.source == .card && mirrored[recording.id.uuidString] == nil {

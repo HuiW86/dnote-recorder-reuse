@@ -127,11 +127,22 @@ done
 # folder may not delete from, pair with or record on a card, nor use the network (rules 1-3).
 pod="$root/mac-beanpod"
 if [[ -d "$pod" ]]; then
+  # App/Cloud (iCloud sync, X31, ADR-017) keeps a ReviveKit library as its mirror, so it may import
+  # Library, and nothing that reaches a card.
   outside=$(grep -rnE '^[[:space:]]*import[[:space:]]+(CardProtocol|CardLink|CardService|SyncEngine|AppModel|Library|DeviceSource)\b' \
-    "$pod/App" "$pod/Shared" "$pod/Sources" --include='*.swift' | grep -v "^$pod/App/DNote/" || true)
+    "$pod/App" "$pod/Shared" "$pod/Sources" --include='*.swift' | grep -v "^$pod/App/DNote/" \
+    | grep -vE "^$pod/App/Cloud/[^:]+:[0-9]+:[[:space:]]*import[[:space:]]+Library\b" || true)
   if [[ -n "$outside" ]]; then
     echo "FAIL: mac-beanpod imports a 闻笺 card module outside App/DNote (docs/adr/014):"
     echo "$outside"
+    fail=1
+  fi
+  # Only App/Cloud talks to iCloud; App/DNote, the card copy, never does (rule 3).
+  icloud=$(grep -rnE '^[[:space:]]*import[[:space:]]+(CloudKit|CloudSync|LibraryCloud|CloudLibrary)\b' \
+    "$pod/App" "$pod/Shared" "$pod/Sources" --include='*.swift' | grep -v "^$pod/App/Cloud/" || true)
+  if [[ -n "$icloud" ]]; then
+    echo "FAIL: mac-beanpod imports the iCloud modules outside App/Cloud (ADR-017):"
+    echo "$icloud"
     fail=1
   fi
   # New local recording ids come only from BeanStore.newRecordingID (Shared/Trash.swift), which
