@@ -1,5 +1,6 @@
 import Account
 import AIRoute
+import AppLock
 import AppModel
 import SwiftUI
 
@@ -25,6 +26,8 @@ struct SettingsView: View {
     var refreshAccount: () async -> Void = {}
     /// 在系统搜索中显示 (features.md X36): on writes the index, off empties it.
     var setSpotlight: (Bool) -> Void = { _ in }
+    /// 面容 ID 锁 (features.md X37): asks for the owner, then turns it on or off.
+    var setAppLock: (Bool) async -> Void = { _ in }
 
     var body: some View {
         List {
@@ -50,6 +53,18 @@ struct SettingsView: View {
                 }
             } footer: {
                 Text("用你自己的 iCloud，让这部手机和 Mac 上的闻笺是同一个录音库。不经过闻笺的服务器，也不需要登录。")
+            }
+            .surfaceRows()
+            Section {
+                Toggle(DeviceOwnerCheck.methodName == "设备密码" ? "密码锁" : "\(DeviceOwnerCheck.methodName) 锁",
+                       isOn: Binding(get: { preferences.appLockEnabled }, set: { on in Task { await setAppLock(on) } }))
+                if preferences.appLockEnabled {
+                    Picker("离开多久后要验证", selection: $preferences.appLockGrace) {
+                        ForEach(AppLockGrace.allCases) { Text($0.title).tag($0) }
+                    }
+                }
+            } footer: {
+                Text("打开后，打开闻笺和离开一段时间再回来时要验证，切到后台时界面会遮住。录音卡同步、录音和锁屏上的实时活动照常进行。锁打开时，系统搜索里只显示录音名称。")
             }
             .surfaceRows()
             Section {

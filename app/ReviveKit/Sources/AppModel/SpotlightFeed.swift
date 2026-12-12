@@ -5,8 +5,16 @@ import Spotlight
 /// The library as Spotlight sees it (features.md X36): recordings not in 最近删除, each with its
 /// summary and transcript. Built off the main actor from one read of the library.
 public enum SpotlightFeed {
+    /// With `titlesOnly` (面容 ID 锁 on, X37) only names and dates go in: no summary, no
+    /// transcript, so the system search shows nothing the lock hides.
     public static func recordings(_ recordings: [Recording], transcripts: [Transcript],
-                                  summaries: [Summary]) -> [SpotlightRecording] {
+                                  summaries: [Summary], titlesOnly: Bool = false) -> [SpotlightRecording] {
+        if titlesOnly {
+            return recordings.filter { $0.trashedAt == nil }.map {
+                SpotlightRecording(id: $0.id.uuidString, title: $0.title, startedAt: $0.startedAt,
+                                   durationSeconds: $0.durationMs > 0 ? Double($0.durationMs) / 1000 : nil)
+            }
+        }
         let texts = Dictionary(transcripts.map { ($0.recordingId, $0) }, uniquingKeysWith: { a, _ in a })
         let notes = Dictionary(summaries.map { ($0.recordingId, $0) }, uniquingKeysWith: { a, _ in a })
         return recordings.filter { $0.trashedAt == nil }.map { r in

@@ -244,6 +244,8 @@ final class BeanStore {
     let cloud = CloudBridge()
     /// Recordings in Spotlight (App/Spotlight, features.md X36); on unless turned off.
     let spotlight = SpotlightBridge()
+    /// 触控 ID 锁 (App/Lock, features.md X37); off unless turned on.
+    let lock = AppLockGate()
     @ObservationIgnored private var crypto = CryptoSession()
     @ObservationIgnored private var job: PullJob?
     @ObservationIgnored private var listPages: [RemoteFile] = []
@@ -346,6 +348,7 @@ final class BeanStore {
         #endif
         cloud.attach(self)
         spotlight.attach(self)
+        lock.onChange = { [weak self] in self?.spotlight.libraryChanged() }
         // 没有记住的设备时，一打开就开始找，不用先点进设备页
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(1.5))

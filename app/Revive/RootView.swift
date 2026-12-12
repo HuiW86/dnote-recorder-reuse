@@ -1,3 +1,4 @@
+import AppLock
 import AppModel
 import SwiftUI
 
@@ -8,6 +9,12 @@ struct RootView: View {
 
     private var showsTabs: Bool {
         BluetoothStart.showsTabs(hasPairedCard: env.hasPairedDevice, usesWithoutCard: env.preferences.usesWithoutCard)
+    }
+
+    private var lockCover: LockCover {
+        if env.lockState.isLocked { return .locked }
+        if env.preferences.appLockEnabled, scenePhase != .active { return .privacy }
+        return .none
     }
 
     var body: some View {
@@ -33,7 +40,18 @@ struct RootView: View {
         .motion(Motion.standard, value: showsTabs)
         .tint(Theme.accent)
         .preferredColorScheme(env.preferences.appearance.colorScheme)
-        .onChange(of: scenePhase, initial: true) { _, phase in
+        // 面容 ID 锁 (features.md X37): covered while away, locked when back after the grace. In a
+        // window of its own above everything, so an open sheet or alert is covered too.
+        .onChange(of: lockCover, initial: true) { _, cover in
+            switch cover {
+            case .none: LockWindow.shared.hide()
+            case .locked: LockWindow.shared.show(.locked, AppLockView(env: env))
+            case .privacy: LockWindow.shared.show(.privacy, PrivacyCover())
+            }
+        }
+        .onChange(of: scenePhase, initial: true) { old, phase in
+            if phase == .background { env.appLeft() }
+            if phase == .active, old == .background { env.appReturned() }
             // Notifications turned off in the system settings turn the switch off here (#85).
             guard phase == .active else { return }
             Task { await SyncNotifier.followSystemSetting(env.preferences) }

@@ -17013,6 +17013,96 @@
           }
         }
       }
+    },
+    "隐私": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacy"
+          }
+        }
+      }
+    },
+    "打开后，打开闻笺和离开一段时间再回来时要验证。录音、录音卡和同步照常进行。锁打开时，聚焦搜索里只显示录音名称。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When on, 闻笺 asks to verify at launch and after being away for a while. Recording, cards and sync carry on. While the lock is on, Spotlight shows recording names only."
+          }
+        }
+      }
+    },
+    "锁住闻笺": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lock 闻笺"
+          }
+        }
+      }
+    },
+    "离开多久后要验证": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Require After"
+          }
+        }
+      }
+    },
+    "闻笺已锁定": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "闻笺 Is Locked"
+          }
+        }
+      }
+    },
+    "录音、录音卡和同步照常进行。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording, cards and sync carry on."
+          }
+        }
+      }
+    },
+    "解锁闻笺，查看录音": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unlock 闻笺 to see your recordings"
+          }
+        }
+      }
+    },
+    "打开闻笺的锁": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on the lock for 闻笺"
+          }
+        }
+      }
+    },
+    "关闭闻笺的锁": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn off the lock for 闻笺"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

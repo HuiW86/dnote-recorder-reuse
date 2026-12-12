@@ -527,7 +527,8 @@ struct RouteDestination: View {
                                      speakerModels: env.speakerModels, account: env.account,
                                      autoProcessPlan: { env.autoProcessPlan() },
                                      refreshAccount: { await env.refreshAccount() },
-                                     setSpotlight: { env.setSpotlight($0) })
+                                     setSpotlight: { env.setSpotlight($0) },
+                                     setAppLock: { await env.setAppLock($0) })
         case .trash: TrashView(env: env)
         case .assistant: AssistantSettingsView(preferences: env.preferences)
         case .corrections: CorrectionsView(env: env)
