@@ -342,6 +342,9 @@ public final class RecordingDetailModel {
 
     /// False for an imported text file (features.md E2): no player, no audio exports, no times.
     public var hasAudio: Bool { recording?.hasAudio ?? false }
+    /// Recorded on another device and synced through iCloud; its audio has not arrived yet
+    /// (features.md X31). Nothing to play until it does.
+    public var isAudioPending: Bool { recording?.isAudioPending ?? false }
 
     /// Recognizes the recording on this phone and stores the text. Replaces an earlier transcript.
     public func transcribe(language: String = "zh-CN") {
@@ -1658,7 +1661,7 @@ public final class RecordingDetailModel {
 
     public var durationText: String {
         guard let recording else { return "" }
-        return recording.hasAudio ? RecordingText.longDuration(ms: recording.durationMs) : "文字"
+        return recording.hasAudio || recording.isAudioPending ? RecordingText.longDuration(ms: recording.durationMs) : "文字"
     }
 
     /// The card's name for a card recording; "手机录音" or "导入" otherwise (features.md D1c).
