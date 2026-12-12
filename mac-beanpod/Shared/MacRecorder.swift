@@ -107,8 +107,12 @@ extension BeanStore {
             elapsedBase = 0
             recordingSince = .now
             liveMarks = []; liveSegments = []; liveLevels = []; liveLevelTotal = 0
+            livePoints = []; livePointsAt = nil; livePointsCharacters = 0
             liveNote = nil
             addLog("开始用\(Self.thisDevice)录音：\(source.name)")
+            #if os(macOS)
+            if source.usesMic { beginMacLiveText() }
+            #endif
             macMeter?.cancel()
             macMeter = Task { [weak self] in
                 while let self, !Task.isCancelled, self.macRec != .off {
@@ -154,6 +158,7 @@ extension BeanStore {
         macRec = .off
         elapsedBase = 0; recordingSince = nil
         Task {
+            await endMacLiveText()
             await tap?.stop()
             if let reason = tap?.error { addLog("系统声音采集中途报错：\(reason)") }
             // 把两路声音合成一个文件：各自解成 16 kHz 单声道，按开始时间对齐后相加
