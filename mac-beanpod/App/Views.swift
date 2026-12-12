@@ -2148,6 +2148,7 @@ struct RewriteView: View {
 struct NotesView: View {
     @Environment(BeanStore.self) private var store
     let recording: Recording
+    @State private var showsHandoff = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -2166,6 +2167,10 @@ struct NotesView: View {
     }
 
     private var normal: some View {
+        normalContent.sheet(isPresented: $showsHandoff) { TodoHandoffMacSheet(recording: recording) }
+    }
+
+    private var normalContent: some View {
         VStack(alignment: .leading, spacing: 20) {
             if let summary = recording.summary {
                 Card(title: String(localized: "摘要"), icon: "text.alignleft") {
@@ -2178,6 +2183,9 @@ struct NotesView: View {
             }
             if !recording.todos.isEmpty {
                 Card(title: String(localized: "待办"), icon: "checkmark.square.fill") {
+                    // 闻笺 X28 on the Mac (#237): to-dos to Reminders, dated lines to Calendar.
+                    Button("加到提醒事项和日历…", systemImage: "calendar.badge.plus") { showsHandoff = true }
+                        .buttonStyle(.plain).foregroundStyle(Theme.accent).font(.callout)
                     ForEach(recording.todos) { todo in
                         Toggle(isOn: Binding(get: { todo.done }, set: { _ in store.toggleTodo(recording.id, todo.id) })) {
                             Text(MarkdownView.inline(SummaryMarkup.todoMarkdown(todo.text))).font(.system(size: 14)).strikethrough(todo.done).foregroundStyle(Theme.warm800)
