@@ -42,7 +42,7 @@ done
 # links (features.md X12), and Account talks to our backend (features.md K1). Device and offline
 # modules must not import any of them (CLAUDE.md rule 3): only the app shell and AppModel's AI,
 # link-import and account screens may.
-offline_modules=(CardProtocol CardLink CardService DeviceSource Library SyncEngine Player Transcription Diarization LibraryTools AIRoute Glossary LiveStatus revive)
+offline_modules=(CardProtocol CardLink CardService DeviceSource Library SyncEngine Player Transcription Diarization LibraryTools AIRoute Glossary LiveStatus WidgetFeed revive)
 for m in "${offline_modules[@]}"; do
   dir="$app/ReviveKit/Sources/$m"
   [[ -d "$dir" ]] || continue
@@ -84,9 +84,22 @@ if [[ -d "$glossary" ]]; then
 fi
 done
 
+# The widgets' snapshot (X35) is linked by the widget extension, which must never reach the network
+# or the card: Foundation and nothing else.
+wf="$app/ReviveKit/Sources/WidgetFeed"
+if [[ -d "$wf" ]]; then
+  uses=$(grep -rnE '^[[:space:]]*(@[A-Za-z_]+(\([^)]*\))?[[:space:]]*)*((public|package|internal|fileprivate|private)[[:space:]]+)?import[[:space:]]' \
+    "$wf" --include='*.swift' | grep -vE ':[[:space:]]*import[[:space:]]+Foundation[[:space:]]*$' || true)
+  if [[ -n "$uses" ]]; then
+    echo "FAIL: WidgetFeed imports something other than Foundation (features.md X35; the widgets stay offline):"
+    echo "$uses"
+    fail=1
+  fi
+fi
+
 # iCloud sync (X31, ADR-017 decision 7): pairing, recording, card sync, playback and export never
 # depend on it. Device modules and the local library import neither the exchange records nor CloudKit.
-for m in CardProtocol CardLink CardService DeviceSource SyncEngine Player Library Transcription Diarization LiveStatus; do
+for m in CardProtocol CardLink CardService DeviceSource SyncEngine Player Library Transcription Diarization LiveStatus WidgetFeed; do
   dir="$app/ReviveKit/Sources/$m"
   [[ -d "$dir" ]] || continue
   uses=$(grep -rnE '^[[:space:]]*(@testable[[:space:]]+)?import[[:space:]]+(CloudLibrary|LibraryCloud|CloudSync|CloudKit)\b' "$dir" --include='*.swift' || true)

@@ -11,10 +11,12 @@ let package = Package(
         .library(name: "ReviveKit", targets: [
             "CardProtocol", "CardLink", "CardService", "DeviceSource", "Library", "SyncEngine", "Player",
             "Transcription", "AppModel", "MeetingDocuments", "Assistant", "LinkImport", "Account", "AIRoute",
-            "Glossary", "LiveStatus", "Diarization", "CloudLibrary", "LibraryCloud", "CloudSync", "Spotlight", "AppLock",
+            "Glossary", "LiveStatus", "Diarization", "CloudLibrary", "LibraryCloud", "CloudSync", "Spotlight", "AppLock", "WidgetFeed",
         ]),
         // The Live Activity's state, for the widget extension too (features.md X25).
         .library(name: "LiveStatus", targets: ["LiveStatus"]),
+        // What the home-screen and lock-screen widgets show (features.md X35), for the extension too.
+        .library(name: "WidgetFeed", targets: ["WidgetFeed"]),
         // The library on the command line and as an MCP server for AI assistants (features.md X19).
         .executable(name: "revive", targets: ["revive"]),
     ],
@@ -56,7 +58,7 @@ let package = Package(
         .target(name: "LiveStatus"),
         .target(name: "AppModel", dependencies: ["MeetingDocuments", "CardLink", "CardService", "Library", "SyncEngine", "Player", "Glossary",
                                                  "Transcription", "Assistant", "LinkImport", "Account", "AIRoute",
-                                                 "Diarization", "Spotlight", "AppLock"]),
+                                                 "Diarization", "Spotlight", "AppLock", "WidgetFeed"]),
         // Summaries through a service the user configures (features.md X11, G1; ADR-009). The one
         // module allowed to use the network: no device module may depend on it (CLAUDE.md rule 3).
         .target(name: "Assistant", dependencies: ["Library", "Player", "Transcription", "Glossary"]),
@@ -85,6 +87,8 @@ let package = Package(
         .target(name: "Spotlight"),
         // 面容 ID 锁 (features.md X37): when pages lock, and the owner check.
         .target(name: "AppLock"),
+        // The widgets' snapshot (features.md X35): Foundation only, offline, linked by the extension.
+        .target(name: "WidgetFeed"),
         // The library's side of iCloud sync (features.md X31, ADR-017): local changes -> exchange
         // records, arrived records -> the library, two copies of one recording folded into one. No
         // CloudKit and no networking here; no device module may import it (scripts/check-m1-rules.sh).
@@ -132,6 +136,7 @@ let package = Package(
         .testTarget(name: "CloudLibraryTests", dependencies: ["CloudLibrary"]),
         .testTarget(name: "SpotlightTests", dependencies: ["Spotlight"]),
         .testTarget(name: "AppLockTests", dependencies: ["AppLock"]),
+        .testTarget(name: "WidgetFeedTests", dependencies: ["WidgetFeed"]),
         .testTarget(name: "LibraryCloudTests", dependencies: ["CloudLibrary", "Library", "LibraryCloud"]),
         .testTarget(name: "GlossaryTests", dependencies: ["Glossary"], exclude: ["Fixtures"]),
         .testTarget(name: "LibraryToolsTests", dependencies: ["Library", "LibraryTools"]),
@@ -141,7 +146,7 @@ let package = Package(
         ]),
         .testTarget(name: "AppModelTests", dependencies: [
             "AppModel", "Glossary", "CardProtocol", "CardLink", "CardService", "Library", "SyncEngine", "Player", "CardTestSupport",
-            "Assistant", "LinkImport", "Account", "AIRoute", "Spotlight", "AppLock",
+            "Assistant", "LinkImport", "Account", "AIRoute", "Spotlight", "AppLock", "WidgetFeed",
         ]),
         .testTarget(name: "ArchitectureTests", dependencies: [
             "CardProtocol", "CardLink", "CardService", "DeviceSource", "Library", "SyncEngine", "Player", "AppModel",

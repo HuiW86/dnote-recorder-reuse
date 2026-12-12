@@ -83,6 +83,8 @@ targets:
         com.apple.developer.icloud-container-identifiers: [iCloud.com.huiw86.revive]
         com.apple.developer.icloud-services: [CloudKit]
         aps-environment: development
+        # The widgets' snapshot (features.md X35): the app writes it where its extension can read it.
+        com.apple.security.application-groups: [group.com.huiw86.revive]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.huiw86.revive
@@ -90,8 +92,9 @@ targets:
         # iPhone only: avoids iPad orientation/screenshot requirements; iPad runs it in compatibility mode.
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: NO
-  # Widget extension (features.md X25, X24): the Live Activity and, from iOS 18, the Control
-  # Center 开始录音 button. Links only LiveStatus (Foundation) from ReviveKit; no network.
+  # Widget extension (features.md X25, X24, X35): the Live Activity, from iOS 18 the Control
+  # Center 开始录音 button, and the home-screen and lock-screen widgets. Links only LiveStatus and
+  # WidgetFeed (Foundation) from ReviveKit; no network, no card.
   ReviveWidgets:
     type: app-extension
     platform: iOS
@@ -99,6 +102,8 @@ targets:
     dependencies:
       - package: ReviveKit
         product: LiveStatus
+      - package: ReviveKit
+        product: WidgetFeed
     info:
       path: ReviveWidgets/Info.plist
       properties:
@@ -108,6 +113,11 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    # Reads the snapshot the app writes (features.md X35).
+    entitlements:
+      path: ReviveWidgets/ReviveWidgets.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.huiw86.revive]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.huiw86.revive.widgets
