@@ -1586,6 +1586,7 @@ struct RecordingDetail: View {
                                 Label { Text(s.name) } icon: { s.icon }
                             }
                         }
+                        if recording.downloaded { SummaryTemplateMenuItems(recording: recording) }
                     } label: {
                         Label {
                             Text(recording.scene?.name ?? String(localized: "未分类"))

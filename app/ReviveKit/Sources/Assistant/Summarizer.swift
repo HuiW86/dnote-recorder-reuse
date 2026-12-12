@@ -256,14 +256,16 @@ public struct Summarizer: Sendable {
     public static let maxCandidates = 10
 
     /// The candidates actually offered: cleaned, usable, saying when to use them, capped.
-    static func usableCandidates(_ templates: [SummaryTemplate]) -> [SummaryTemplate] {
+    /// Public with the three below so the Mac app (mac-beanpod/Shared/SummaryTemplatesMac.swift)
+    /// writes the same template rules into its own prompt.
+    public static func usableCandidates(_ templates: [SummaryTemplate]) -> [SummaryTemplate] {
         Array(templates.map { $0.cleaned() }.filter { $0.isUsable && !$0.useWhen.isEmpty }.prefix(maxCandidates))
     }
 
     /// The code the model answers with for the candidate at `index` (0-based).
-    static func candidateCode(_ index: Int) -> String { "t\(index + 1)" }
+    public static func candidateCode(_ index: Int) -> String { "t\(index + 1)" }
 
-    static func templateRule(_ template: SummaryTemplate) -> String {
+    public static func templateRule(_ template: SummaryTemplate) -> String {
         var lines = [
             "用户指定了自己的模板「\(template.name)」，以它为准，覆盖上面关于栏目和分章的要求：",
             "- sections 只用这些栏目，按这个顺序：\(template.headings.joined(separator: "、"))。某一栏没有内容就不要输出这一栏，不要另加栏目；栏目下可以按子议题分 subsections。",
@@ -276,7 +278,7 @@ public struct Summarizer: Sendable {
         return lines.joined(separator: "\n")
     }
 
-    static func candidatesRule(_ templates: [SummaryTemplate]) -> String {
+    public static func candidatesRule(_ templates: [SummaryTemplate]) -> String {
         let entries = templates.enumerated().map { i, t in
             var line = "- \(candidateCode(i))（\(t.name)）：适用于\(t.useWhen)。栏目：\(t.headings.joined(separator: "、"))"
             if !t.instructions.isEmpty { line += "。补充要求：\(t.instructions)" }
