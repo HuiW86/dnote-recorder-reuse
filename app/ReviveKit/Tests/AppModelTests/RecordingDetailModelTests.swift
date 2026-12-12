@@ -1026,3 +1026,18 @@ struct VoiceprintNamesTests {
         #expect(settings.people.isEmpty)
     }
 }
+
+/// X38: 朗读录入 needs the speaker models; without them it says so and records nothing.
+@MainActor
+struct VoiceReadingTests {
+    @Test func needsTheModels() async throws {
+        let f = try await DetailFixture()
+        let empty = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let reading = VoiceReading(library: f.library, modelsDirectory: empty)
+        #expect(!reading.canRead)
+        await reading.start()
+        #expect(reading.state == .idle)
+        #expect(reading.problem == "先在「设置」里下载发言人模型")
+        #expect(VoiceReading.passage.count > 60)
+    }
+}
