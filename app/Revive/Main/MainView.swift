@@ -547,6 +547,10 @@ struct RouteDestination: View {
             RecordingDetailView(env: env, recordingId: id, initialPane: .transcript, startAtMs: ms) {
                 model.offerUndo(forTrashed: $0)
             }
+        case .recordingPlayAt(let id, let ms):
+            RecordingDetailView(env: env, recordingId: id, initialPane: .transcript, startAtMs: ms, playsAtStart: true) {
+                model.offerUndo(forTrashed: $0)
+            }
         case .recordingOrganize(let id):
             RecordingDetailView(env: env, recordingId: id, initialPane: .summary, organizes: true) {
                 model.offerUndo(forTrashed: $0)
