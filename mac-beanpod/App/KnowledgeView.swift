@@ -4,6 +4,7 @@ import SwiftUI
 struct KnowledgeView: View {
     @Environment(BeanStore.self) private var store
     @Environment(Navigator.self) private var nav
+    @State private var showsWeekly = false
     @State private var query = ""
     @State private var question = ""
     @State private var filter = BeanStore.SearchFilter()
@@ -61,7 +62,11 @@ struct KnowledgeView: View {
         .navigationTitle("知识库")
         .navigationSubtitle(analyzed.isEmpty ? "" : "来自 \(analyzed.count) 条录音")
         .searchable(text: $query, prompt: "找原话：搜标题、要点和文字稿")
+        .sheet(isPresented: $showsWeekly) { WeeklyReviewSheet() }
         .toolbar {
+            // 闻笺 X34: what this week recorded, decided and left to do.
+            Button("每周回顾", systemImage: "calendar") { showsWeekly = true }
+                .help("这周录了什么、定了哪些事、还有哪些待办")
             Button("导出 Markdown", systemImage: "square.and.arrow.up") { store.exportMarkdown(store.recordings.filter(\.isAnalyzed)) }
                 .disabled(!store.recordings.contains(where: \.isAnalyzed))
                 .help("每条录音导出成一个 Markdown 文件，可以放进 Obsidian 等笔记库")

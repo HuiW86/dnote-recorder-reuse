@@ -640,6 +640,14 @@ extension BeanStore {
         }
     }
 
+    /// 每周回顾（闻笺 X34）的一段文字：只发这周录音的名称、摘要、决定和待办。
+    func writeWeeklyParagraph(_ material: String) async throws -> String {
+        defer { if worker == nil { Task { await LocalLLM.shared.stop() } } }
+        return try await withLLM { config in
+            try await Analyzer.chat(config, system: WeeklyDigest.systemPrompt, user: material, json: false)
+        }.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// 发送卡片上的「发送」；`dontAskAgain` 之后的提问不再出卡片。
     func sendPendingAsk(dontAskAgain: Bool) {
         guard let pending = pendingAsk else { return }
