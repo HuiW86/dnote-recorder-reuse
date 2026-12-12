@@ -42,6 +42,8 @@ targets:
         UILaunchScreen: {}
         # No third-party brand names in user-facing text (CLAUDE.md rule 5).
         NSBluetoothAlwaysUsageDescription: 连接录音卡，控制录音并把录音同步到手机
+        # Asked the first time the user turns on 面容 ID 锁 (features.md X37).
+        NSFaceIDUsageDescription: 打开「面容 ID 锁」后，用面容 ID 解锁闻笺，保护录音里的私密内容
         # Asked only after the user turns on on-device transcription (features.md X9).
         # Asked the first time the user records with the phone instead of a card (features.md X18).
         NSMicrophoneUsageDescription: 没有录音卡或录音卡不在身边时，用手机的麦克风录音，保存到本机录音库

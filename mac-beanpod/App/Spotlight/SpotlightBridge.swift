@@ -66,7 +66,9 @@ final class SpotlightBridge {
             try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled, let self, let store = self.store else { return }
             await previous?.value
-            let feed = store.recordings.filter { $0.downloaded && !$0.isDictation }.map(Self.entry)
+            // With the lock on (X37), names and dates only.
+            let titlesOnly = store.lock.enabled
+            let feed = store.recordings.filter { $0.downloaded && !$0.isDictation }.map { Self.entry($0, titlesOnly: titlesOnly) }
             do {
                 _ = try await Task.detached { try await indexer.update(feed) }.value
             } catch {
@@ -75,7 +77,11 @@ final class SpotlightBridge {
         }
     }
 
-    nonisolated static func entry(_ r: Recording) -> SpotlightRecording {
+    nonisolated static func entry(_ r: Recording, titlesOnly: Bool = false) -> SpotlightRecording {
+        if titlesOnly {
+            return SpotlightRecording(id: String(r.id), title: r.displayTitle, startedAt: r.date ?? .distantPast,
+                                      durationSeconds: r.duration > 0 ? r.duration : nil)
+        }
         var lines: [String] = r.sections.flatMap { [$0.heading] + $0.allLines }
         lines += r.todos.map(\.text)
         lines += r.outline.flatMap { [$0.title] + $0.points }

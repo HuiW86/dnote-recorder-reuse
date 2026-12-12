@@ -39,3 +39,19 @@ import Testing
     #expect(SpotlightFeed.target(of: kept.id.uuidString)?.startMs == nil)
     #expect(SpotlightFeed.target(of: "not-a-recording") == nil)
 }
+
+/// features.md X37: with 面容 ID 锁 on, Spotlight gets names and dates only.
+@Test func lockedLibraryGivesSpotlightNamesOnly() {
+    let started = Date(timeIntervalSince1970: 1_765_500_000)
+    let r = Recording(deviceId: nil, source: .phone, cardFileName: nil, cardFileSize: nil, startedAt: started,
+                      durationMs: 1000, audioPath: "a.m4a", audioSha256: "", title: "周会", createdAt: started, updatedAt: started)
+    let t = Transcript(recordingId: r.id, engine: "e", language: "zh-CN", segments: [TranscriptSegment(startMs: 0, text: "秘密")],
+                       createdAt: started)
+    let s = Summary(recordingId: r.id, scene: "meeting", title: "周会", summary: "机密", sections: [], todos: [],
+                    tags: ["内部"], people: [], model: "m", createdAt: started)
+    let feed = SpotlightFeed.recordings([r], transcripts: [t], summaries: [s], titlesOnly: true)
+    #expect(feed.count == 1)
+    #expect(feed[0].title == "周会")
+    #expect(feed[0].synopsis == nil && feed[0].lines.isEmpty && feed[0].keywords.isEmpty && feed[0].summaryLines.isEmpty)
+    #expect(SpotlightContent.entries(for: feed[0]).count == 1)
+}

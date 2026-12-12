@@ -1,4 +1,5 @@
 import AIRoute
+import AppLock
 import Assistant
 import Foundation
 import Observation
@@ -16,6 +17,8 @@ public final class Preferences {
         static let iCloudSync = "revive.icloud.enabled"
         static let iCloudAudio = Preferences.iCloudAudioKey
         static let spotlight = "revive.spotlight"
+        static let appLock = "revive.appLock"
+        static let appLockGrace = "revive.appLock.grace"
         static let onDeviceTranscript = "revive.onDeviceTranscript"
         static let appearance = "revive.appearance"
         static let assistantBaseURL = Preferences.assistantBaseURLKey
@@ -110,6 +113,30 @@ public final class Preferences {
         }
         set {
             withMutation(keyPath: \.spotlightEnabled) { defaults.set(newValue, forKey: Key.spotlight) }
+        }
+    }
+
+    /// 「面容 ID 锁」(features.md X37): the pages ask for the owner at launch and after being away.
+    /// Off by default; the card, syncing and recording never wait for it.
+    public var appLockEnabled: Bool {
+        get {
+            access(keyPath: \.appLockEnabled)
+            return defaults.bool(forKey: Key.appLock)
+        }
+        set {
+            withMutation(keyPath: \.appLockEnabled) { defaults.set(newValue, forKey: Key.appLock) }
+        }
+    }
+
+    /// How long away before 面容 ID is asked again; 1 minute unless chosen.
+    public var appLockGrace: AppLockGrace {
+        get {
+            access(keyPath: \.appLockGrace)
+            return defaults.object(forKey: Key.appLockGrace).flatMap { ($0 as? Int).flatMap(AppLockGrace.init(rawValue:)) }
+                ?? .oneMinute
+        }
+        set {
+            withMutation(keyPath: \.appLockGrace) { defaults.set(newValue.rawValue, forKey: Key.appLockGrace) }
         }
     }
 

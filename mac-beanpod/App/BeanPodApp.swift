@@ -32,6 +32,8 @@ struct BeanPodApp: App {
                     if let ms = target.startMs { store.play(id, at: TimeInterval(ms) / 1000) }
                 }
                 .frame(minWidth: 980, minHeight: 600)
+                // 触控 ID 锁 (features.md X37): the window's pages stay covered until verified.
+                .overlay { if store.lock.isLocked { AppLockCover(gate: store.lock) } }
                 .containerBackground(.clear, for: .window)
         }
         .defaultSize(width: 1180, height: 760)

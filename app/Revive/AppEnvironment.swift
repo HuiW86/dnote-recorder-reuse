@@ -1,5 +1,6 @@
 import Account
 import AIRoute
+import AppLock
 import AppModel
 import CardLink
 import CardService
@@ -189,6 +190,12 @@ final class AppEnvironment {
     /// One line for 设置 → iCloud 同步: the last sync, or why it failed.
     var iCloudStatus: String?
 
+    /// 面容 ID 锁 (features.md X37): whether the pages are covered now. The card, syncing and
+    /// recording go on underneath (CLAUDE.md rule 3).
+    var lockState = AppLockState(enabled: false)
+    /// 面容 ID is being asked for: the lock page's button waits.
+    private(set) var unlocking = false
+
     /// Spotlight (features.md X36): nil while 设置 → 在系统搜索中显示 is off.
     @ObservationIgnored private var spotlight: SpotlightIndexer?
     @ObservationIgnored private var spotlightObservation: LibraryObservation?
@@ -252,6 +259,35 @@ final class AppEnvironment {
         Task { await refreshAccount() }
         startICloudSync()
         startSpotlight()
+        lockState = AppLockState(enabled: preferences.appLockEnabled)
+    }
+
+    // MARK: 面容 ID 锁 (features.md X37)
+
+    func appLeft() { lockState.left(at: Date()) }
+
+    func appReturned() {
+        lockState.returned(at: Date(), enabled: preferences.appLockEnabled, grace: preferences.appLockGrace)
+        if lockState.isLocked { Task { await unlockApp() } }
+    }
+
+    /// Asks for 面容 ID (or the passcode); the pages open once verified. One request at a time.
+    func unlockApp() async {
+        guard lockState.isLocked, !unlocking else { return }
+        unlocking = true
+        defer { unlocking = false }
+        if await DeviceOwnerCheck.verify(reason: "解锁闻笺，查看录音") { lockState.unlock() }
+    }
+
+    /// 设置 → 面容 ID 锁. Both ways ask for the owner first, so someone holding an unlocked phone
+    /// cannot turn it off. Spotlight follows: names only while the lock is on.
+    func setAppLock(_ on: Bool) async {
+        guard on != preferences.appLockEnabled else { return }
+        let reason = on ? "打开面容 ID 锁" : "关闭面容 ID 锁"
+        guard await DeviceOwnerCheck.verify(reason: reason) else { return }
+        preferences.appLockEnabled = on
+        if !on { lockState.turnedOff() }
+        if preferences.spotlightEnabled { refreshSpotlight() }
     }
 
     // MARK: Spotlight (features.md X36)
@@ -267,7 +303,7 @@ final class AppEnvironment {
         })
     }
 
-    private func refreshSpotlight() {
+    func refreshSpotlight() {
         guard let spotlight, let library else { return }
         let previous = spotlightTask
         previous?.cancel()
@@ -276,11 +312,12 @@ final class AppEnvironment {
             guard !Task.isCancelled else { return }
             // One update at a time: the one before finishes first.
             await previous?.value
+            let titlesOnly = self?.preferences.appLockEnabled ?? true
             let result = await Task.detached { () -> Error? in
                 do {
                     let snapshot = try library.snapshotForSync()
                     let feed = SpotlightFeed.recordings(snapshot.recordings, transcripts: snapshot.transcripts,
-                                                        summaries: snapshot.summaries)
+                                                        summaries: snapshot.summaries, titlesOnly: titlesOnly)
                     try await spotlight.update(feed)
                     return nil
                 } catch {

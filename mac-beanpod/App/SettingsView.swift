@@ -1,3 +1,4 @@
+import AppLock
 import Glossary
 import SwiftUI
 
@@ -184,6 +185,8 @@ private struct GeneralPane: View {
                     Toggle("生成纪要时自动更新名称", isOn: $settings.autoTitleOnSummary).labelsHidden().toggleStyle(.switch)
                 }
             }
+
+            AppLockGroup()
 
             SettingsGroup(String(localized: "视频素材")) {
                 VideoKeepSettings().padding(.vertical, 6)
@@ -1079,6 +1082,29 @@ private struct LoginsGroup: View {
             ForEach(list, id: \.self) { platform in
                 SettingRow(icon: "person.crop.circle.badge.checkmark", title: platform) {
                     Button("退出登录") { store.forgetLogin(platform); refresh += 1 }
+                }
+            }
+        }
+    }
+}
+
+/// 通用 → 隐私: 触控 ID 锁 (features.md X37).
+private struct AppLockGroup: View {
+    @Environment(BeanStore.self) private var store
+
+    var body: some View {
+        @Bindable var lock = store.lock
+        SettingsGroup(String(localized: "隐私"), footer: String(localized: "打开后，打开闻笺和离开一段时间再回来时要验证。录音、录音卡和同步照常进行。锁打开时，聚焦搜索里只显示录音名称。")) {
+            SettingRow(icon: "lock", title: String(localized: "锁住闻笺"), detail: DeviceOwnerCheck.unlockTitle) {
+                Toggle("锁住闻笺", isOn: Binding(get: { lock.enabled }, set: { lock.setEnabled($0) }))
+                    .labelsHidden().toggleStyle(.switch)
+            }
+            if lock.enabled {
+                SettingRow(icon: "timer", title: String(localized: "离开多久后要验证")) {
+                    Picker("离开多久后要验证", selection: $lock.grace) {
+                        ForEach(AppLockGrace.allCases) { Text($0.title).tag($0) }
+                    }
+                    .labelsHidden().fixedSize()
                 }
             }
         }
