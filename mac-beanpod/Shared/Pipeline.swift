@@ -98,6 +98,11 @@ extension BeanStore {
                         // 纪要已经存好：先告诉用户，再单独润色文字稿（不再挂在「整理中」底下）
                         self.announceDone(next)
                         await self.polishTranscript(next)
+                        // 长录音（10 分钟以上）接着分章节，和 iPhone 一样；失败了不打扰，纪要页上可以再点
+                        if let r = self.recordings.first(where: { $0.id == next }), Chapters.makesAutomatically(r),
+                           let by = r.analyzedBy, by != "关键词规则", by != "—" {
+                            await self.chapterRecording(next, quietly: true)
+                        }
                     }
                     self.retranscribing.remove(next)
                     self.transcriptionRoutes[next] = nil
@@ -640,6 +645,44 @@ extension BeanStore {
         }
     }
 
+    /// 章节速览（闻笺 X27，#237）：纪要页上点「生成章节」「重新分章」。只发文字稿的文字，不发音频。
+    func makeChapters(_ id: UInt32) {
+        guard analysisAvailable, !chaptering.contains(id) else { return }
+        Task {
+            await chapterRecording(id, quietly: false)
+            if worker == nil { await LocalLLM.shared.stop() }
+        }
+    }
+
+    /// Asks the analysis model for chapters with ChapterRules (the iPhone's prompt) and keeps them
+    /// with the fingerprint of the transcript they were made from. `quietly`: after the notes of a
+    /// long recording, a failure only goes to the log.
+    func chapterRecording(_ id: UInt32, quietly: Bool) async {
+        guard !chaptering.contains(id), let r = recordings.first(where: { $0.id == id }), r.segments.count > 1 else { return }
+        let segments = r.segments
+        let lines = segments.map(\.text)
+        guard ChapterRules.hasText(lines) else { return }
+        chaptering.insert(id)
+        defer { chaptering.remove(id) }
+        let user = ChapterRules.userMessage(lines)
+        do {
+            let reply = try await withLLM { config in
+                try await Analyzer.chat(config, system: ChapterRules.systemPrompt, user: user, json: true)
+            }
+            let chapters = Chapters.make(ChapterRules.parse(reply, lineCount: lines.count), segments: segments)
+            guard !chapters.isEmpty else { throw AnalyzerError.badReply(String(localized: "没有读出章节")) }
+            // The transcript may have changed while waiting: keep these only for the one they came from.
+            guard let j = index(id), recordings[j].segments.map(\.text) == lines else { return }
+            recordings[j].chapters = chapters
+            recordings[j].chaptersFor = Chapters.fingerprint(segments)
+            saveLibrary()
+            if !quietly { toast("list.bullet.rectangle", String(localized: "分成了 \(chapters.count) 章")) }
+        } catch {
+            addLog("「\(r.displayTitle)」没分出章节：\(error.localizedDescription)")
+            if !quietly { notice = String(localized: "没分出章节：\(error.localizedDescription)") }
+        }
+    }
+
     /// 每周回顾（闻笺 X34）的一段文字：只发这周录音的名称、摘要、决定和待办。
     func writeWeeklyParagraph(_ material: String) async throws -> String {
         defer { if worker == nil { Task { await LocalLLM.shared.stop() } } }
@@ -714,6 +757,13 @@ extension BeanStore {
                 md += String(repeating: "#", count: level + 1) + " \(SummaryMarkup.plain(part.heading))\n\n"
                 if !part.items.isEmpty { md += part.items.map { "- \($0)" }.joined(separator: "\n") + "\n\n" }
             }
+        }
+        let chapters = r.currentChapters
+        if !chapters.isEmpty {
+            md += "## " + String(localized: "章节") + "\n\n" + chapters.map { chapter in
+                let head = "- **\(clock(chapter.start))** \(chapter.title)"
+                return chapter.summary.isEmpty ? head : head + "：\(chapter.summary)"
+            }.joined(separator: "\n") + "\n\n"
         }
         if !r.todos.isEmpty { md += "## " + String(localized: "待办") + "\n\n" + r.todos.map { "- [\($0.done ? "x" : " ")] \(SummaryMarkup.todoMarkdown($0.text))" }.joined(separator: "\n") + "\n\n" }
         if !r.segments.isEmpty {

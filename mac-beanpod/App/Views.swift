@@ -2177,6 +2177,7 @@ struct NotesView: View {
                     Text(MarkdownView.inline(summary)).font(.system(size: 14)).foregroundStyle(Theme.warm700).textSelection(.enabled).lineSpacing(5)
                 }
             }
+            ChaptersCard(recording: recording)
             // 多级纪要：栏目 → 子主题 → 细分要点，子主题可以收起（AnalysisLive.swift）
             ForEach(Array(recording.sections.enumerated()), id: \.offset) { _, section in
                 NoteSectionCard(section: section)

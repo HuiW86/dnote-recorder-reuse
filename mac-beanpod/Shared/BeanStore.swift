@@ -106,6 +106,8 @@ final class BeanStore {
     var translating: [UInt32: Double] = [:]
     /// 正在做英语学习整理的录音（Study.swift）
     var studying: Set<UInt32> = []
+    /// 正在分章节的录音（Chapters.swift）
+    var chaptering: Set<UInt32> = []
 
     /// 用户刚手动改了一个词，问他要不要全部替换并记住。
     var pendingFix: PendingFix?

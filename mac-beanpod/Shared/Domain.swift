@@ -452,6 +452,9 @@ nonisolated struct Recording: Identifiable, Equatable, Codable {
     var summary: String?
     var sections: [NoteSection] = []
     var outline: [OutlineItem] = []
+    /// 章节速览（Chapters.swift）和它们是照哪一版文字稿分的。
+    var chapters: [Chapter] = []
+    var chaptersFor: String?
 
     var hasSpokenContent: Bool { !(transcript ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
@@ -594,7 +597,7 @@ nonisolated struct Recording: Identifiable, Equatable, Codable {
 
     private enum CodingKeys: String, CodingKey {
         case id, systemSpeechDraft, size, date, duration, title, titleEdited, tagsEdited, downloaded, onDevice, transcript, segments, transcribedBy, speakers, rewrites
-        case scene, sceneLocked, summary, sections, outline, todos, tags, people, analyzedBy, starred, origin, source, cardRecording, project, translation, textOnly, marks, videos, typedInto, studyMode, study
+        case scene, sceneLocked, summary, sections, outline, todos, tags, people, analyzedBy, starred, origin, source, cardRecording, project, translation, textOnly, marks, videos, typedInto, studyMode, study, chapters, chaptersFor
     }
 
     /// 每个字段都容错读取：以后加字段，旧的记录文件照样能打开。
@@ -636,6 +639,8 @@ nonisolated struct Recording: Identifiable, Equatable, Codable {
         typedInto = try? c.decodeIfPresent(String.self, forKey: .typedInto)
         studyMode = (try? c.decodeIfPresent(Bool.self, forKey: .studyMode)) ?? false
         study = try? c.decodeIfPresent(Study.self, forKey: .study)
+        chapters = (try? c.decodeIfPresent([Chapter].self, forKey: .chapters)) ?? []
+        chaptersFor = try? c.decodeIfPresent(String.self, forKey: .chaptersFor)
     }
 }
 
