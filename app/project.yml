@@ -55,7 +55,9 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: com.huiw86.revive.recording
             CFBundleURLSchemes: [wenjian]
-        UIBackgroundModes: [bluetooth-central, audio]
+        # remote-notification: iCloud sync (features.md X31) is told of another device's changes by a
+        # silent push, only while 设置 → iCloud 同步 is on.
+        UIBackgroundModes: [bluetooth-central, audio, remote-notification]
         # Local updates only, no push (features.md X25).
         NSSupportsLiveActivities: true
         LSSupportsOpeningDocumentsInPlace: false
@@ -71,6 +73,14 @@ targets:
         # Export compliance answered in App Store Connect for 0.1.0 (1): standard algorithms only
         # (ChaCha20 to read the card's own audio), not distributed in France; skips the question on later uploads.
         ITSAppUsesNonExemptEncryption: false
+    # iCloud sync (features.md X31, ADR-017): the private database of the user's own iCloud, in the
+    # container the Mac build (mac-beanpod) shares. Automatic signing registers the container.
+    entitlements:
+      path: Revive/Revive.entitlements
+      properties:
+        com.apple.developer.icloud-container-identifiers: [iCloud.com.huiw86.revive]
+        com.apple.developer.icloud-services: [CloudKit]
+        aps-environment: development
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.huiw86.revive

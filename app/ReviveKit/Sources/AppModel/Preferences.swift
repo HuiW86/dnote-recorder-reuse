@@ -13,6 +13,8 @@ public final class Preferences {
         static let currentDevice = "revive.currentDevice"
         static let usesWithoutCard = "revive.usesWithoutCard"
         static let syncNotifications = "revive.syncNotifications"
+        static let iCloudSync = "revive.icloud.enabled"
+        static let iCloudAudio = Preferences.iCloudAudioKey
         static let onDeviceTranscript = "revive.onDeviceTranscript"
         static let appearance = "revive.appearance"
         static let assistantBaseURL = Preferences.assistantBaseURLKey
@@ -33,6 +35,8 @@ public final class Preferences {
         static func deleteAfterSync(_ id: UUID) -> String { "revive.deleteAfterSync.\(id.uuidString)" }
     }
 
+    /// 「同步音频」, read by the iCloud layer off the main actor (features.md X31).
+    public nonisolated static let iCloudAudioKey = "revive.icloud.audio"
     /// UserDefaults keys of the AI service, for reading it off the main actor.
     public nonisolated static let assistantBaseURLKey = "revive.assistant.baseURL"
     public nonisolated static let assistantModelKey = "revive.assistant.model"
@@ -80,6 +84,29 @@ public final class Preferences {
         }
         set {
             withMutation(keyPath: \.syncNotificationsEnabled) { defaults.set(newValue, forKey: Key.syncNotifications) }
+        }
+    }
+
+    /// 「iCloud 同步」(features.md X31, ADR-017): this phone's library and the Mac's through the
+    /// user's own iCloud. Off by default; nothing about the card depends on it.
+    public var iCloudSyncEnabled: Bool {
+        get {
+            access(keyPath: \.iCloudSyncEnabled)
+            return defaults.bool(forKey: Key.iCloudSync)
+        }
+        set {
+            withMutation(keyPath: \.iCloudSyncEnabled) { defaults.set(newValue, forKey: Key.iCloudSync) }
+        }
+    }
+
+    /// 「同步音频」: audio goes to iCloud too, not only text. On unless turned off.
+    public var iCloudSyncAudio: Bool {
+        get {
+            access(keyPath: \.iCloudSyncAudio)
+            return defaults.object(forKey: Key.iCloudAudio) as? Bool ?? true
+        }
+        set {
+            withMutation(keyPath: \.iCloudSyncAudio) { defaults.set(newValue, forKey: Key.iCloudAudio) }
         }
     }
 

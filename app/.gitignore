@@ -3,6 +3,7 @@
 Revive/Info.plist
 ReviveMac/Info.plist
 ReviveWidgets/Info.plist
+Revive/Revive.entitlements
 build/
 DerivedData/
 ReviveKit/.build/
