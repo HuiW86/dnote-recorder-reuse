@@ -101,6 +101,10 @@ private struct RecordingDetailContent: View {
     /// run once it has gone (a share sheet cannot open over another sheet).
     @State private var clipStart: ClipStart?
     @State private var afterClip: (() -> Void)?
+    /// 发言人改名 and 保存为说话人 (features.md X38): which speaker of this recording.
+    @State private var renamingSpeaker: Int?
+    @State private var speakerNameText = ""
+    @State private var keepingSpeaker: SpeakerNumber?
 
     var body: some View {
         withSheets(withUpdates(withAlerts(page.toolbar { toolbarContent })))
@@ -154,9 +158,22 @@ private struct RecordingDetailContent: View {
         }
     }
 
-    /// 修改这一句, 新建文件夹, 重命名.
+    /// 修改这一句, 新建文件夹, 重命名, 发言人改名.
     private func withAlerts(_ view: some View) -> some View {
         view
+            .alert("发言人改名", isPresented: Binding(get: { renamingSpeaker != nil }, set: { if !$0 { renamingSpeaker = nil } })) {
+                TextField("名字", text: $speakerNameText)
+                Button("保存") { if let speaker = renamingSpeaker { model.renameSpeaker(speaker, to: speakerNameText) } }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("只改这条录音。要以后自动认出，选「保存为说话人」。留空恢复为「发言人 N」。")
+            }
+            .sheet(item: $keepingSpeaker) { target in
+                NewSpeakerSheet(canBeMe: !model.voiceprintPeople.contains { $0.isMe }, problem: nil) { name, isMe, consented in
+                    model.keepVoice(of: target.number, person: nil, newName: name, isMe: isMe, consented: consented)
+                    return true
+                }
+            }
             .alert("修改这一句", isPresented: Binding(get: { editingLine != nil }, set: { if !$0 { editingLine = nil } })) {
                 TextField("文字", text: $lineText, axis: .vertical)
                 Button("保存") { if let index = editingLine { model.editLine(index, to: lineText) } }
@@ -803,6 +820,12 @@ private struct TranscriptLineID: Hashable {
     let index: Int
 }
 
+/// The speaker 「保存为说话人 → 新的说话人」 is for (features.md X38).
+private struct SpeakerNumber: Identifiable {
+    let number: Int
+    var id: Int { number }
+}
+
 extension RecordingDetailContent {
     /// 改写和提问 (features.md X15, G3): the user's own AI service, on this recording's text.
     @ViewBuilder fileprivate var rewriteSection: some View {
@@ -1194,8 +1217,67 @@ extension RecordingDetailContent {
     private func speakerHeader(_ segments: [TranscriptSegment], at index: Int, tentative: Set<Int>) -> String? {
         guard let speaker = segments[index].speaker,
               index == 0 || segments[index - 1].speaker != speaker else { return nil }
-        let name = model.speakerName(speaker)
-        return tentative.contains(speaker) ? name + "（待确认）" : name
+        let name = model.speakerName(speaker) + speakerMatchNote(speaker)
+        return tentative.contains(speaker) && model.speakerMatch(speaker) == nil ? name + "（待确认）" : name
+    }
+
+    /// 「（自动认出）」 or 「（可能是 X？）」 after a name matched by voiceprint (features.md X38).
+    private func speakerMatchNote(_ speaker: Int) -> String {
+        guard let match = model.speakerMatch(speaker) else { return "" }
+        switch match.matchKind {
+        case .auto: return "（自动认出）"
+        case .suggested: return "（可能是\(match.name ?? "")？）"
+        case .confirmed, .named: return ""
+        }
+    }
+
+    /// One menu per speaker: confirm or undo a match, rename here, or keep the voice as someone
+    /// in 「说话人管理」 (features.md X38, like 讯飞听见's 保存为说话人).
+    @ViewBuilder private var speakerMenus: some View {
+        let numbers = Set(model.transcript?.segments.compactMap(\.speaker) ?? []).sorted()
+        if !numbers.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                ForEach(numbers, id: \.self) { speaker in
+                    Menu(model.speakerName(speaker) + speakerMatchNote(speaker)) {
+                        speakerActions(speaker)
+                    }
+                    .font(.caption)
+                    .buttonStyle(.bordered)
+                }
+                }
+            }
+            .disabled(model.isKeepingVoice)
+        }
+    }
+
+    @ViewBuilder private func speakerActions(_ speaker: Int) -> some View {
+        if let match = model.speakerMatch(speaker) {
+            switch match.matchKind {
+            case .suggested:
+                Button("是\(match.name ?? "")", systemImage: "checkmark") { model.confirmSpeaker(speaker) }
+                Button("不是", systemImage: "xmark") { model.rejectSpeaker(speaker) }
+            case .auto:
+                Button("认对了", systemImage: "checkmark") { model.confirmSpeaker(speaker) }
+                Button("认错了", systemImage: "xmark") { model.rejectSpeaker(speaker) }
+            case .confirmed, .named:
+                EmptyView()
+            }
+        }
+        Button("改名…", systemImage: "pencil") {
+            speakerNameText = model.speakerRows.first { $0.speaker == speaker }?.shownName ?? ""
+            renamingSpeaker = speaker
+        }
+        if model.voiceprintsEnabled {
+            Menu("保存为说话人", systemImage: "person.wave.2") {
+                ForEach(model.voiceprintPeople) { person in
+                    Button(person.isMe ? "\(person.name)（我）" : person.name) {
+                        model.keepVoice(of: speaker, person: person.id)
+                    }
+                }
+                Button("新的说话人…", systemImage: "person.badge.plus") { keepingSpeaker = SpeakerNumber(number: speaker) }
+            }
+        }
     }
 
     /// 区分发言人 or its progress, and 发言占比 once the speakers are on the transcript.
@@ -1206,12 +1288,20 @@ extension RecordingDetailContent {
                 Text("正在本机区分发言人").font(.subheadline).foregroundStyle(Theme.inkMuted)
             }
         } else if model.canLabelSpeakers {
-            Button(model.hasSpeakers ? "重新区分发言人" : "区分发言人", systemImage: "person.2") {
+            Button(model.hasSpeakers ? (model.voiceprintsEnabled ? "重新识别说话人" : "重新区分发言人") : "区分发言人",
+                   systemImage: "person.2") {
                 model.labelSpeakers()
             }
             .font(.subheadline)
         }
         if model.hasSpeakers, !model.isLabellingSpeakers {
+            speakerMenus
+            if model.isKeepingVoice {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("正在本机保存声纹").font(.subheadline).foregroundStyle(Theme.inkMuted)
+                }
+            }
             let shares = model.speakerShares
             if shares.count > 1 {
                 Text("发言占比：" + shares.map { "\($0.name) \($0.percent)%" }.joined(separator: "，"))

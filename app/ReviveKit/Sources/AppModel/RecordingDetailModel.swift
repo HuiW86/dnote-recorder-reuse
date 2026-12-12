@@ -106,6 +106,7 @@ public final class RecordingDetailModel {
         self.jobs = jobs
         self.diagnostics = diagnostics
         transcript = try? library.transcript(recordingId: recordingId)
+        speakerRows = (try? library.recordingSpeakers(recordingId: recordingId)) ?? []
         summary = try? library.summary(recordingId: recordingId)
         wordList = try? library.wordList(recordingId: recordingId)
         chapterList = try? library.chapterList(recordingId: recordingId)
@@ -661,8 +662,102 @@ public final class RecordingDetailModel {
     /// The transcript has speakers on it.
     public var hasSpeakers: Bool { transcript?.segments.contains { $0.speaker != nil } ?? false }
 
-    /// 「发言人 1」 for speaker 0, and so on.
-    public func speakerName(_ speaker: Int) -> String { "发言人 \(speaker + 1)" }
+    /// Who the numbered speakers are (features.md X38, ADR-018): names typed, chosen or matched
+    /// by voiceprint.
+    public private(set) var speakerRows: [RecordingSpeaker] = []
+
+    /// The speaker's name, or 「发言人 N」 (N = speaker + 1) while there is none.
+    public func speakerName(_ speaker: Int) -> String {
+        speakerRows.first { $0.speaker == speaker }?.shownName ?? "发言人 \(speaker + 1)"
+    }
+
+    /// How the name was found, for 「自动认出」 and 「可能是 X？」; nil for none or a typed name.
+    public func speakerMatch(_ speaker: Int) -> RecordingSpeaker? {
+        speakerRows.first { $0.speaker == speaker && $0.voiceprintId != nil }
+    }
+
+    /// Everyone in 「说话人管理」, for choosing who a speaker is.
+    public var voiceprintPeople: [Voiceprint] { (try? library.voiceprints()) ?? [] }
+
+    /// 「声纹认人」 is on (features.md X38).
+    public var voiceprintsEnabled: Bool { preferences?.voiceprintsEnabled == true }
+
+    private func reloadSpeakers() {
+        speakerRows = (try? library.recordingSpeakers(recordingId: recordingId)) ?? []
+    }
+
+    /// 「是 X」, or keeping 「自动认出」.
+    public func confirmSpeaker(_ speaker: Int) {
+        perform("确认发言人") { try library.confirmSpeaker(recordingId: recordingId, speaker: speaker) }
+    }
+
+    /// 「不是 X」, or undoing 「自动认出」: back to 「发言人 N」.
+    public func rejectSpeaker(_ speaker: Int) {
+        perform("撤销认人") { try library.rejectSpeakerMatch(recordingId: recordingId, speaker: speaker) }
+    }
+
+    /// 「改名」 in this recording only; an empty name goes back to 「发言人 N」.
+    public func renameSpeaker(_ speaker: Int, to name: String) {
+        perform("发言人改名") { try library.nameSpeaker(recordingId: recordingId, speaker: speaker, name: name) }
+    }
+
+    /// Picks someone from 「说话人管理」 for this speaker, without keeping a new sample.
+    public func chooseSpeaker(_ speaker: Int, person: UUID) {
+        perform("选择说话人") {
+            try library.nameSpeaker(recordingId: recordingId, speaker: speaker, name: "", voiceprintId: person)
+        }
+    }
+
+    private func perform(_ what: String, _ change: () throws -> Void) {
+        do {
+            try change()
+        } catch {
+            diagnostics?.add("voice", "\(what): \(error)")
+            toast = Toast("没能保存，请重试")
+        }
+        reloadSpeakers()
+    }
+
+    /// A voiceprint is being kept from this recording.
+    public private(set) var isKeepingVoice = false
+
+    /// 「保存为说话人」 (features.md X38, like 讯飞听见): keeps this speaker's voice in this recording
+    /// as a sample of `person`, or of a new person named `newName` (someone other than the user
+    /// needs `consented`). Nothing leaves the device.
+    public func keepVoice(of speaker: Int, person: UUID?, newName: String = "", isMe: Bool = false,
+                          consented: Bool = false) {
+        guard let recording, !isKeepingVoice else { return }
+        let target: UUID
+        do {
+            target = try person ?? library.addVoiceprint(name: newName, isMe: isMe, consented: consented).id
+        } catch VoiceprintError.consentRequired {
+            toast = Toast("要先确认对方同意保存声纹")
+            return
+        } catch VoiceprintError.meExists {
+            toast = Toast("已经有「我」的声纹，可以选它再补一份")
+            return
+        } catch VoiceprintError.emptyName {
+            toast = Toast("先填名字")
+            return
+        } catch {
+            toast = Toast("没能保存，请重试")
+            return
+        }
+        isKeepingVoice = true
+        Task {
+            defer { isKeepingVoice = false }
+            do {
+                let speechMs = try await SpeakerRecognizer.keep(speaker: speaker, of: recording, as: target, library: library)
+                toast = Toast(speechMs < SpeakerAligner.steadySpeechMs
+                    ? "已保存。这段发言不到 30 秒，可能认不准，以后可以再补几段"
+                    : "已保存声纹，以后的录音会自动认出")
+            } catch {
+                diagnostics?.add("voice", String(describing: error))
+                toast = Toast(Self.text(for: error as? DiarizationError))
+            }
+            reloadSpeakers()
+        }
+    }
 
     /// Speakers with too little speech for a steady label (「待确认」, ADR-016 decision 5).
     public var tentativeSpeakers: Set<Int> {
@@ -692,8 +787,10 @@ public final class RecordingDetailModel {
         Task {
             defer { isLabellingSpeakers = false }
             do {
-                let result = try await SpeakerDiarizer.label(recording, library: library)
+                let result = try await SpeakerDiarizer.label(recording, library: library,
+                                                             recognizeVoices: voiceprintsEnabled)
                 transcript = try library.transcript(recordingId: recordingId)
+                reloadSpeakers()
                 if byHand {
                     if result == nil {
                         toast = Toast("区分期间文字稿有改动，请再点一次「区分发言人」")
