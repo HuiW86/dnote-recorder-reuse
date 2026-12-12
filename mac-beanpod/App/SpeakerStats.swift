@@ -1,5 +1,4 @@
 import Foundation
-import Library
 import Transcription
 
 /// One speaker's talk time and share of all speech, for the transcript page (features.md X30, #237).
@@ -21,7 +20,7 @@ extension Recording {
     /// next one starts, the last until the end; percents are whole and add up to 100). Only
     /// speakers who said something, and empty unless at least two did.
     var speakerStats: [SpeakerStat] {
-        let lines = segments.map { TranscriptSegment(startMs: Int(($0.start * 1000).rounded()), text: "", speaker: $0.speaker) }
+        let lines = transcriptLines(clean: false)
         let spoken = SpeakerAligner.speakingMs(lines, durationMs: Int((duration * 1000).rounded()))
         let shares = SpeakerAligner.shares(spoken)
         let stats = spoken.indices.filter { spoken[$0] > 0 }.map { n in
