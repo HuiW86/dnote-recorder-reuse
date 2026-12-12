@@ -117,8 +117,13 @@ struct AIPathTests {
             quotes: ["先上再说"], model: "stand-in", createdAt: created, id: made.id))
 
         let transcript = try decoder.decode(RemoteTranscript.self, from: Data(#"{"recording_id":"0c1d2e3f-0000-4000-8000-0000000000aa","language":"zh","segments":[{"start_ms":1500,"end_ms":3000,"speaker":null,"text":"开始吧"},{"start_ms":0,"end_ms":1500,"speaker":"S1","text":"大家好"}],"speakers":{},"asr_provider":"stand-in","created_at":"2026-11-27T15:00:00+00:00","updated_at":"2026-11-27T15:00:00+00:00"}"#.utf8))
-        #expect(AccountAI.segments(transcript) == [TranscriptSegment(startMs: 0, text: "大家好"),
+        #expect(AccountAI.segments(transcript) == [TranscriptSegment(startMs: 0, text: "大家好", speaker: 0),
                                                    TranscriptSegment(startMs: 1_500, text: "开始吧")])
+        // The cloud engine's labels become 「发言人 N」 by first appearance in time, whatever they
+        // are called; the names given on the server are not carried over (#223).
+        let diarized = try decoder.decode(RemoteTranscript.self, from: Data(#"{"language":"zh","segments":[{"start_ms":3000,"end_ms":4000,"speaker":"spk_7","text":"三"},{"start_ms":0,"end_ms":1000,"speaker":"spk_2","text":"一"},{"start_ms":1000,"end_ms":2000,"speaker":"spk_7","text":"二"},{"start_ms":4000,"end_ms":5000,"speaker":" spk_2 ","text":"四"},{"start_ms":5000,"end_ms":6000,"speaker":"","text":"五"}],"speakers":{"spk_2":"张三"},"asr_provider":"x"}"#.utf8))
+        #expect(AccountAI.segments(diarized).map(\.speaker) == [0, 1, 1, 0, nil])
+        #expect(AccountAI.segments(diarized).map(\.text) == ["一", "二", "三", "四", "五"])
 
         #expect(AccountAI.contentType(audioPath: "audio/x.ogg") == "audio/ogg")
         #expect(AccountAI.contentType(audioPath: "audio/x.M4A") == "audio/mp4")

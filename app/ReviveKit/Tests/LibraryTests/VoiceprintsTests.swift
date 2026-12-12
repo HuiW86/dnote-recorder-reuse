@@ -122,6 +122,52 @@ struct VoiceprintsTests {
         }
     }
 
+    /// A new transcript numbers its speakers afresh (e.g. a cloud engine's labels, #223): the
+    /// names given to the old numbers must not land on other voices. The first one keeps rows
+    /// written before it (none in practice; the order in tests and demo data).
+    @Test func newTranscriptDropsTheOldSpeakerNames() throws {
+        let (lib, root) = try makeLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let rec = try recording(lib)
+        func transcript(_ speakers: [Int?], text: String = "句", step: Int = 1_000) -> Transcript {
+            Transcript(recordingId: rec.id, engine: "account", language: "zh-CN",
+                       segments: speakers.enumerated().map { TranscriptSegment(startMs: $0.offset * step, text: text,
+                                                                                speaker: $0.element) },
+                       createdAt: now)
+        }
+        try lib.nameSpeaker(recordingId: rec.id, speaker: 0, name: "客户")
+        try lib.saveTranscript(transcript([0, 1]))
+        #expect(try lib.recordingSpeakers(recordingId: rec.id).map(\.name) == ["客户"])
+        #expect(try lib.transcript(recordingId: rec.id)?.segments.map(\.speaker) == [0, 1])
+
+        // Stored again with the same starts and speakers, or only the words changed: same voices.
+        try lib.saveTranscript(transcript([0, 1]))
+        #expect(try lib.recordingSpeakers(recordingId: rec.id).map(\.name) == ["客户"])
+        #expect(try lib.storeTranscript(transcript([0, 1], text: "改"),
+                                        ifStill: try lib.transcript(recordingId: rec.id)) != nil)
+        #expect(try lib.recordingSpeakers(recordingId: rec.id).map(\.name) == ["客户"])
+
+        // Same speakers but other line starts, or the speakers gone: the grouping is not the same.
+        try lib.saveTranscript(transcript([0, 1], step: 1_500))
+        #expect(try lib.recordingSpeakers(recordingId: rec.id).isEmpty)
+        try lib.nameSpeaker(recordingId: rec.id, speaker: 0, name: "客户")
+        try lib.saveTranscript(transcript([nil, nil], step: 1_500))
+        #expect(try lib.recordingSpeakers(recordingId: rec.id).isEmpty)
+
+        // The same lines from another device keep the names; a regrouped text there drops them.
+        try lib.saveTranscript(transcript([0, 1]))
+        try lib.nameSpeaker(recordingId: rec.id, speaker: 0, name: "客户")
+        try lib.replaceTranscriptFromOtherDevice(transcript([0, 1], text: "另一台"))
+        #expect(try lib.recordingSpeakers(recordingId: rec.id).map(\.name) == ["客户"])
+        try lib.replaceTranscriptFromOtherDevice(transcript([1, 0]))
+        #expect(try lib.recordingSpeakers(recordingId: rec.id).isEmpty)
+        try lib.nameSpeaker(recordingId: rec.id, speaker: 0, name: "客户")
+
+        try lib.saveTranscript(transcript([1, 0, nil]))
+        #expect(try lib.recordingSpeakers(recordingId: rec.id).isEmpty)
+        #expect(try lib.transcript(recordingId: rec.id)?.segments.map(\.speaker) == [1, 0, nil])
+    }
+
     /// 「其他录音里同一个人也改」 (X30): never by number or an unconfirmed voice match.
     @Test func renameScopeNeedsAConfirmedIdentity() throws {
         let (lib, root) = try makeLibrary()

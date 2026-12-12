@@ -207,10 +207,13 @@ public final class AutoProcessor {
         }
     }
 
-    /// 转写后区分发言人 (X30), when turned on and the models are on this device. Logged only.
+    /// 转写后区分发言人 (X30), when turned on and the models are on this device, and the engine
+    /// (the 闻笺 account's cloud) did not already tell the voices apart. Logged only.
     private func labelSpeakers(_ recording: Recording) async {
         guard preferences.speakerLabelsEnabled, recording.hasAudio, SpeakerDiarizer.isSupportedSystem,
-              SpeakerModels.arePresent() else { return }
+              SpeakerModels.arePresent(),
+              (try? library.transcript(recordingId: recording.id))?.segments.contains(where: { $0.speaker != nil }) != true
+        else { return }
         do {
             let diagnostics = diagnostics
             let result = try await SpeakerDiarizer.label(recording, library: library,

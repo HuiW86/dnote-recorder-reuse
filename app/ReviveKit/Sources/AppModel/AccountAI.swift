@@ -143,10 +143,22 @@ public enum AccountAI {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
-    /// The server's lines as the library keeps them: start and text (names of speakers stay on
-    /// the server).
+    /// The server's lines as the library keeps them: start, text and, when the cloud engine told
+    /// the voices apart, its speaker (X30). The engine's labels ("S1", "spk_0", ...) become the
+    /// library's numbers by first appearance, so the first voice heard is 「发言人 1」; a line
+    /// without a label keeps none, and a transcript without labels reads as before. Names the
+    /// user gave on the server stay there: who a voice is is never carried over or guessed.
     static func segments(_ remote: RemoteTranscript) -> [TranscriptSegment] {
-        remote.segments.sorted { $0.startMs < $1.startMs }.map { TranscriptSegment(startMs: $0.startMs, text: $0.text) }
+        var numbers: [String: Int] = [:]
+        return remote.segments.sorted { $0.startMs < $1.startMs }.map { line in
+            let label = line.speaker?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let speaker = label.flatMap { $0.isEmpty ? nil : $0 }.map { label in
+                if let known = numbers[label] { return known }
+                numbers[label] = numbers.count
+                return numbers.count - 1
+            }
+            return TranscriptSegment(startMs: line.startMs, text: line.text, speaker: speaker)
+        }
     }
 
     private static func section(_ remote: RemoteSummary.Section) -> SummarySection {

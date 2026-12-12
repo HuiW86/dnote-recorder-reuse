@@ -603,6 +603,8 @@ public final class RecordingDetailModel {
                 }
                 transcript = stored
                 reloadReviewFlags()
+                // The old speaker names went with the old transcript.
+                reloadSpeakers()
                 succeeded = true
                 autoCheckTerms(stored)
                 autoLabelSpeakers()
@@ -825,9 +827,11 @@ public final class RecordingDetailModel {
         return shares.enumerated().map { (name: speakerName($0.offset), percent: $0.element) }
     }
 
-    /// After a transcription, when 「转写后区分发言人」 is on and the models are here. Silent.
+    /// After a transcription, when 「转写后区分发言人」 is on and the models are here, unless the
+    /// engine (the 闻笺 account's cloud) already told the voices apart; 「区分发言人」 by hand still
+    /// redoes them on this device. Silent.
     private func autoLabelSpeakers() {
-        guard preferences?.speakerLabelsEnabled == true, canLabelSpeakers else { return }
+        guard preferences?.speakerLabelsEnabled == true, canLabelSpeakers, !hasSpeakers else { return }
         labelSpeakers(byHand: false)
     }
 

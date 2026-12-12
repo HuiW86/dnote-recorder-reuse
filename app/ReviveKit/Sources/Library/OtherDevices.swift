@@ -104,6 +104,8 @@ extension RecordingLibrary {
                 transcript.generation = (previous?.generation ?? 0) + 1
             }
             try transcript.save(db)
+            // Speaker names are not synced: the ones given here must not land on other voices.
+            try Self.dropSpeakerNamesIfRegrouped(db, from: previous, to: transcript)
             return try Transcript.fetchOne(db, key: transcript.recordingId)
         }
     }
