@@ -45,6 +45,7 @@ struct RecordStage: View {
                         .frame(height: 120)
                         .padding(.top, 4)
                     caption
+                    points
                     Spacer(minLength: 12)
                 }
                 controls
@@ -54,6 +55,34 @@ struct RecordStage: View {
         }
         .environment(\.colorScheme, .dark)
         .foregroundStyle(Theme.paper)
+        // 闻笺 X33: bring the points so far up to date every few minutes while text arrives.
+        .task {
+            while !Task.isCancelled {
+                store.refreshLivePointsIfDue()
+                try? await Task.sleep(for: .seconds(20))
+            }
+        }
+    }
+
+    /// 到目前为止的要点（闻笺 X33）：只在舞台上看，录完的纪要照常从整段文字稿整理。
+    @ViewBuilder private var points: some View {
+        if !store.livePoints.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Text("到目前为止").font(.callout.weight(.semibold))
+                    if let at = store.livePointsAt {
+                        Text(at, style: .relative).font(.caption).foregroundStyle(Theme.paper.opacity(0.45))
+                    }
+                }
+                ForEach(Array(store.livePoints.enumerated()), id: \.offset) { _, point in
+                    Text("• " + point).font(.body).foregroundStyle(Theme.paper.opacity(0.8)).lineLimit(2)
+                }
+            }
+            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 14)
+            .transition(.opacity)
+        }
     }
 
     private var top: some View {

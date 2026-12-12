@@ -196,6 +196,9 @@ private struct GeneralPane: View {
                 SettingRow(icon: "captions.bubble", title: String(localized: "边录边出字"), detail: String(localized: "录音时在舞台上实时显示文字。")) {
                     Toggle("边录边出字", isOn: $settings.liveTranscribe).labelsHidden().toggleStyle(.switch)
                 }
+                SettingRow(icon: "list.bullet.rectangle", title: String(localized: "边录边总结"), detail: String(localized: "边录边出字时，每隔约 3 分钟用云端分析模型更新「到目前为止」的要点，只在录音舞台上显示；录完的纪要照常从整段文字稿整理。没有云端模型或断网时不出要点，录音不受影响。")) {
+                    Toggle("边录边总结", isOn: $settings.livePoints).labelsHidden().toggleStyle(.switch)
+                }
                 SettingRow(icon: "doc.on.clipboard", title: String(localized: "识别剪贴板里的视频链接"), detail: String(localized: "复制了抖音、B 站、YouTube 这些链接，切回闻笺时提示一键导入。只看链接，不存剪贴板内容。")) {
                     Toggle("识别剪贴板里的视频链接", isOn: $settings.watchClipboard).labelsHidden().toggleStyle(.switch)
                 }

@@ -75,6 +75,11 @@ final class BeanStore {
     // 实时转写
     var liveActive = false
     var liveSegments: [Segment] = []
+    /// 边录边总结（闻笺 X33）：到目前为止的要点，只在录音舞台上显示，不进纪要。
+    var livePoints: [String] = []
+    var livePointsAt: Date?
+    var livePointsCharacters = 0
+    var livePointsBusy = false
     /// 还没出字的那一小段已经攒了多少秒声音。
     var livePending: TimeInterval = 0
     var liveNote: String?

@@ -648,6 +648,31 @@ extension BeanStore {
         }.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// 边录边总结（闻笺 X33）：到点且新说了足够多时，让分析模型更新到目前为止的要点。
+    /// 失败（没网、没模型）就留着上一次的，录音不受影响。只用云端分析模型。
+    func refreshLivePointsIfDue(now: Date = .now) {
+        // Cloud only: a local model would compete with live transcription for this Mac.
+        guard settings.livePoints, settings.analysisMode != .local, let cloud = cloudConfig, !livePointsBusy,
+              recState == .recording,
+              LivePoints.isDue(now: now, last: livePointsAt, characters: LivePoints.characters(liveSegments),
+                               charactersAtLast: livePointsCharacters) else { return }
+        livePointsBusy = true
+        let material = LivePoints.material(liveSegments, previous: livePoints)
+        let characters = LivePoints.characters(liveSegments)
+        Task {
+            defer { livePointsBusy = false }
+            do {
+                let reply = try await Analyzer.chat(cloud, system: LivePoints.systemPrompt, user: material, json: false)
+                livePoints = LivePoints.parse(reply)
+                livePointsAt = now
+                livePointsCharacters = characters
+            } catch {
+                livePointsAt = now   // try again at the next interval, not every tick
+                addLog("边录边总结没更新：\(error.localizedDescription)")
+            }
+        }
+    }
+
     /// 发送卡片上的「发送」；`dontAskAgain` 之后的提问不再出卡片。
     func sendPendingAsk(dontAskAgain: Bool) {
         guard let pending = pendingAsk else { return }
@@ -746,7 +771,10 @@ extension BeanStore {
             send(Command.pullFile(currentDeviceFile, offset: 0, realtime: true))
         }
         live = capture
-        if reset { liveSegments = []; liveLevels = []; liveLevelTotal = 0 }
+        if reset {
+            liveSegments = []; liveLevels = []; liveLevelTotal = 0
+            livePoints = []; livePointsAt = nil; livePointsCharacters = 0
+        }
         livePending = 0
         liveNote = nil
         liveActive = true

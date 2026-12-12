@@ -78,6 +78,8 @@ final class AppSettings {
     var askKeep: Bool { didSet { save("askKeep", askKeep) } }
     /// 录音时边录边出字。
     var liveTranscribe: Bool { didSet { save("liveTranscribe", liveTranscribe) } }
+    /// 边录边总结（闻笺 X33）：实时出字时每隔几分钟更新「到目前为止」的要点。
+    var livePoints: Bool { didSet { save("livePoints", livePoints) } }
     /// 术语与人名词库（X23，ADR-015，prd.md §5.15）：和 iPhone、ReviveMac 同一套 `Glossary` 规则，
     /// 存在录音库旁边的 glossary.json（`GlossaryFile`），由 `BeanStore` 启动时 `openGlossary` 读进来。
     /// 只能经 `changeGlossary` 改：先写盘，写成了才换掉内存里的这份。
@@ -199,6 +201,7 @@ final class AppSettings {
         httpMCP = d.object(forKey: "httpMCP") as? Bool ?? false
         autoDownload = d.object(forKey: "autoDownload") as? Bool ?? true
         liveTranscribe = d.object(forKey: "liveTranscribe") as? Bool ?? true
+        livePoints = d.object(forKey: "livePoints") as? Bool ?? true
         askKeep = d.object(forKey: "askKeep") as? Bool ?? true
         liveFontSize = d.object(forKey: "liveFontSize") as? Double ?? 22
         liveTidy = d.object(forKey: "liveTidy") as? Bool ?? true
