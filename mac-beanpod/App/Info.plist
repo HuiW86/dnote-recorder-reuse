@@ -37,5 +37,9 @@
 	<string>没有连接录音设备时，用这台 Mac 的麦克风录音。</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>需要语音识别来把录音转成文字，全部在本机完成。</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>把纪要里的待办加到「提醒事项」，只在你点「加入」时使用。</string>
+	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+	<string>把纪要里写了日期的事加到「日历」，只在你点「加入」时使用。</string>
 </dict>
 </plist>

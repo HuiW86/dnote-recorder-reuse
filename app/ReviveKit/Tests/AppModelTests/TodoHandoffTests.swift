@@ -1,6 +1,7 @@
 import AppModel
 import Foundation
 import Library
+import MeetingDocuments
 import Testing
 
 // X28: summary to-dos and dates go to Reminders and Calendar.
