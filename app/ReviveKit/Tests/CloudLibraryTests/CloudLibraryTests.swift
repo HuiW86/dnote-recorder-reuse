@@ -211,7 +211,7 @@ struct DocumentTests {
             try ExchangeRecord.make(.audio(sha256: sha), ExchangeAudio(format: "ogg", size: 12_345, durationMs: 60_000), stamp: stamp(1)),
             try ExchangeRecord.make(.summary(rec), summary("t", todos: []), stamp: stamp(1)),
             try ExchangeRecord.make(.chapters(rec), ExchangeChapters(chapters: [.init(segmentIndex: 0, startMs: 0, title: "开场", summary: "寒暄")],
-                                                                     transcriptGeneration: 1, model: "m", createdAt: t0), stamp: stamp(1)),
+                                                                     transcriptDigest: "d1", model: "m", createdAt: t0), stamp: stamp(1)),
             try ExchangeRecord.make(.note(rec), note, stamp: stamp(1)),
             try ExchangeRecord.make(.folder(rec), ExchangeFolder(name: "客户", createdAt: t0), stamp: stamp(1)),
             try ExchangeRecord.make(.tombstone(for: .recording(rec)), ExchangeTombstone(deletedAt: t0, mergedInto: rec), stamp: stamp(1)),

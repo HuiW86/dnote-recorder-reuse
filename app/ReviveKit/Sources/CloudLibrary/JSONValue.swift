@@ -53,7 +53,12 @@ extension JSONValue: Codable {
 enum ExchangeCoding {
     static func encoder() -> JSONEncoder {
         let e = JSONEncoder()
-        e.dateEncodingStrategy = .millisecondsSince1970
+        // Whole milliseconds, rounded: a date read back from a database that keeps milliseconds
+        // must encode to the same number, or each device would see a change that is not there.
+        e.dateEncodingStrategy = .custom { date, encoder in
+            var c = encoder.singleValueContainer()
+            try c.encode(Int64((date.timeIntervalSince1970 * 1000).rounded()))
+        }
         e.outputFormatting = [.sortedKeys]
         return e
     }

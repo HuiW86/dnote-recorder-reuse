@@ -148,11 +148,9 @@ public struct ExchangeTranscript: ExchangeContent {
     public var language: String
     public var createdAt: Date
     public var editedAt: Date?
-    /// Counts re-transcriptions, so chapters can tell they were made from an older text.
-    public var generation: Int
 
     public init(segments: [ExchangeSegment], originalSegments: [ExchangeSegment]? = nil, speakerNames: [String] = [],
-                engine: String, language: String, createdAt: Date, editedAt: Date? = nil, generation: Int = 1) {
+                engine: String, language: String, createdAt: Date, editedAt: Date? = nil) {
         self.segments = segments
         self.originalSegments = originalSegments
         self.speakerNames = speakerNames
@@ -160,7 +158,6 @@ public struct ExchangeTranscript: ExchangeContent {
         self.language = language
         self.createdAt = createdAt
         self.editedAt = editedAt
-        self.generation = generation
     }
 }
 
@@ -251,13 +248,15 @@ public struct ExchangeChapters: ExchangeContent {
     public static let fieldKeys: [String] = []
 
     public var chapters: [ExchangeChapter]
-    public var transcriptGeneration: Int
+    /// Which text they were made from, as a digest of the transcript's lines: each device numbers
+    /// its own transcript versions, so a version number would mean nothing on the other one.
+    public var transcriptDigest: String
     public var model: String
     public var createdAt: Date
 
-    public init(chapters: [ExchangeChapter], transcriptGeneration: Int, model: String, createdAt: Date) {
+    public init(chapters: [ExchangeChapter], transcriptDigest: String, model: String, createdAt: Date) {
         self.chapters = chapters
-        self.transcriptGeneration = transcriptGeneration
+        self.transcriptDigest = transcriptDigest
         self.model = model
         self.createdAt = createdAt
     }

@@ -89,13 +89,25 @@ done
 for m in CardProtocol CardLink CardService DeviceSource SyncEngine Player Library Transcription Diarization LiveStatus; do
   dir="$app/ReviveKit/Sources/$m"
   [[ -d "$dir" ]] || continue
-  uses=$(grep -rnE '^[[:space:]]*(@testable[[:space:]]+)?import[[:space:]]+(CloudLibrary|CloudKit)\b' "$dir" --include='*.swift' || true)
+  uses=$(grep -rnE '^[[:space:]]*(@testable[[:space:]]+)?import[[:space:]]+(CloudLibrary|LibraryCloud|CloudKit)\b' "$dir" --include='*.swift' || true)
   if [[ -n "$uses" ]]; then
     echo "FAIL: device or library module $m imports iCloud sync (CLAUDE.md rule 3, ADR-017):"
     echo "$uses"
     fail=1
   fi
 done
+
+# LibraryCloud decides what to send and how to apply what arrives; moving records is the CloudKit
+# layer's job. It neither imports CloudKit nor uses the network (ADR-017), so it stays testable offline.
+lc="$app/ReviveKit/Sources/LibraryCloud"
+if [[ -d "$lc" ]]; then
+  net=$(grep -rnE '\bimport (CloudKit|Network|FoundationNetworking)\b|URLSession|URLRequest|NWConnection' "$lc" --include='*.swift' || true)
+  if [[ -n "$net" ]]; then
+    echo "FAIL: LibraryCloud uses CloudKit or the network (ADR-017; that belongs to the CloudKit layer):"
+    echo "$net"
+    fail=1
+  fi
+fi
 
 # SyncEngine and DeviceSource are device-neutral (ADR-010): no D·NOTE module behind them.
 for m in SyncEngine DeviceSource; do
