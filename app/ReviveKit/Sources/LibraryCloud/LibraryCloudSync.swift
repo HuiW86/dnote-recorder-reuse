@@ -423,8 +423,36 @@ public final class LibraryCloudSync: Sendable {
         }
     }
 
+    // MARK: Audio files
+
+    /// A stored audio file with these bytes, to upload.
+    public func audioFile(sha256: String) throws -> URL? {
+        guard let r = try library.recordings().first(where: { $0.audioSha256 == sha256 && !$0.audioPath.isEmpty }) else {
+            return nil
+        }
+        return library.store.url(forAudioPath: r.audioPath)
+    }
+
+    /// Downloaded audio: given to every recording here that waits for these bytes, each checked
+    /// against its sha256. Returns how many got it; `file` is left where it was.
+    @discardableResult
+    public func attachDownloadedAudio(sha256: String, format: String, file: URL) throws -> Int {
+        var attached = 0
+        for r in try library.recordings() where r.isAudioPending && r.audioSha256 == sha256 {
+            let copy = FileManager.default.temporaryDirectory
+                .appendingPathComponent("cloud-\(UUID().uuidString)").appendingPathExtension(format)
+            try FileManager.default.copyItem(at: file, to: copy)
+            if try library.attachAudio(recordingId: r.id, file: copy) {
+                attached += 1
+            } else {
+                try? FileManager.default.removeItem(at: copy)
+            }
+        }
+        return attached
+    }
+
     /// sha256 of audio that recordings here are waiting for.
-    private func audioToFetch() throws -> Set<String> {
+    public func audioToFetch() throws -> Set<String> {
         Set(try library.recordings().filter(\.isAudioPending).map(\.audioSha256))
     }
 }

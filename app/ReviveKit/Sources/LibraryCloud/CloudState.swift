@@ -47,6 +47,11 @@ public final class CloudState: Sendable {
                 t.column("value", .blob).notNull()
             }
         }
+        // The CloudKit layer's copy of each record's server fields (change tag), so a save
+        // updates the server's record instead of colliding with it.
+        migrator.registerMigration("v2") { db in
+            try db.alter(table: "cloud_record") { t in t.add(column: "system_fields", .blob) }
+        }
         try migrator.migrate(writer)
     }
 
@@ -131,6 +136,53 @@ public final class CloudState: Sendable {
             if local != exchange {
                 try db.execute(sql: "INSERT INTO cloud_alias (local_id, exchange_id) VALUES (?, ?)", arguments: [local, exchange])
             }
+        }
+    }
+
+    // MARK: For the CloudKit layer
+
+    /// The server fields last seen for a record (CloudKit's encoded system fields); kept when the
+    /// record is rewritten, dropped with it.
+    public func systemFields(_ name: RecordName) throws -> Data? {
+        try writer.read { db in
+            try Data.fetchOne(db, sql: "SELECT system_fields FROM cloud_record WHERE name = ?", arguments: [name.description])
+        }
+    }
+
+    public func setSystemFields(_ data: Data?, for name: RecordName) throws {
+        try writer.write { db in
+            try db.execute(sql: "UPDATE cloud_record SET system_fields = ? WHERE name = ?", arguments: [data, name.description])
+        }
+    }
+
+    /// Small values the CloudKit layer keeps between launches (its engine state).
+    public func meta(_ key: String) throws -> Data? {
+        try writer.read { db in try Data.fetchOne(db, sql: "SELECT value FROM cloud_meta WHERE key = ?", arguments: [key]) }
+    }
+
+    public func setMeta(_ value: Data?, for key: String) throws {
+        try writer.write { db in
+            if let value {
+                try db.execute(sql: "INSERT OR REPLACE INTO cloud_meta (key, value) VALUES (?, ?)", arguments: [key, value])
+            } else {
+                try db.execute(sql: "DELETE FROM cloud_meta WHERE key = ?", arguments: [key])
+            }
+        }
+    }
+
+    /// Everything is to be sent again (signed in to iCloud after being signed out, or the zone
+    /// was deleted on the server): every record pending, no server fields.
+    public func markAllPending() throws {
+        try writer.write { db in try db.execute(sql: "UPDATE cloud_record SET pending = 1, system_fields = NULL") }
+    }
+
+    /// Forgets everything agreed with iCloud (another iCloud account, or sync turned off). The
+    /// library is not touched; the clock's node stays.
+    public func reset() throws {
+        try writer.write { db in
+            try db.execute(sql: "DELETE FROM cloud_record")
+            try db.execute(sql: "DELETE FROM cloud_alias")
+            try db.execute(sql: "DELETE FROM cloud_meta WHERE key <> 'clock'")
         }
     }
 

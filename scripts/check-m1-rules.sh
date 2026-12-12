@@ -89,7 +89,7 @@ done
 for m in CardProtocol CardLink CardService DeviceSource SyncEngine Player Library Transcription Diarization LiveStatus; do
   dir="$app/ReviveKit/Sources/$m"
   [[ -d "$dir" ]] || continue
-  uses=$(grep -rnE '^[[:space:]]*(@testable[[:space:]]+)?import[[:space:]]+(CloudLibrary|LibraryCloud|CloudKit)\b' "$dir" --include='*.swift' || true)
+  uses=$(grep -rnE '^[[:space:]]*(@testable[[:space:]]+)?import[[:space:]]+(CloudLibrary|LibraryCloud|CloudSync|CloudKit)\b' "$dir" --include='*.swift' || true)
   if [[ -n "$uses" ]]; then
     echo "FAIL: device or library module $m imports iCloud sync (CLAUDE.md rule 3, ADR-017):"
     echo "$uses"

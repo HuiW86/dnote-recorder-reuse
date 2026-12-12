@@ -11,7 +11,7 @@ let package = Package(
         .library(name: "ReviveKit", targets: [
             "CardProtocol", "CardLink", "CardService", "DeviceSource", "Library", "SyncEngine", "Player",
             "Transcription", "AppModel", "MeetingDocuments", "Assistant", "LinkImport", "Account", "AIRoute",
-            "Glossary", "LiveStatus", "Diarization", "CloudLibrary", "LibraryCloud",
+            "Glossary", "LiveStatus", "Diarization", "CloudLibrary", "LibraryCloud", "CloudSync",
         ]),
         // The Live Activity's state, for the widget extension too (features.md X25).
         .library(name: "LiveStatus", targets: ["LiveStatus"]),
@@ -84,6 +84,9 @@ let package = Package(
         // The library's side of iCloud sync (features.md X31, ADR-017): local changes -> exchange
         // records, arrived records -> the library, two copies of one recording folded into one. No
         // CloudKit and no networking here; no device module may import it (scripts/check-m1-rules.sh).
+        // CKSyncEngine between LibraryCloud and the user's iCloud private database (features.md X31,
+        // ADR-017). Apple platforms only; off until the user turns it on.
+        .target(name: "CloudSync", dependencies: ["CloudLibrary", "LibraryCloud"]),
         .target(name: "LibraryCloud", dependencies: ["CloudLibrary", "Library", "MeetingDocuments",
                                                      .product(name: "GRDB", package: "GRDB.swift")]),
         // Search, read, list todos and add to the library for an AI assistant (features.md X19).
