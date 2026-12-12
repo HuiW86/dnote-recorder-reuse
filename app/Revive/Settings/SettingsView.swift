@@ -233,6 +233,9 @@ extension SettingsView {
     @ViewBuilder private var speakerSection: some View {
         Section {
             Toggle("录完自动区分发言人", isOn: $preferences.speakerLabelsEnabled)
+            NavigationLink(value: Route.voiceprints) {
+                LabeledContent("说话人管理", value: preferences.voiceprintsEnabled ? "声纹认人已开" : "声纹认人已关")
+            }
             LabeledContent("模型", value: speakerModels.statusText)
             switch speakerModels.state {
             case .missing, .failed:

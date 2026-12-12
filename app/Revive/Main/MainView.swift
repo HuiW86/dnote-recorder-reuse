@@ -523,6 +523,7 @@ struct RouteDestination: View {
         case .corrections: CorrectionsView(env: env)
         case .summaryTemplates: SummaryTemplatesView(templates: env.summaryTemplates)
         case .iCloudSync: ICloudSyncView(env: env)
+        case .voiceprints: VoiceprintsView(env: env)
         case .account:
             if let session = env.account {
                 AccountView(session: session) { account, deleted in
