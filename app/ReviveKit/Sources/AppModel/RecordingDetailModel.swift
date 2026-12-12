@@ -787,8 +787,10 @@ public final class RecordingDetailModel {
         Task {
             defer { isLabellingSpeakers = false }
             do {
+                let diagnostics = diagnostics
                 let result = try await SpeakerDiarizer.label(recording, library: library,
-                                                             recognizeVoices: voiceprintsEnabled)
+                                                             recognizeVoices: voiceprintsEnabled,
+                                                             log: { line in Task { @MainActor in diagnostics?.add("voice", line) } })
                 transcript = try library.transcript(recordingId: recordingId)
                 reloadSpeakers()
                 if byHand {

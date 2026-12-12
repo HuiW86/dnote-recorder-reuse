@@ -106,6 +106,7 @@ public enum SpeakerDiarizer {
     /// since the numbers now mean other voices.
     public static func label(_ recording: Recording, library: RecordingLibrary, expectedSpeakers: Int? = nil,
                              recognizeVoices: Bool = false, thresholds: VoiceprintMatcher.Thresholds = .standard,
+                             log: (@Sendable (String) -> Void)? = nil,
                              modelsDirectory: URL = SpeakerModels.directory) async throws -> SpeakerAligner.Result? {
         guard try library.transcript(recordingId: recording.id) != nil else { return nil }
         let audio: URL
@@ -125,7 +126,10 @@ public enum SpeakerDiarizer {
                                        speakers: result.segments.map(\.speaker)) != nil else { return nil }
         let rows = recognizeVoices
             ? try SpeakerRecognizer.rows(for: recording.id, result: result, voices: found.voices, library: library,
-                                         thresholds: thresholds)
+                                         thresholds: thresholds) { scores in
+                for line in SpeakerRecognizer.scoreLines(recordingId: recording.id, scores: scores,
+                                                         speakingMs: result.speakingMs) { log?(line) }
+            }
             : []
         try library.replaceRecordingSpeakers(recordingId: recording.id, with: rows)
         return result
