@@ -149,8 +149,15 @@ final class BeanStore {
 
     // 知识库问答
     var answer: String?
-    var answerSources: [UInt32] = []
+    /// The passages the answer cites, in order of first use (闻笺 X32).
+    var answerCitations: [AskPassage] = []
+    /// A question waiting for 「发送」 before passages go to a cloud model.
+    var pendingAsk: AskPending?
     var asking = false
+    /// Ask before sending passages to a cloud model; turned off on the card.
+    var askConfirmsSources: Bool = UserDefaults.standard.object(forKey: "askConfirmsSources") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(askConfirmsSources, forKey: "askConfirmsSources") }
+    }
 
     let settings = AppSettings()
 

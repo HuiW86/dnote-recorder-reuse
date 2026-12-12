@@ -396,11 +396,16 @@ nonisolated enum Analyzer {
 
     // MARK: 问知识库
 
-    static func answer(question: String, context: [(title: String, text: String)], config: LLMConfig) async throws -> String {
-        let material = context.enumerated().map { "[\($0.offset + 1)]《\($0.element.title)》\n\($0.element.text)" }.joined(separator: "\n\n")
-        return try await chat(config,
-            system: "你根据用户自己的录音记录回答问题。只用下面给出的材料，材料里没有就直说没有记录到，不要编。回答简洁，用提问所用的语言回答，在相关句子后面用 [编号] 标出依据。",
-            user: "材料：\n\(material)\n\n问题：\(question)", json: false)
+    /// `material` is `AskPassages.material`: numbered passages, each a transcript sentence with its
+    /// time or summary points (闻笺 X32).
+    static func answer(question: String, material: String, config: LLMConfig) async throws -> String {
+        try await chat(config,
+            system: """
+            你根据用户自己录音里的片段回答问题。每个片段前面有编号 [1]、[2]……，标着来自哪条录音、是文字稿原话（带时间）还是纪要。
+            只用这些片段里的内容回答；没有相关记录就直说没有记录到，不要编。
+            在用到某个片段的句子末尾标上它的编号，比如「下周三上线 [2]」；只标真用到的，优先标原话。回答简洁，用提问所用的语言。
+            """,
+            user: "录音片段：\n\(material)\n\n问题：\(question)", json: false)
     }
 }
 

@@ -621,45 +621,47 @@ extension BeanStore {
         return hits
     }
 
-    /// 问知识库：先按问题里的字词把相关的录音挑出来，再让分析模型只根据这些材料回答。
+    /// 问知识库（闻笺 X32）：先在这台 Mac 上找出和问题共有字词的文字稿原话和纪要片段，只把这些交给分析模型。
+    /// 用云端模型时先出发送卡片，写明会发出几条录音的几段（`pendingAsk`）；只用本机模型时不出。
     func ask(_ question: String) {
         guard analysisAvailable, !asking else { return }
         let q = question.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return }
-        let grams = Self.bigrams(q)
-        let ranked = knowledgeRecordings.filter { $0.isAnalyzed || $0.isDictation }.map { r -> (Recording, Int) in
-            let body = [r.displayTitle, r.summary ?? "", r.sections.flatMap(\.allLines).joined(separator: " "),
-                        r.tags.joined(separator: " "), r.transcript ?? ""].joined(separator: " ")
-            return (r, grams.reduce(0) { $0 + (body.contains($1) ? 1 : 0) })
-        }.filter { $0.1 > 0 }.sorted { $0.1 > $1.1 }.prefix(6)
-        // 「最近聊了什么」「还有哪些没做的事」这类问题不带具体的词，按字面找不到：把最近的几条也带上
-        let general = ["最近", "这几天", "这周", "本周", "今天", "昨天", "哪些", "总结", "待办", "没做", "答应"].contains { q.contains($0) }
-        var picked = ranked.map(\.0)
-        if general || picked.isEmpty {
-            for r in knowledgeRecordings.filter({ $0.isAnalyzed || $0.isDictation }).prefix(8) where !picked.contains(where: { $0.id == r.id }) && picked.count < 8 { picked.append(r) }
+        let passages = AskPassages.find(q, in: knowledgeRecordings)
+        guard !passages.isEmpty else {
+            answer = String(localized: "记录里没有找到和这个问题相关的内容。"); answerCitations = []; return
         }
-        guard !picked.isEmpty else { answer = String(localized: "记录里没有找到和这个问题相关的内容。"); answerSources = []; return }
-
-        asking = true; answer = nil
-        let context = picked.map { r in
-            (title: r.displayTitle + (r.date.map { "（" + $0.formatted(date: .abbreviated, time: .omitted) + "）" } ?? ""),
-             text: [r.summary ?? "", r.sections.map { "\($0.heading)：" + $0.allLines.joined(separator: "；") }.joined(separator: "\n"),
-                    r.todos.isEmpty ? "" : "待办：" + r.todos.map { ($0.done ? "（已完成）" : "（未完成）") + $0.text }.joined(separator: "；"),
-                    String((r.transcript ?? "").prefix(1500))].joined(separator: "\n"))
-        }
-        answerSources = picked.map(\.id)
-        Task {
-            defer { asking = false }
-            do { answer = try await withLLM { config in try await Analyzer.answer(question: q, context: context, config: config) } }
-            catch { answer = nil; notice = error.localizedDescription }
-            if worker == nil { await LocalLLM.shared.stop() }
+        let pending = AskPending(question: q, passages: passages)
+        let leavesMac = settings.analysisMode != .local && cloudConfig != nil
+        if leavesMac && askConfirmsSources {
+            pendingAsk = pending
+        } else {
+            sendAsk(pending)
         }
     }
 
-    nonisolated static func bigrams(_ text: String) -> Set<String> {
-        let chars = Array(text.filter { !$0.isWhitespace && !$0.isPunctuation })
-        guard chars.count >= 2 else { return chars.isEmpty ? [] : [String(chars)] }
-        return Set((0..<(chars.count - 1)).map { String(chars[$0...($0 + 1)]) })
+    /// 发送卡片上的「发送」；`dontAskAgain` 之后的提问不再出卡片。
+    func sendPendingAsk(dontAskAgain: Bool) {
+        guard let pending = pendingAsk else { return }
+        if dontAskAgain { askConfirmsSources = false }
+        sendAsk(pending)
+    }
+
+    private func sendAsk(_ pending: AskPending) {
+        pendingAsk = nil
+        asking = true; answer = nil; answerCitations = []
+        let q = pending.question
+        let passages = pending.passages
+        let material = AskPassages.material(passages)
+        Task {
+            defer { asking = false }
+            do {
+                let text = try await withLLM { config in try await Analyzer.answer(question: q, material: material, config: config) }
+                answer = text
+                answerCitations = AskPassages.citations(in: text, count: passages.count).map { passages[$0 - 1] }
+            } catch { answer = nil; notice = error.localizedDescription }
+            if worker == nil { await LocalLLM.shared.stop() }
+        }
     }
 
     // MARK: 导出
