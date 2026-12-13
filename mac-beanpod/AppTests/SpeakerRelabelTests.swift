@@ -62,6 +62,22 @@ struct SpeakerRelabelTests {
         #expect(SpeakerRelabel.apply(twoVoices, to: marked, expectedStarts: starts) == nil)
     }
 
+    /// #240: re-transcribing replaces the sentences without speakers but keeps the names the user
+    /// gave. New voice numbers would land those names on whoever is voice 1, 2… now, so the
+    /// recording is left alone and the names stay as they are; nothing deletes them.
+    @Test func namesGivenBeforeRetranscribingAreKeptNotReassigned() {
+        var named = plain
+        named[0].speaker = 1
+        named[1].speaker = 0
+        var r = recording(named, speakers: ["张三", "李四"])
+        // What `run` writes when it transcribes again: new sentences, no speaker on them.
+        r.segments = [Segment(start: 0, text: "重新转写的第一句"), Segment(start: 25, text: "第二句"),
+                      Segment(start: 45, text: "第三句")]
+        #expect(SpeakerRelabel.skip(enabled: true, supportedSystem: true, modelsPresent: true, recording: r) == .markedByHand)
+        #expect(SpeakerRelabel.apply(twoVoices, to: r, expectedStarts: SpeakerRelabel.starts(r)) == nil)
+        #expect(r.speakers == ["张三", "李四"])
+    }
+
     @Test func oneVoiceOrNoneWritesNothing() {
         let r = recording(plain)
         let starts = SpeakerRelabel.starts(r)

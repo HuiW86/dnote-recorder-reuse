@@ -135,8 +135,11 @@ extension BeanStore {
 
     func pauseMacRecording() {
         guard macRec == .recording else { return }
+        // Both tracks and live text stop together, now (#240): the live loop only looks every
+        // 700 ms, so a quick resume must not find paused microphone sound waiting for it.
         macRecorder?.pause()
         macTap?.setPaused(true)
+        macLiveFeed?.setPaused(true)
         elapsedBase = elapsed(); recordingSince = nil
         macRec = .paused
     }
@@ -145,6 +148,7 @@ extension BeanStore {
         guard macRec == .paused else { return }
         macRecorder?.record()
         macTap?.setPaused(false)
+        macLiveFeed?.setPaused(false)
         recordingSince = .now
         macRec = .recording
     }
@@ -153,14 +157,18 @@ extension BeanStore {
         guard macRec != .off else { return }
         let marks = Self.mergeMarks(liveMarks)
         let recorder = macRecorder, tap = macTap, source = macSource, micStarted = macMicStarted
+        // Every track is cut here, before anything is awaited (#240): finishing the live text
+        // takes seconds, and the computer's sound must not keep going into the file meanwhile.
         recorder?.stop()
+        tap?.cutOff()
+        let liveEnding = detachMacLiveText()
         macMeter?.cancel(); macMeter = nil
         macRecorder = nil; macTap = nil
         macRec = .off
         elapsedBase = 0; recordingSince = nil
         Task {
-            await endMacLiveText()
             await tap?.stop()
+            await endMacLiveText(liveEnding)
             if let reason = tap?.error { addLog("系统声音采集中途报错：\(reason)") }
             // 把两路声音合成一个文件：各自解成 16 kHz 单声道，按开始时间对齐后相加
             let micURL = recorder?.url, systemURL = tap?.url, systemStarted = tap?.startedAt

@@ -13,8 +13,16 @@ nonisolated final class LiveDownmix: @unchecked Sendable {
     private var source: AVAudioFormat?
     private let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)!
 
+    private var gated = false
+
+    /// While gated (paused or stopped) arriving sound is thrown away; what is already waiting
+    /// stays for `take()`. Takes effect for the next buffer, so a quick pause and resume can never
+    /// let the paused sound through (#240).
+    func setGated(_ on: Bool) { lock.withLock { gated = on } }
+
     /// Called on the capture's own queue, one buffer at a time.
     func append(_ pcm: AVAudioPCMBuffer) {
+        if lock.withLock({ gated }) { return }
         if source != pcm.format {
             converter = AVAudioConverter(from: pcm.format, to: target)
             converter?.downmix = true          // stereo system sound: both channels, not just the left
@@ -35,6 +43,8 @@ nonisolated final class LiveDownmix: @unchecked Sendable {
         guard error == nil, let data = out.floatChannelData else { return }
         let samples = Array(UnsafeBufferPointer(start: data[0], count: Int(out.frameLength)))
         lock.lock()
+        // Gated while this buffer was converted: it belongs after the pause or the stop.
+        if gated { lock.unlock(); return }
         buffer += samples
         if buffer.count > Self.cap { buffer.removeFirst(buffer.count - Self.cap) }
         lock.unlock()
@@ -65,7 +75,11 @@ nonisolated final class MacLiveMic: @unchecked Sendable {
         try engine.start()
     }
 
+    /// Paused sound never reaches live text, even if live text does not look before resuming.
+    func setPaused(_ on: Bool) { live.setGated(on) }
+
     func stop() {
+        live.setGated(true)
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
     }
@@ -75,30 +89,65 @@ nonisolated final class MacLiveMic: @unchecked Sendable {
 
 /// 闻笺 X33: what live text listens to on the Mac — the microphone, the computer's own sound, or
 /// both added together on the microphone's clock (the same way the finished file is mixed).
+/// Pausing and closing gate both sources at once, the moment they happen (#240): the live loop
+/// only looks every 700 ms, and a pause shorter than that must still leave nothing behind.
 nonisolated final class MacLiveFeed: @unchecked Sendable {
-    private let mic: MacLiveMic?
-    private let system: LiveDownmix?
+    private let takeMic: (() -> [Float])?
+    private let takeSystem: (() -> [Float])?
+    private let gate: (Bool) -> Void
+    private let stopSources: () -> Void
     private var carry: [Float] = []
+    /// Sound from before the last pause, taken when the pause began so it is never mixed with
+    /// what follows it.
+    private var held = LiveMix.Chunk(mixed: [])
+    private(set) var isPaused = false
+    /// Closed when the recording stops: nothing more arrives, what is waiting can still be taken.
+    private(set) var isClosed = false
 
-    init(mic: MacLiveMic?, system: LiveDownmix?) {
-        self.mic = mic
-        self.system = system
+    convenience init(mic: MacLiveMic?, system: LiveDownmix?) {
+        self.init(takeMic: mic.map { m in { m.take() } }, takeSystem: system.map { s in { s.take() } },
+                  gate: { on in mic?.setPaused(on); system?.setGated(on) },
+                  stop: { mic?.stop(); system?.setGated(true) })
+    }
+
+    /// Sources as plain functions, so pausing and closing can be tested without audio hardware.
+    init(takeMic: (() -> [Float])?, takeSystem: (() -> [Float])?, gate: @escaping (Bool) -> Void,
+         stop: @escaping () -> Void) {
+        self.takeMic = takeMic
+        self.takeSystem = takeSystem
+        self.gate = gate
+        self.stopSources = stop
         // Sound captured before the microphone started is not on the microphone's clock.
-        if mic != nil { _ = system?.take() }
+        if takeMic != nil { _ = takeSystem?() }
     }
 
-    /// Called only from the live loop.
+    /// Called only on the main actor (the live loop, pause, resume, stop).
     func take() -> LiveMix.Chunk {
-        LiveMix.combine(mic: mic?.take(), system: system?.take(), carry: &carry)
+        var out = held
+        held = LiveMix.Chunk(mixed: [])
+        LiveMix.append(&out, LiveMix.combine(mic: takeMic?(), system: takeSystem?(), carry: &carry))
+        return out
     }
 
-    /// While paused nothing counts; leftover system sound would land after the pause.
-    func dropPending() {
-        _ = take()
-        carry = []
+    /// Pausing gates both sources together, sets aside what came before, and drops system sound
+    /// still waiting for the microphone, so the two stay on one clock after resuming.
+    func setPaused(_ on: Bool) {
+        guard !isClosed, on != isPaused else { return }
+        isPaused = on
+        gate(on)
+        if on {
+            held = take()
+            carry = []
+        }
     }
 
-    func stop() { mic?.stop() }
+    /// The recording stopped: cut both sources now; live text then takes what is left and ends.
+    func close() {
+        guard !isClosed else { return }
+        isClosed = true
+        gate(true)
+        stopSources()
+    }
 }
 
 /// 闻笺 X33: adding the two live sources, kept free of audio frameworks so it can be tested.
@@ -112,6 +161,13 @@ nonisolated enum LiveMix {
         var mixed: [Float]
         var mic: [Float] = []
         var system: [Float] = []
+    }
+
+    /// Puts `next` after `chunk`.
+    static func append(_ chunk: inout Chunk, _ next: Chunk) {
+        chunk.mixed += next.mixed
+        chunk.mic += next.mic
+        chunk.system += next.system
     }
 
     /// Only one source: that source as it is. Both: the microphone decides how much comes out
@@ -157,13 +213,26 @@ nonisolated enum LiveMix {
     }
 }
 
+/// A stopped recording's live text, finishing its last sentence (#240).
+struct MacLiveEnding {
+    let task: Task<Void, Never>?
+    /// `BeanStore.macLiveGeneration` of that recording; a newer one means another recording began.
+    let generation: Int
+}
+
 extension BeanStore {
     /// Live text while recording on the Mac (闻笺 X33): the microphone, the computer's sound or
     /// both. Cut at pauses like the card's live stream (`lastPause`), transcribed by the same
     /// on-device model. Paused time is not counted, so the times match the recording.
     func beginMacLiveText() {
+        // A new recording: whatever the previous one's live text still does no longer counts (#240).
+        macLiveGeneration += 1
+        let generation = macLiveGeneration
         refreshASRAvailability()
         let systemLive = macTap?.live
+        // Still on from the previous recording's live text while it finishes; the card's own live
+        // text (`live`) is not ours to switch off.
+        if live == nil { liveActive = false }
         guard settings.liveTranscribe, asrAvailable else {
             macTap?.setFeedsLive(false)
             liveNote = settings.liveTranscribe && !asrAvailable
@@ -190,31 +259,48 @@ extension BeanStore {
             await QwenASR.shared.warmUp(serverPath: server)
             var pending = LiveMix.Chunk(mixed: [])
             var offset = 0          // samples already cut, i.e. where `pending` starts
-            while let self, self.liveActive, !Task.isCancelled {
+            // Paused time never reaches `feed` (it is gated at the pause), so the times still
+            // match the recording without looking at the pause here.
+            while let self, self.macLiveGeneration == generation, self.liveActive, !feed.isClosed, !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(700))
-                guard self.macRec == .recording else { feed.dropPending(); continue }   // paused: not counted
-                let fresh = feed.take()
-                pending.mixed += fresh.mixed
-                pending.mic += fresh.mic
-                pending.system += fresh.system
-                await self.macLiveStep(&pending, offset: &offset, final: false)
+                guard self.macLiveGeneration == generation else { return }
+                LiveMix.append(&pending, feed.take())
+                await self.macLiveStep(&pending, offset: &offset, final: false, generation: generation)
             }
-            if let self { await self.macLiveStep(&pending, offset: &offset, final: true) }
+            // A newer recording began: this one's leftovers must not show on its stage.
+            guard let self, self.macLiveGeneration == generation else { return }
+            LiveMix.append(&pending, feed.take())       // the tail, cut off when recording stopped
+            await self.macLiveStep(&pending, offset: &offset, final: true, generation: generation)
         }
     }
 
-    func endMacLiveText() async {
-        macTap?.setFeedsLive(false)
-        guard let feed = macLiveFeed else { return }
-        feed.stop()
+    /// Detaches the running live text from the store, synchronously, when the recording stops:
+    /// both sources are cut now, and a recording started right afterwards gets fresh handles.
+    /// Returns what `endMacLiveText` waits for.
+    func detachMacLiveText() -> MacLiveEnding? {
+        guard let feed = macLiveFeed else { return nil }
+        feed.close()
         macLiveFeed = nil
-        liveActive = false
-        await liveTask?.value
+        let task = liveTask
         liveTask = nil
-        if worker == nil { await QwenASR.shared.stop() }
+        return MacLiveEnding(task: task, generation: macLiveGeneration)
     }
 
-    private func macLiveStep(_ chunk: inout LiveMix.Chunk, offset: inout Int, final: Bool) async {
+    /// Waits for the detached live text to write its last sentence. Touches the shared state
+    /// (live flag, model) only while no newer recording has started (#240).
+    func endMacLiveText(_ ending: MacLiveEnding?) async {
+        guard let ending else { return }
+        await ending.task?.value
+        if macLiveGeneration == ending.generation {
+            liveActive = false
+            livePending = 0
+        }
+        // Another recording's live text, or the processing queue, may be using the model.
+        if worker == nil, macLiveFeed == nil, live == nil { await QwenASR.shared.stop() }
+    }
+
+    private func macLiveStep(_ chunk: inout LiveMix.Chunk, offset: inout Int, final: Bool, generation: Int) async {
+        guard macLiveGeneration == generation else { return }
         let pending = chunk.mixed
         let frames = pending.count / 320
         livePending = Double(frames) * 0.02
@@ -240,6 +326,7 @@ extension BeanStore {
         guard Self.hasSpeech(piece),
               let text = try? await QwenASR.shared.transcribe(samples: piece, serverPath: settings.llamaServerPath,
                                                                context: settings.qwenContext),
+              macLiveGeneration == generation,       // transcribing took a while: still this recording?
               !text.isEmpty, !Self.isFiller(text) else { return }
         liveSegments.append(Segment(start: start, text: applyVocabulary(text), speaker: speaker))
     }

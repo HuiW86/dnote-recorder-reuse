@@ -47,7 +47,20 @@ nonisolated final class SystemAudioTap: NSObject, SCStreamOutput, SCStreamDelega
         lock.withLock { self.stream = stream }
     }
 
-    func setPaused(_ on: Bool) { lock.withLock { paused = on } }
+    private var closed = false
+
+    func setPaused(_ on: Bool) {
+        lock.withLock { paused = on }
+        downmix.setGated(on)
+    }
+
+    /// The recording stopped (#240): from now on nothing more is written to the file or handed to
+    /// live text, even before `stop()` has shut the stream down. Sound already waiting for live
+    /// text stays there for its last sentence.
+    func cutOff() {
+        lock.withLock { closed = true }
+        downmix.setGated(true)
+    }
 
     /// 上次问过之后最响的一下（0…1），画波形用。
     func takeLevel() -> Float {
@@ -55,6 +68,7 @@ nonisolated final class SystemAudioTap: NSObject, SCStreamOutput, SCStreamDelega
     }
 
     func stop() async {
+        cutOff()
         let s = lock.withLock { () -> SCStream? in defer { stream = nil }; return stream }
         try? await s?.stopCapture()
         queue.sync { file = nil }       // 等最后一段写完再关文件
@@ -62,7 +76,7 @@ nonisolated final class SystemAudioTap: NSObject, SCStreamOutput, SCStreamDelega
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .audio, sampleBuffer.isValid, let description = sampleBuffer.formatDescription else { return }
-        if lock.withLock({ paused }) { return }
+        if lock.withLock({ paused || closed }) { return }
         let format = AVAudioFormat(cmAudioFormatDescription: description)
         do {
             try sampleBuffer.withAudioBufferList { list, _ in
