@@ -97,10 +97,12 @@ public enum SpeakerAligner {
     /// until the next one starts; the last until `durationMs`). Coarser than the diarizer's turns,
     /// which are not stored, but enough for 「发言占比」 and 「待确认」 after the page is reopened.
     public static func speakingMs(_ segments: [TranscriptSegment], durationMs: Int) -> [Int] {
-        let count = (segments.compactMap(\.speaker).max() ?? -1) + 1
+        // Cloud transcripts may contain sparse or invalid IDs. Bound storage by input size.
+        let limit = max(64, segments.count)
+        let count = (segments.lazy.compactMap(\.speaker).filter { (0..<limit).contains($0) }.max() ?? -1) + 1
         var total = Array(repeating: 0, count: count)
         for (i, segment) in segments.enumerated() {
-            guard let speaker = segment.speaker, speaker >= 0 else { continue }
+            guard let speaker = segment.speaker, total.indices.contains(speaker) else { continue }
             let next = i + 1 < segments.count ? segments[i + 1].startMs : durationMs
             total[speaker] += max(0, next - segment.startMs)
         }

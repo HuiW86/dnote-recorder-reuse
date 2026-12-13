@@ -5,6 +5,14 @@ import Testing
 
 // X30, ADR-016 decision 4: speakers from a diarizer onto the sentences of any transcription path.
 struct SpeakerAlignerTests {
+    @Test func invalidSpeakerIDsDoNotControlAllocation() {
+        var segments = lines([0, 100, 200])
+        segments[0].speaker = 0
+        segments[1].speaker = Int.max
+        segments[2].speaker = -1
+        #expect(SpeakerAligner.speakingMs(segments, durationMs: 300) == [100])
+    }
+
     private func lines(_ starts: [Int]) -> [TranscriptSegment] {
         starts.enumerated().map { TranscriptSegment(startMs: $0.element, text: "第\($0.offset)句") }
     }

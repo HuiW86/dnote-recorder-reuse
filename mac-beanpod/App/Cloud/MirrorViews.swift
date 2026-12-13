@@ -105,22 +105,37 @@ nonisolated enum MirrorView {
         r.marks = marks.map { TimeInterval($0) / 1000 }
     }
 
+    /// Speaker numbers below this get a default name when the mirror brings them without one; a
+    /// number at or past it (a huge or very sparse one from another device) keeps its number but
+    /// shows no name, so a bad transcript cannot make this allocate without bound.
+    static let namedSpeakerLimit = 64
+
     static func apply(_ t: MirrorTranscript?, to r: inout Recording) {
-        guard let t else {
+        guard let t, !t.lines.isEmpty else {
             r.segments = []
             r.transcript = nil
             r.transcribedBy = nil
+            r.speakers = []
             return
         }
+        // Names are per device for now (ADR-017 step 3), so they stay only while the numbers still
+        // mean the same voices: every line with the same start and speaker as before (only the
+        // words changed). Otherwise they would land on other voices; the same rule as the iPhone's
+        // `RecordingLibrary.dropSpeakerNamesIfRegrouped`.
+        let before = r.segments.map { [ms($0.start), $0.speaker] as [Int?] }
+        let after = t.lines.map { [$0.startMs, $0.speaker] as [Int?] }
+        if before != after { r.speakers = [] }
         r.segments = t.lines.map { line in
             Segment(start: TimeInterval(line.startMs) / 1000, text: line.original ?? line.text,
                     clean: line.original == nil ? nil : line.text, speaker: line.speaker)
         }
         r.transcript = r.segments.map(\.text).joined(separator: "\n")
         r.transcribedBy = t.engine.isEmpty ? nil : t.engine
-        // Names are per device for now (ADR-017 step 3): drop the ones past the speakers there are.
-        let count = (t.lines.compactMap(\.speaker).max() ?? -1) + 1
+        // One name per number in use, so the transcript and exports show each speaker: the kept
+        // ones, then 「说话人 N」 as `addSpeaker` and offline relabeling number them.
+        let count = (t.lines.compactMap(\.speaker).filter { (0..<namedSpeakerLimit).contains($0) }.max() ?? -1) + 1
         if r.speakers.count > count { r.speakers = Array(r.speakers.prefix(count)) }
+        while r.speakers.count < count { r.speakers.append(String(localized: "说话人 \(r.speakers.count + 1)")) }
     }
 
     static func apply(_ s: MirrorSummary?, to r: inout Recording) {
