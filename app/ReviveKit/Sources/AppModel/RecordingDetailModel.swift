@@ -755,6 +755,46 @@ public final class RecordingDetailModel {
         reloadSpeakers()
     }
 
+    /// The other speakers `speaker` may be merged into, by number (合并发言人, X30).
+    public func mergeTargets(for speaker: Int) -> [Int] {
+        Set(transcript?.segments.compactMap(\.speaker) ?? []).subtracting([speaker]).sorted()
+    }
+
+    /// What merging `source` into `target` would do, for the confirmation; nil with a Toast when
+    /// they cannot be merged.
+    public func speakerMergePlan(from source: Int, into target: Int) -> SpeakerMergePlan? {
+        guard !isLabellingSpeakers, !isKeepingVoice else { return nil }
+        do {
+            return try library.speakerMergePlan(recordingId: recordingId, from: source, into: target)
+        } catch VoiceprintError.differentPeople {
+            toast = Toast("「\(speakerName(source))」和「\(speakerName(target))」已经是不同的人，不能合并。确实是同一个人的话，先把名字改成一样")
+        } catch {
+            toast = Toast("发言人刚刚变了，请重新合并")
+        }
+        reloadTranscript()
+        reloadSpeakers()
+        return nil
+    }
+
+    /// 「合并」 after the confirmation: only while the recording is as the plan saw it.
+    public func mergeSpeakers(_ plan: SpeakerMergePlan) {
+        guard plan.recordingId == recordingId, !isLabellingSpeakers, !isKeepingVoice else {
+            toast = Toast("发言人刚刚变了，请重新合并")
+            return
+        }
+        do {
+            try library.mergeSpeakers(plan)
+            toast = Toast("已合并到「\(plan.resultName)」")
+        } catch VoiceprintError.changedMeanwhile {
+            toast = Toast("发言人刚刚变了，请重新合并")
+        } catch {
+            diagnostics?.add("voice", "合并发言人: \(error)")
+            toast = Toast("没能保存，请重试")
+        }
+        reloadTranscript()
+        reloadSpeakers()
+    }
+
     /// Picks someone from 「说话人管理」 for this speaker, without keeping a new sample.
     public func chooseSpeaker(_ speaker: Int, person: UUID) {
         perform("选择说话人") {
@@ -824,7 +864,10 @@ public final class RecordingDetailModel {
     public var speakerShares: [(name: String, percent: Int)] {
         guard let transcript, let recording else { return [] }
         let shares = SpeakerAligner.shares(SpeakerAligner.speakingMs(transcript.segments, durationMs: recording.durationMs))
-        return shares.enumerated().map { (name: speakerName($0.offset), percent: $0.element) }
+        // A number merged away (合并发言人) leaves a gap: it is not listed.
+        let present = Set(transcript.segments.compactMap(\.speaker))
+        return shares.enumerated().filter { present.contains($0.offset) }
+            .map { (name: speakerName($0.offset), percent: $0.element) }
     }
 
     /// After a transcription, when 「转写后区分发言人」 is on and the models are here, unless the

@@ -115,6 +115,8 @@ private struct RecordingDetailContent: View {
     @State private var keepingSpeaker: SpeakerNumber?
     /// 改名 with 「其他录音里同一个人也改」 (features.md X30): only for a confirmed person or a typed name.
     @State private var renamingAcross: SpeakerRenameTarget?
+    /// 合并发言人 (features.md X30), waiting for the user's yes.
+    @State private var mergingSpeakers: SpeakerMergePlan?
 
     var body: some View {
         withSheets(withUpdates(withAlerts(page.toolbar { toolbarContent })))
@@ -177,6 +179,14 @@ private struct RecordingDetailContent: View {
                 Button("取消", role: .cancel) {}
             } message: {
                 Text("只改这条录音。其他录音里的「发言人 N」不一定是同一个人，不会跟着改。留空恢复为「发言人 N」。")
+            }
+            .alert(mergingSpeakers.map { "把「\(model.speakerName($0.source))」合并到「\(model.speakerName($0.target))」？" } ?? "",
+                   isPresented: Binding(get: { mergingSpeakers != nil }, set: { if !$0 { mergingSpeakers = nil } }),
+                   presenting: mergingSpeakers) { plan in
+                Button("合并") { model.mergeSpeakers(plan) }
+                Button("取消", role: .cancel) {}
+            } message: { plan in
+                Text("只改这条录音：「\(model.speakerName(plan.source))」的 \(plan.movedLines) 句改标为同一个人，合并后都显示为「\(plan.resultName)」。文字、时间、说话人管理里的声纹和其他录音都不变。合并后不能撤销，要分开只能重新区分发言人，这条录音的名字会清空。")
             }
             .sheet(item: $renamingAcross) { target in
                 SpeakerRenameSheet(target: target, label: { model.renameCandidateLabel($0) }) { name, everywhere, ticked in
@@ -1403,6 +1413,16 @@ extension RecordingDetailContent {
                 renamingSpeaker = speaker
             } else {
                 renamingAcross = SpeakerRenameTarget(speaker: speaker, currentName: current, scope: scope)
+            }
+        }
+        let targets = model.mergeTargets(for: speaker)
+        if !targets.isEmpty {
+            Menu("合并到…", systemImage: "arrow.triangle.merge") {
+                ForEach(targets, id: \.self) { target in
+                    Button(model.speakerName(target)) {
+                        mergingSpeakers = model.speakerMergePlan(from: speaker, into: target)
+                    }
+                }
             }
         }
         if model.voiceprintsEnabled {

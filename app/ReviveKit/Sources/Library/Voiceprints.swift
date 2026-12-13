@@ -171,6 +171,63 @@ public enum VoiceprintError: Error, Equatable, Sendable {
     case notFound
     /// The speaker's name changed after the rename was offered; nothing was saved.
     case changedMeanwhile
+    /// 合并发言人: the two speakers are already different people (two voiceprints, or two names
+    /// the user gave), so they are not merged.
+    case differentPeople
+}
+
+/// 合并发言人 (X30): what merging one speaker of a recording into another will do, worked out
+/// before the user confirms, and the state it was worked out from. `mergeSpeakers` writes only
+/// while the recording is still in exactly that state.
+public struct SpeakerMergePlan: Equatable, Sendable {
+    public let recordingId: UUID
+    /// The speaker that goes away.
+    public let source: Int
+    /// The speaker its lines join.
+    public let target: Int
+    /// Lines that change from `source` to `target`.
+    public let movedLines: Int
+    /// Who `target` is after the merge; nil for 「发言人 N」 (N = target + 1).
+    public let result: RecordingSpeaker?
+    // The state the plan was made from.
+    let generation: Int
+    let speakers: [Int?]
+    let sourceRow: RecordingSpeaker?
+    let targetRow: RecordingSpeaker?
+
+    /// The name shown for `target` after the merge.
+    public var resultName: String { result?.shownName ?? "发言人 \(target + 1)" }
+
+    /// Strongest first: what the user gave beats a voice guess.
+    private static func rank(_ row: RecordingSpeaker?) -> Int {
+        guard let row else { return 0 }
+        switch row.matchKind {
+        case .confirmed: return 4
+        case .named: return row.name?.isEmpty == false ? 3 : 0
+        case .auto: return 2
+        case .suggested: return 1
+        }
+    }
+
+    /// Who the merged speaker is, or `differentPeople`: two voiceprints (confirmed or recognised)
+    /// that differ, or two names the user gave that differ, are two people.
+    static func merged(_ source: RecordingSpeaker?, into target: RecordingSpeaker?, as number: Int)
+        throws -> RecordingSpeaker? {
+        func bound(_ row: RecordingSpeaker?) -> UUID? {
+            guard let row, row.matchKind == .auto || row.matchKind == .confirmed else { return nil }
+            return row.voiceprintId
+        }
+        func given(_ row: RecordingSpeaker?) -> String? {
+            guard let row, row.matchKind == .confirmed || row.matchKind == .named,
+                  let name = row.name, !name.isEmpty else { return nil }
+            return name
+        }
+        if let a = bound(source), let b = bound(target), a != b { throw VoiceprintError.differentPeople }
+        if let a = given(source), let b = given(target), a != b { throw VoiceprintError.differentPeople }
+        guard var kept = rank(source) > rank(target) ? source : target ?? source, rank(kept) > 0 else { return nil }
+        kept.speaker = number
+        return kept
+    }
 }
 
 /// One speaker of one recording.
@@ -406,6 +463,55 @@ extension RecordingLibrary {
                 if db.changesCount > 0 { changed.insert(other.recordingId) }
             }
             return changed.count
+        }
+    }
+
+    // MARK: 合并发言人 (X30)
+
+    /// What merging `source` into `target` in this recording would do. Throws `differentPeople`
+    /// when they are two people already, `changedMeanwhile` when either speaker is not on the
+    /// transcript. Writes nothing.
+    public func speakerMergePlan(recordingId: UUID, from source: Int, into target: Int) throws -> SpeakerMergePlan {
+        try database.writer.read { db in try Self.mergePlan(db, recordingId: recordingId, from: source, into: target) }
+    }
+
+    private static func mergePlan(_ db: Database, recordingId: UUID, from source: Int, into target: Int) throws
+        -> SpeakerMergePlan {
+        guard source != target, let transcript = try Transcript.fetchOne(db, key: recordingId) else {
+            throw VoiceprintError.changedMeanwhile
+        }
+        let speakers = transcript.segments.map(\.speaker)
+        let moved = speakers.filter { $0 == source }.count
+        guard moved > 0, speakers.contains(target) else { throw VoiceprintError.changedMeanwhile }
+        let sourceRow = try speakerRow(db, recordingId: recordingId, speaker: source)
+        let targetRow = try speakerRow(db, recordingId: recordingId, speaker: target)
+        return SpeakerMergePlan(recordingId: recordingId, source: source, target: target, movedLines: moved,
+                                result: try SpeakerMergePlan.merged(sourceRow, into: targetRow, as: target),
+                                generation: transcript.generation, speakers: speakers,
+                                sourceRow: sourceRow, targetRow: targetRow)
+    }
+
+    /// Merges the speakers as `plan` says, in one write: the lines of `source` (also those kept
+    /// for 恢复原文) become `target`'s; text, times and `generation` stay; `target` is named as
+    /// planned and `source`'s name row goes. Voiceprints, their samples and other recordings are
+    /// not touched. Throws `changedMeanwhile`, writing nothing, when the transcript's lines or
+    /// speakers or either speaker's name changed since the plan was made.
+    public func mergeSpeakers(_ plan: SpeakerMergePlan) throws {
+        try database.writer.write { db in
+            guard try Self.mergePlan(db, recordingId: plan.recordingId, from: plan.source, into: plan.target) == plan,
+                  var transcript = try Transcript.fetchOne(db, key: plan.recordingId)
+            else { throw VoiceprintError.changedMeanwhile }
+            for i in transcript.segments.indices where transcript.segments[i].speaker == plan.source {
+                transcript.segments[i].speaker = plan.target
+            }
+            if var original = transcript.originalSegments {
+                for i in original.indices where original[i].speaker == plan.source { original[i].speaker = plan.target }
+                transcript.originalSegments = original
+            }
+            try transcript.update(db)
+            try RecordingSpeaker.filter(Column("recording_id") == plan.recordingId
+                && [plan.source, plan.target].contains(Column("speaker"))).deleteAll(db)
+            try plan.result?.insert(db)
         }
     }
 
