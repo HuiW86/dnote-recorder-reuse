@@ -114,29 +114,35 @@ public enum SpeakerRecognizer {
     /// spans are averaged by length.
     static func embed(_ audio: URL, spans: [ClosedRange<Int>], modelsDirectory: URL) async throws -> [Float] {
         guard SpeakerDiarizer.isSupportedSystem else { throw DiarizationError.unsupportedSystem }
-        guard SpeakerModels.arePresent(in: modelsDirectory) else { throw DiarizationError.modelsMissing }
-        ModelHub.offlineMode = true
-        let models: OfflineDiarizerModels
-        do {
-            models = try await OfflineDiarizerModels.load(from: modelsDirectory)
-        } catch {
-            throw DiarizationError.modelsMissing
-        }
-        let manager = OfflineDiarizerManager(config: .default)
-        manager.initialize(models: models)
-        do {
-            let (source, _) = try AudioSourceFactory().makeDiskBackedSource(
-                from: audio, targetSampleRate: OfflineDiarizerConfig.default.segmentation.sampleRate)
-            defer { source.cleanup() }
-            let ranges = spans.map { TimeInterval($0.lowerBound) / 1000 ..< TimeInterval($0.upperBound) / 1000 }
-            let vectors = try await manager.embedSpans(audioSource: source, spans: ranges)
-            let weighted = zip(vectors, spans).map { (vector: $0, weight: Double($1.upperBound - $1.lowerBound)) }
-            guard let mean = VoiceprintMatcher.mean(weighted) else { throw DiarizationError.failed("no embedding") }
-            return mean
-        } catch let error as DiarizationError {
-            throw error
-        } catch {
-            throw DiarizationError.failed(String(describing: error))
+        return try await FluidAudioGate.shared.withOfflineAccess {
+            guard SpeakerModels.arePresent(in: modelsDirectory) else { throw DiarizationError.modelsMissing }
+            let models: OfflineDiarizerModels
+            do {
+                models = try await OfflineDiarizerModels.load(from: modelsDirectory)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                throw DiarizationError.modelsMissing
+            }
+            try Task.checkCancellation()
+            let manager = OfflineDiarizerManager(config: .default)
+            manager.initialize(models: models)
+            do {
+                let (source, _) = try AudioSourceFactory().makeDiskBackedSource(
+                    from: audio, targetSampleRate: OfflineDiarizerConfig.default.segmentation.sampleRate)
+                defer { source.cleanup() }
+                let ranges = spans.map { TimeInterval($0.lowerBound) / 1000 ..< TimeInterval($0.upperBound) / 1000 }
+                let vectors = try await manager.embedSpans(audioSource: source, spans: ranges)
+                let weighted = zip(vectors, spans).map { (vector: $0, weight: Double($1.upperBound - $1.lowerBound)) }
+                guard let mean = VoiceprintMatcher.mean(weighted) else { throw DiarizationError.failed("no embedding") }
+                return mean
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let error as DiarizationError {
+                throw error
+            } catch {
+                throw DiarizationError.failed(String(describing: error))
+            }
         }
     }
 }

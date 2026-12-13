@@ -481,8 +481,10 @@ final class BeanStore {
     @ObservationIgnored var macRecorder: AVAudioRecorder?
     @ObservationIgnored var macMeter: Task<Void, Never>?
     @ObservationIgnored var macTap: SystemAudioTap?
-    /// 闻笺 X33: listens to the microphone for live text while a Mac recording runs.
-    @ObservationIgnored var macLiveMic: MacLiveMic?
+    /// 闻笺 X33: what live text listens to while a Mac recording runs (microphone, system sound or both).
+    @ObservationIgnored var macLiveFeed: MacLiveFeed?
+    /// Which Mac recording's live text is current; an older one still finishing writes nothing (#240).
+    @ObservationIgnored var macLiveGeneration = 0
     @ObservationIgnored var macMicStarted: Date?
     @ObservationIgnored var macStarting = false
     /// 录音豆连着，但这次想用 Mac 录。录音豆断开后自然就是用 Mac，不用管这个。

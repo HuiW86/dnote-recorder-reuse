@@ -24,14 +24,23 @@ extension SpeakerModels {
     /// user action; network use is switched off again before returning.
     public static func download(from source: Source, to directory: URL = directory,
                                 progress: (@Sendable (Double) -> Void)? = nil) async throws {
-        ModelRegistry.baseURL = source.baseURL
-        ModelHub.offlineMode = false
-        defer { ModelHub.offlineMode = true }
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        var handler: ProgressHandler?
-        if let progress {
-            handler = { (step: DownloadProgress) in progress(step.fractionCompleted) }
+        try await download(from: source, to: directory) { dir in
+            var handler: ProgressHandler?
+            if let progress {
+                handler = { (step: DownloadProgress) in progress(step.fractionCompleted) }
+            }
+            try await ModelHub.download(.diarizer, to: dir, variant: "offline", progressHandler: handler)
         }
-        try await ModelHub.download(.diarizer, to: directory, variant: "offline", progressHandler: handler)
+    }
+
+    static func download(from source: Source, to directory: URL,
+                         fetch: @escaping @Sendable (URL) async throws -> Void) async throws {
+        try await FluidAudioGate.shared.withExclusiveAccess(prepare: {
+            ModelRegistry.baseURL = source.baseURL
+            ModelHub.offlineMode = false
+        }) {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try await fetch(directory)
+        }
     }
 }

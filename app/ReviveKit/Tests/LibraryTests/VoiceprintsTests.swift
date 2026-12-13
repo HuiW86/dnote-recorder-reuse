@@ -121,4 +121,223 @@ struct VoiceprintsTests {
             try lib.nameSpeaker(recordingId: rec.id, speaker: 3, name: "", voiceprintId: UUID())
         }
     }
+
+    /// A new transcript numbers its speakers afresh (e.g. a cloud engine's labels, #223): the
+    /// names given to the old numbers must not land on other voices. The first one keeps rows
+    /// written before it (none in practice; the order in tests and demo data).
+    @Test func newTranscriptDropsTheOldSpeakerNames() throws {
+        let (lib, root) = try makeLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let rec = try recording(lib)
+        func transcript(_ speakers: [Int?], text: String = "句", step: Int = 1_000) -> Transcript {
+            Transcript(recordingId: rec.id, engine: "account", language: "zh-CN",
+                       segments: speakers.enumerated().map { TranscriptSegment(startMs: $0.offset * step, text: text,
+                                                                                speaker: $0.element) },
+                       createdAt: now)
+        }
+        try lib.nameSpeaker(recordingId: rec.id, speaker: 0, name: "客户")
+        try lib.saveTranscript(transcript([0, 1]))
+        #expect(try lib.recordingSpeakers(recordingId: rec.id).map(\.name) == ["客户"])
+        #expect(try lib.transcript(recordingId: rec.id)?.segments.map(\.speaker) == [0, 1])
+
+        // Stored again with the same starts and speakers, or only the words changed: same voices.
+        try lib.saveTranscript(transcript([0, 1]))
+        #expect(try lib.recordingSpeakers(recordingId: rec.id).map(\.name) == ["客户"])
+        #expect(try lib.storeTranscript(transcript([0, 1], text: "改"),
+                                        ifStill: try lib.transcript(recordingId: rec.id)) != nil)
+        #expect(try lib.recordingSpeakers(recordingId: rec.id).map(\.name) == ["客户"])
+
+        // Same speakers but other line starts, or the speakers gone: the grouping is not the same.
+        try lib.saveTranscript(transcript([0, 1], step: 1_500))
+        #expect(try lib.recordingSpeakers(recordingId: rec.id).isEmpty)
+        try lib.nameSpeaker(recordingId: rec.id, speaker: 0, name: "客户")
+        try lib.saveTranscript(transcript([nil, nil], step: 1_500))
+        #expect(try lib.recordingSpeakers(recordingId: rec.id).isEmpty)
+
+        // The same lines from another device keep the names; a regrouped text there drops them.
+        try lib.saveTranscript(transcript([0, 1]))
+        try lib.nameSpeaker(recordingId: rec.id, speaker: 0, name: "客户")
+        try lib.replaceTranscriptFromOtherDevice(transcript([0, 1], text: "另一台"))
+        #expect(try lib.recordingSpeakers(recordingId: rec.id).map(\.name) == ["客户"])
+        try lib.replaceTranscriptFromOtherDevice(transcript([1, 0]))
+        #expect(try lib.recordingSpeakers(recordingId: rec.id).isEmpty)
+        try lib.nameSpeaker(recordingId: rec.id, speaker: 0, name: "客户")
+
+        try lib.saveTranscript(transcript([1, 0, nil]))
+        #expect(try lib.recordingSpeakers(recordingId: rec.id).isEmpty)
+        #expect(try lib.transcript(recordingId: rec.id)?.segments.map(\.speaker) == [1, 0, nil])
+    }
+
+    /// 「其他录音里同一个人也改」 (X30): never by number or an unconfirmed voice match.
+    @Test func renameScopeNeedsAConfirmedIdentity() throws {
+        let (lib, root) = try makeLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let a = try recording(lib), b = try recording(lib), c = try recording(lib), trashed = try recording(lib)
+        let ana = try lib.addVoiceprint(name: "安娜", isMe: false, consented: true, now: now).id
+        try lib.replaceRecordingSpeakers(recordingId: a.id, with: [
+            RecordingSpeaker(recordingId: a.id, speaker: 0, name: "安娜", voiceprintId: ana, match: .confirmed),
+            RecordingSpeaker(recordingId: a.id, speaker: 1, name: "安娜", voiceprintId: ana, match: .auto, similarity: 0.9),
+            RecordingSpeaker(recordingId: a.id, speaker: 2, name: "客户", voiceprintId: nil, match: .named),
+        ])
+        try lib.replaceRecordingSpeakers(recordingId: b.id, with: [
+            RecordingSpeaker(recordingId: b.id, speaker: 0, name: "安娜", voiceprintId: ana, match: .auto, similarity: 0.8),
+            RecordingSpeaker(recordingId: b.id, speaker: 1, name: "安娜", voiceprintId: ana, match: .suggested, similarity: 0.6),
+        ])
+        try lib.replaceRecordingSpeakers(recordingId: c.id, with: [
+            RecordingSpeaker(recordingId: c.id, speaker: 0, name: "安娜", voiceprintId: ana, match: .confirmed),
+            RecordingSpeaker(recordingId: c.id, speaker: 2, name: "客户", voiceprintId: nil, match: .named),
+            RecordingSpeaker(recordingId: c.id, speaker: 3, name: "客户经理", voiceprintId: nil, match: .named),
+        ])
+        try lib.replaceRecordingSpeakers(recordingId: trashed.id, with: [
+            RecordingSpeaker(recordingId: trashed.id, speaker: 2, name: "客户", voiceprintId: nil, match: .named),
+        ])
+        try lib.trashRecording(id: trashed.id)
+
+        #expect(try lib.speakerRenameScope(recordingId: a.id, speaker: 0)
+            == .person(id: ana, name: "安娜", confirmedRecordings: 1, autoRecordings: 1))
+        #expect(try lib.speakerRenameScope(recordingId: a.id, speaker: 1) == .thisRecordingOnly)  // auto: a guess
+        #expect(try lib.speakerRenameScope(recordingId: b.id, speaker: 1) == .thisRecordingOnly)  // suggested
+        #expect(try lib.speakerRenameScope(recordingId: a.id, speaker: 3) == .thisRecordingOnly)  // bare 「发言人 4」
+        // Same typed name only, exact; not the same number, not the trashed one.
+        #expect(try lib.speakerRenameScope(recordingId: a.id, speaker: 2)
+            == .sameTypedName(name: "客户", candidates: [SpeakerRef(recordingId: c.id, speaker: 2)]))
+        #expect(try lib.speakerRenameScope(recordingId: c.id, speaker: 3) == .thisRecordingOnly)
+    }
+
+    @Test func renameTypedNameOnlyWhereTicked() throws {
+        let (lib, root) = try makeLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let a = try recording(lib), b = try recording(lib), c = try recording(lib)
+        for rec in [a, b, c] {
+            try lib.replaceRecordingSpeakers(recordingId: rec.id, with: [
+                RecordingSpeaker(recordingId: rec.id, speaker: 1, name: "客户", voiceprintId: nil, match: .named),
+            ])
+        }
+        let changed = try lib.renameSpeaker(recordingId: a.id, speaker: 1, to: " 王总 ", expectedName: "客户",
+                                            alsoIn: [SpeakerRef(recordingId: b.id, speaker: 1)])
+        #expect(changed == 1)
+        #expect(try lib.recordingSpeakers(recordingId: a.id).map(\.name) == ["王总"])
+        #expect(try lib.recordingSpeakers(recordingId: b.id).map(\.name) == ["王总"])
+        #expect(try lib.recordingSpeakers(recordingId: c.id).map(\.name) == ["客户"])  // not ticked
+
+        // A stale list: the ticked speaker was renamed meanwhile, so it is left alone.
+        try lib.nameSpeaker(recordingId: c.id, speaker: 1, name: "李工")
+        #expect(try lib.renameSpeaker(recordingId: a.id, speaker: 1, to: "王总监", expectedName: "王总",
+                                      alsoIn: [SpeakerRef(recordingId: c.id, speaker: 1)]) == 0)
+        #expect(try lib.recordingSpeakers(recordingId: c.id).map(\.name) == ["李工"])
+        // This speaker changed meanwhile: nothing is saved anywhere.
+        #expect(throws: VoiceprintError.changedMeanwhile) {
+            try lib.renameSpeaker(recordingId: a.id, speaker: 1, to: "x", expectedName: "客户",
+                                  alsoIn: [SpeakerRef(recordingId: b.id, speaker: 1)])
+        }
+        #expect(try lib.recordingSpeakers(recordingId: b.id).map(\.name) == ["王总"])
+        #expect(throws: VoiceprintError.emptyName) {
+            try lib.renameSpeaker(recordingId: a.id, speaker: 1, to: " ", expectedName: "王总监", alsoIn: [])
+        }
+    }
+
+    // 合并发言人 (X30): one recording only, nothing else of the user's lost.
+
+    private func twoSpeakers(_ lib: RecordingLibrary, _ rec: Recording, polished: Bool = false) throws {
+        let lines = [TranscriptSegment(startMs: 0, text: "开始吧。", speaker: 0),
+                     TranscriptSegment(startMs: 500, text: "好的。", speaker: 1),
+                     TranscriptSegment(startMs: 900, text: "没人说话。"),
+                     TranscriptSegment(startMs: 1_500, text: "那就这样。", speaker: 2)]
+        try lib.saveTranscript(Transcript(recordingId: rec.id, engine: "test", language: "zh-CN",
+                                          segments: lines.map { TranscriptSegment(startMs: $0.startMs, text: "润色" + $0.text, speaker: $0.speaker) },
+                                          createdAt: now, originalSegments: polished ? lines : nil))
+    }
+
+    @Test func mergeMovesLinesAndKeepsEverythingElse() throws {
+        let (lib, root) = try makeLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let a = try recording(lib), b = try recording(lib)
+        try twoSpeakers(lib, a, polished: true)
+        let ana = try lib.addVoiceprint(name: "安娜", isMe: false, consented: true, now: now)
+        try lib.addVoiceprintSample(sample(ana.id, .phone, at: 1, recordingId: a.id))
+        try lib.replaceRecordingSpeakers(recordingId: a.id, with: [
+            RecordingSpeaker(recordingId: a.id, speaker: 0, name: "客户", voiceprintId: nil, match: .named),
+            RecordingSpeaker(recordingId: a.id, speaker: 2, name: "安娜", voiceprintId: ana.id, match: .confirmed),
+        ])
+        try lib.replaceRecordingSpeakers(recordingId: b.id, with: [
+            RecordingSpeaker(recordingId: b.id, speaker: 1, name: "客户", voiceprintId: nil, match: .named),
+        ])
+        let before = try #require(try lib.transcript(recordingId: a.id))
+
+        // An unnamed speaker takes the name of the one it joins.
+        let plan = try lib.speakerMergePlan(recordingId: a.id, from: 1, into: 0)
+        #expect(plan.movedLines == 1 && plan.resultName == "客户")
+        try lib.mergeSpeakers(plan)
+        let after = try #require(try lib.transcript(recordingId: a.id))
+        #expect(after.segments.map(\.speaker) == [0, 0, nil, 2])
+        #expect(after.originalSegments?.map(\.speaker) == [0, 0, nil, 2])
+        #expect(after.segments.map(\.text) == before.segments.map(\.text))
+        #expect(after.segments.map(\.startMs) == before.segments.map(\.startMs))
+        #expect(after.originalSegments?.map(\.text) == before.originalSegments?.map(\.text))
+        #expect(after.generation == before.generation)
+        // A typed name joining the confirmed person of the same name keeps the person.
+        try lib.nameSpeaker(recordingId: a.id, speaker: 0, name: "安娜")
+        let toPerson = try lib.speakerMergePlan(recordingId: a.id, from: 0, into: 2)
+        #expect(toPerson.result?.voiceprintId == ana.id && toPerson.result?.matchKind == .confirmed)
+        try lib.mergeSpeakers(toPerson)
+        #expect(try lib.recordingSpeakers(recordingId: a.id).map(\.speaker) == [2])
+        #expect(try lib.recordingSpeakers(recordingId: a.id).first?.name == "安娜")
+        #expect(try lib.transcript(recordingId: a.id)?.segments.map(\.speaker) == [2, 2, nil, 2])
+        // Voiceprints, samples and the other recording are untouched.
+        #expect(try lib.voiceprints().map(\.name) == ["安娜"])
+        #expect(try lib.voiceprintSamples(model: "m").map(\.recordingId) == [a.id])
+        #expect(try lib.recordingSpeakers(recordingId: b.id).map(\.name) == ["客户"])
+    }
+
+    @Test func mergeRefusesTwoPeople() throws {
+        let (lib, root) = try makeLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let a = try recording(lib)
+        try twoSpeakers(lib, a)
+        let ana = try lib.addVoiceprint(name: "安娜", isMe: false, consented: true, now: now)
+        let boss = try lib.addVoiceprint(name: "王总", isMe: false, consented: true, now: now)
+        try lib.replaceRecordingSpeakers(recordingId: a.id, with: [
+            RecordingSpeaker(recordingId: a.id, speaker: 0, name: "安娜", voiceprintId: ana.id, match: .confirmed),
+            RecordingSpeaker(recordingId: a.id, speaker: 1, name: "王总", voiceprintId: boss.id, match: .auto, similarity: 0.8),
+            RecordingSpeaker(recordingId: a.id, speaker: 2, name: "客户", voiceprintId: nil, match: .named),
+        ])
+        // Two voiceprints, or two names the user gave, are two people.
+        #expect(throws: VoiceprintError.differentPeople) { try lib.speakerMergePlan(recordingId: a.id, from: 1, into: 0) }
+        #expect(throws: VoiceprintError.differentPeople) { try lib.speakerMergePlan(recordingId: a.id, from: 2, into: 0) }
+        // A recognised voice the user never confirmed gives way to a typed name.
+        let plan = try lib.speakerMergePlan(recordingId: a.id, from: 1, into: 2)
+        #expect(plan.result?.name == "客户" && plan.result?.voiceprintId == nil)
+        // A suggestion is not an identity.
+        try lib.replaceRecordingSpeakers(recordingId: a.id, with: [
+            RecordingSpeaker(recordingId: a.id, speaker: 0, name: "安娜", voiceprintId: ana.id, match: .confirmed),
+            RecordingSpeaker(recordingId: a.id, speaker: 1, name: "王总", voiceprintId: boss.id, match: .suggested, similarity: 0.6),
+        ])
+        #expect(try lib.speakerMergePlan(recordingId: a.id, from: 1, into: 0).resultName == "安娜")
+        // Not on the transcript, or itself.
+        #expect(throws: VoiceprintError.changedMeanwhile) { try lib.speakerMergePlan(recordingId: a.id, from: 5, into: 0) }
+        #expect(throws: VoiceprintError.changedMeanwhile) { try lib.speakerMergePlan(recordingId: a.id, from: 0, into: 0) }
+    }
+
+    @Test func mergeWritesNothingOnceChanged() throws {
+        let (lib, root) = try makeLibrary()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let a = try recording(lib)
+        try twoSpeakers(lib, a)
+        let stale = try lib.speakerMergePlan(recordingId: a.id, from: 1, into: 0)
+        // A name given meanwhile.
+        try lib.nameSpeaker(recordingId: a.id, speaker: 1, name: "王总")
+        #expect(throws: VoiceprintError.changedMeanwhile) { try lib.mergeSpeakers(stale) }
+        #expect(try lib.transcript(recordingId: a.id)?.segments.map(\.speaker) == [0, 1, nil, 2])
+        #expect(try lib.recordingSpeakers(recordingId: a.id).map(\.name) == ["王总"])
+        // Speakers worked out again meanwhile (same text, same generation).
+        let plan = try lib.speakerMergePlan(recordingId: a.id, from: 1, into: 0)
+        let generation = try #require(try lib.transcript(recordingId: a.id)).generation
+        try lib.saveSpeakers(recordingId: a.id, generation: generation, speakers: [1, 0, nil, 2])
+        #expect(throws: VoiceprintError.changedMeanwhile) { try lib.mergeSpeakers(plan) }
+        #expect(try lib.transcript(recordingId: a.id)?.segments.map(\.speaker) == [1, 0, nil, 2])
+        // The same plan twice: the second finds the speaker gone.
+        let fresh = try lib.speakerMergePlan(recordingId: a.id, from: 2, into: 0)
+        try lib.mergeSpeakers(fresh)
+        #expect(throws: VoiceprintError.changedMeanwhile) { try lib.mergeSpeakers(fresh) }
+    }
 }

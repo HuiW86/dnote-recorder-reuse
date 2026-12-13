@@ -34,7 +34,7 @@ extension Recording {
     func transcriptLines(clean: Bool) -> [TranscriptSegment] {
         segments.map {
             TranscriptSegment(startMs: Int(($0.start * 1000).rounded()), text: clean ? ($0.clean ?? $0.text) : $0.text,
-                              speaker: $0.speaker)
+                              speaker: $0.speaker.flatMap { (0..<MirrorView.namedSpeakerLimit).contains($0) ? $0 : nil })
         }
     }
 

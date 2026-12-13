@@ -1006,6 +1006,49 @@ struct VoiceprintNamesTests {
         #expect(model.speakerMatch(0) == nil)
         model.chooseSpeaker(0, person: ana.id)
         #expect(model.speakerMatch(0)?.matchKind == .confirmed)
+
+        // 「其他录音里同一个人也改」: the person, once confirmed here.
+        #expect(model.renameScope(0) == .person(id: ana.id, name: "安娜", confirmedRecordings: 0, autoRecordings: 0))
+        model.renamePerson(of: 0, person: ana.id, to: "Anna")
+        #expect(model.speakerName(0) == "Anna" && model.speakerName(1) == "Anna")
+        #expect(try f.library.voiceprints().map(\.name) == ["Anna"])
+        model.renamePerson(of: 0, person: UUID(), to: "x")  // not who it is now: nothing changes
+        #expect(model.speakerName(0) == "Anna")
+        #expect(model.toast?.text == "发言人刚刚变了，请重新改名")
+        // A typed name with no other recording using it: this recording only.
+        model.renameSpeaker(1, to: "客户")
+        #expect(model.renameScope(1) == .thisRecordingOnly)
+        model.renameSpeaker(1, from: "客户", to: "王总", alsoIn: [])
+        #expect(model.speakerName(1) == "王总")
+        #expect(model.toast?.text == "已改名")
+    }
+
+    /// 合并发言人 (X30): asked first, then one recording only; two people are not merged.
+    @Test func mergeSpeakers() async throws {
+        let f = try await DetailFixture()
+        try f.library.saveTranscript(Transcript(recordingId: f.recording.id, engine: "test", language: "zh-CN",
+                                                segments: [TranscriptSegment(startMs: 0, text: "开始吧。", speaker: 0),
+                                                           TranscriptSegment(startMs: 500, text: "好的。", speaker: 1),
+                                                           TranscriptSegment(startMs: 1_000, text: "那就这样。", speaker: 2)],
+                                                createdAt: Date()))
+        let model = RecordingDetailModel(recordingId: f.recording.id, library: f.library, player: f.player)
+        #expect(model.mergeTargets(for: 1) == [0, 2])
+        let plan = try #require(model.speakerMergePlan(from: 1, into: 0))
+        #expect(model.transcript?.segments.map(\.speaker) == [0, 1, 2])  // nothing yet
+        model.mergeSpeakers(plan)
+        #expect(model.toast?.text == "已合并到「发言人 1」")
+        #expect(model.transcript?.segments.map(\.speaker) == [0, 0, 2])
+        #expect(model.transcript?.segments.map(\.text) == ["开始吧。", "好的。", "那就这样。"])
+        #expect(model.mergeTargets(for: 0) == [2])
+        #expect(model.speakerShares.map(\.name) == ["发言人 1", "发言人 3"])  // no 「发言人 2」 at 0%
+        model.mergeSpeakers(plan)  // stale
+        #expect(model.toast?.text == "发言人刚刚变了，请重新合并")
+
+        model.renameSpeaker(0, to: "客户")
+        model.renameSpeaker(2, to: "王总")
+        #expect(model.speakerMergePlan(from: 2, into: 0) == nil)
+        #expect(model.toast?.text.contains("已经是不同的人") == true)
+        #expect(model.transcript?.segments.map(\.speaker) == [0, 0, 2])
     }
 
     @Test func settingsList() async throws {

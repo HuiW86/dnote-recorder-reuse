@@ -672,10 +672,10 @@ public final class RecordingLibrary: Sendable {
     private static func storeTranscript(_ db: Database, _ transcript: Transcript, automatic: [ReviewChange],
                                         now: Date) throws -> Transcript {
         var transcript = transcript
-        let previous = try Int.fetchOne(db, sql: "SELECT generation FROM transcript WHERE recording_id = ?",
-                                        arguments: [transcript.recordingId])
-        transcript.generation = (previous ?? 0) + 1
+        let previous = try Transcript.fetchOne(db, key: transcript.recordingId)
+        transcript.generation = (previous?.generation ?? 0) + 1
         try transcript.save(db)
+        try dropSpeakerNamesIfRegrouped(db, from: previous, to: transcript)
         if !automatic.isEmpty {
             try ReviewFlagStore.recordChanges(db, recordingId: transcript.recordingId, applied: automatic,
                                               suggestions: [], now: now)
@@ -683,6 +683,18 @@ public final class RecordingLibrary: Sendable {
         // As read back: the database keeps dates to the millisecond, so a later `ifStill:` check
         // against this value compares equal only to what was actually stored.
         return try Transcript.fetchOne(db, key: transcript.recordingId) ?? transcript
+    }
+
+    /// A new transcript may number its speakers afresh (a cloud engine's labels, or none until
+    /// they are told apart again): names given to the old numbers would then land on other
+    /// voices, so they go. Kept when every line has the same start and speaker as before (the
+    /// same text stored again, or only the words changed): the numbers still mean the same voices.
+    static func dropSpeakerNamesIfRegrouped(_ db: Database, from previous: Transcript?, to new: Transcript) throws {
+        guard let previous else { return }
+        let before = previous.segments.map { [$0.startMs, $0.speaker] as [Int?] }
+        let after = new.segments.map { [$0.startMs, $0.speaker] as [Int?] }
+        guard before != after else { return }
+        try RecordingSpeaker.filter(Column("recording_id") == new.recordingId).deleteAll(db)
     }
 
     /// A transcription done again (#153): stored only if the transcript is still the one it was

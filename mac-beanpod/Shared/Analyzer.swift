@@ -167,7 +167,6 @@ nonisolated enum Analyzer {
                         template: SummaryTemplate? = nil, candidates: [SummaryTemplate] = [],
                         detail: SummaryDetail = .auto, config: LLMConfig,
                         progress: (@Sendable (AnalysisProgress) -> Void)? = nil) async throws -> Analysis {
-        let depth = detail.depth(duration: duration, characters: transcript.count)
         // 长录音先分块整理成详细笔记，再整体整理，避免超出模型的上下文
         var material = transcript
         if transcript.count > longTranscriptThreshold {
@@ -185,15 +184,27 @@ nonisolated enum Analyzer {
             material = notes.joined(separator: "\n\n")
         }
 
-        let plan = templatePlan(profession: profession, fixedScene: fixedScene, template: template,
-                                candidates: candidates, depth: depth)
-        let user = "录音时长：\(promptDuration(duration))\n\n文字稿：\n\(material)"
+        let (plan, user) = finalPrompt(transcript: transcript, material: material, duration: duration,
+                                       profession: profession, fixedScene: fixedScene, template: template,
+                                       candidates: candidates, detail: detail)
         progress?(AnalysisProgress(step: .writing))
         let reply = try await chat(config, system: plan.system, user: user, json: true,
                                    onText: reporter(progress, .writing, json: true))
         var analysis = try parse(reply, fixedScene: plan.fixedScene, candidates: plan.candidates, source: config.model)
         if let id = plan.templateId { analysis.templateId = id }
         return analysis
+    }
+
+    /// The last request `analyze` sends: system prompt and user message. `material` is `transcript`
+    /// itself, or its chunk notes when it is long; the depth follows the whole transcript.
+    /// LivePromptTests (T-M4-29) checks the formal prompt through here.
+    static func finalPrompt(transcript: String, material: String, duration: TimeInterval, profession: Profession,
+                            fixedScene: Scene?, template: SummaryTemplate?, candidates: [SummaryTemplate],
+                            detail: SummaryDetail) -> (plan: TemplatePlan, user: String) {
+        let depth = detail.depth(duration: duration, characters: transcript.count)
+        let plan = templatePlan(profession: profession, fixedScene: fixedScene, template: template,
+                                candidates: candidates, depth: depth)
+        return (plan, "录音时长：\(promptDuration(duration))\n\n文字稿：\n\(material)")
     }
 
     /// 整理纪要的提示词。分章、写法、待办和 outline 的要求和闻笺 iPhone 版共用（Summarizer 里的同名片段），

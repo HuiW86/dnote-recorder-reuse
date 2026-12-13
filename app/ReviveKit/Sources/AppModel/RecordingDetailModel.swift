@@ -603,6 +603,8 @@ public final class RecordingDetailModel {
                 }
                 transcript = stored
                 reloadReviewFlags()
+                // The old speaker names went with the old transcript.
+                reloadSpeakers()
                 succeeded = true
                 autoCheckTerms(stored)
                 autoLabelSpeakers()
@@ -704,6 +706,95 @@ public final class RecordingDetailModel {
         perform("发言人改名") { try library.nameSpeaker(recordingId: recordingId, speaker: speaker, name: name) }
     }
 
+    /// What 「其他录音里同一个人也改」 may offer for this speaker (X30): only a person the user
+    /// confirmed, or a name the user typed in other recordings too; never the number or a guess.
+    public func renameScope(_ speaker: Int) -> SpeakerRenameScope {
+        (try? library.speakerRenameScope(recordingId: recordingId, speaker: speaker)) ?? .thisRecordingOnly
+    }
+
+    /// 「11月7日 14:02 · 发言人 2」 for one ticked candidate of `.sameTypedName`.
+    public func renameCandidateLabel(_ ref: SpeakerRef) -> String {
+        let title = (try? library.recording(id: ref.recordingId)).map { RecordingText.title($0) } ?? "录音"
+        return "\(title) · 发言人 \(ref.speaker + 1)"
+    }
+
+    /// Renames the person this speaker was confirmed as, in every recording tied to them; only
+    /// while the speaker is still confirmed as `person`.
+    public func renamePerson(of speaker: Int, person: UUID, to name: String) {
+        guard case .person(let id, _, _, _) = renameScope(speaker), id == person else {
+            toast = Toast("发言人刚刚变了，请重新改名")
+            reloadSpeakers()
+            return
+        }
+        do {
+            try library.renameVoiceprint(id: person, to: name)
+            toast = Toast("已改名，其他录音里的这个人也改了")
+        } catch VoiceprintError.emptyName {
+            toast = Toast("先填名字")
+        } catch {
+            diagnostics?.add("voice", "发言人改名: \(error)")
+            toast = Toast("没能保存，请重试")
+        }
+        reloadSpeakers()
+    }
+
+    /// Renames a typed name here and in the other recordings the user ticked, in one write.
+    public func renameSpeaker(_ speaker: Int, from expectedName: String, to name: String, alsoIn others: [SpeakerRef]) {
+        do {
+            let changed = try library.renameSpeaker(recordingId: recordingId, speaker: speaker, to: name,
+                                                    expectedName: expectedName, alsoIn: others)
+            toast = Toast(changed == 0 ? "已改名" : "已改名，另改了 \(changed) 条录音")
+        } catch VoiceprintError.emptyName {
+            toast = Toast("先填名字")
+        } catch VoiceprintError.changedMeanwhile {
+            toast = Toast("发言人刚刚变了，请重新改名")
+        } catch {
+            diagnostics?.add("voice", "发言人改名: \(error)")
+            toast = Toast("没能保存，请重试")
+        }
+        reloadSpeakers()
+    }
+
+    /// The other speakers `speaker` may be merged into, by number (合并发言人, X30).
+    public func mergeTargets(for speaker: Int) -> [Int] {
+        Set(transcript?.segments.compactMap(\.speaker) ?? []).subtracting([speaker]).sorted()
+    }
+
+    /// What merging `source` into `target` would do, for the confirmation; nil with a Toast when
+    /// they cannot be merged.
+    public func speakerMergePlan(from source: Int, into target: Int) -> SpeakerMergePlan? {
+        guard !isLabellingSpeakers, !isKeepingVoice else { return nil }
+        do {
+            return try library.speakerMergePlan(recordingId: recordingId, from: source, into: target)
+        } catch VoiceprintError.differentPeople {
+            toast = Toast("「\(speakerName(source))」和「\(speakerName(target))」已经是不同的人，不能合并。确实是同一个人的话，先把名字改成一样")
+        } catch {
+            toast = Toast("发言人刚刚变了，请重新合并")
+        }
+        reloadTranscript()
+        reloadSpeakers()
+        return nil
+    }
+
+    /// 「合并」 after the confirmation: only while the recording is as the plan saw it.
+    public func mergeSpeakers(_ plan: SpeakerMergePlan) {
+        guard plan.recordingId == recordingId, !isLabellingSpeakers, !isKeepingVoice else {
+            toast = Toast("发言人刚刚变了，请重新合并")
+            return
+        }
+        do {
+            try library.mergeSpeakers(plan)
+            toast = Toast("已合并到「\(plan.resultName)」")
+        } catch VoiceprintError.changedMeanwhile {
+            toast = Toast("发言人刚刚变了，请重新合并")
+        } catch {
+            diagnostics?.add("voice", "合并发言人: \(error)")
+            toast = Toast("没能保存，请重试")
+        }
+        reloadTranscript()
+        reloadSpeakers()
+    }
+
     /// Picks someone from 「说话人管理」 for this speaker, without keeping a new sample.
     public func chooseSpeaker(_ speaker: Int, person: UUID) {
         perform("选择说话人") {
@@ -773,12 +864,17 @@ public final class RecordingDetailModel {
     public var speakerShares: [(name: String, percent: Int)] {
         guard let transcript, let recording else { return [] }
         let shares = SpeakerAligner.shares(SpeakerAligner.speakingMs(transcript.segments, durationMs: recording.durationMs))
-        return shares.enumerated().map { (name: speakerName($0.offset), percent: $0.element) }
+        // A number merged away (合并发言人) leaves a gap: it is not listed.
+        let present = Set(transcript.segments.compactMap(\.speaker))
+        return shares.enumerated().filter { present.contains($0.offset) }
+            .map { (name: speakerName($0.offset), percent: $0.element) }
     }
 
-    /// After a transcription, when 「转写后区分发言人」 is on and the models are here. Silent.
+    /// After a transcription, when 「转写后区分发言人」 is on and the models are here, unless the
+    /// engine (the 闻笺 account's cloud) already told the voices apart; 「区分发言人」 by hand still
+    /// redoes them on this device. Silent.
     private func autoLabelSpeakers() {
-        guard preferences?.speakerLabelsEnabled == true, canLabelSpeakers else { return }
+        guard preferences?.speakerLabelsEnabled == true, canLabelSpeakers, !hasSpeakers else { return }
         labelSpeakers(byHand: false)
     }
 

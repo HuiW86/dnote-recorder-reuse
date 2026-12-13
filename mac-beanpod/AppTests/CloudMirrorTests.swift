@@ -107,6 +107,69 @@ struct CloudMirrorTests {
         #expect(try mirror.summary(recordingId: row.id)?.todos.first?.done == false)
     }
 
+    // MARK: Speaker names across a transcript from the other device (#263)
+
+    private func named(_ segments: [Segment], _ speakers: [String]) -> RevivePodApp.Recording {
+        var r = RevivePodApp.Recording(id: 1, size: 0, date: Date(timeIntervalSince1970: 0), duration: 10)
+        r.segments = segments
+        r.speakers = speakers
+        return r
+    }
+
+    private func mirrored(_ lines: [(Int, String, Int?)]) -> MirrorTranscript {
+        MirrorTranscript(lines: lines.map { MirrorLine(startMs: $0.0, text: $0.1, original: nil, speaker: $0.2) },
+                         engine: "本机")
+    }
+
+    private func defaultName(_ n: Int) -> String { String(localized: "说话人 \(n)") }
+
+    @Test func onlyWordsChangedKeepsTheNames() {
+        var r = named([Segment(start: 0, text: "开始", speaker: 0), Segment(start: 2.4, text: "好", speaker: 1)], ["张三", "李四"])
+        MirrorView.apply(mirrored([(0, "我们开始", 0), (2_400, "好的", 1)]), to: &r)
+        #expect(r.segments.map(\.text) == ["我们开始", "好的"])
+        #expect(r.speakers == ["张三", "李四"])
+    }
+
+    @Test func regroupedSpeakersDropTheOldNames() {
+        var r = named([Segment(start: 0, text: "开始", speaker: 0), Segment(start: 2.4, text: "好", speaker: 1)], ["张三", "李四"])
+        // The same starts, numbered afresh: 0 is now the voice that was 李四.
+        MirrorView.apply(mirrored([(0, "开始", 1), (2_400, "好", 0)]), to: &r)
+        #expect(r.speakers == [defaultName(1), defaultName(2)])
+    }
+
+    @Test func movedSentencesDropTheOldNames() {
+        var r = named([Segment(start: 0, text: "开始", speaker: 0), Segment(start: 2.4, text: "好", speaker: 1)], ["张三", "李四"])
+        MirrorView.apply(mirrored([(0, "开始", 0), (3_100, "好", 1)]), to: &r)
+        #expect(r.speakers == [defaultName(1), defaultName(2)])
+    }
+
+    @Test func speakersWithoutNamesGetDefaultsForTheTranscriptAndExports() {
+        var r = named([], [])
+        MirrorView.apply(mirrored([(0, "开始", 0), (1_000, "好", 2)]), to: &r)
+        #expect(r.speakers == [defaultName(1), defaultName(2), defaultName(3)])
+        #expect(r.subtitles(.vtt, speakers: true).contains("<v \(defaultName(3))>好"))
+    }
+
+    @Test func hugeOrNegativeSpeakerNumbersAllocateNoNames() {
+        var r = named([], [])
+        MirrorView.apply(mirrored([(0, "开始", 0), (1_000, "好", Int.max), (2_000, "嗯", -3)]), to: &r)
+        #expect(r.speakers == [defaultName(1)])
+        #expect(r.segments.map(\.speaker) == [0, Int.max, -3])
+        #expect(r.transcriptLines(clean: false).map(\.speaker) == [0, nil, nil])
+        #expect(r.speakerStats.isEmpty)
+        // The numbers go back unchanged, so the two sides still agree.
+        #expect(MirrorView.transcript(r)?.lines.map(\.speaker) == [0, Int.max, -3])
+    }
+
+    @Test func anEmptyTranscriptClearsTheNames() {
+        var r = named([Segment(start: 0, text: "开始", speaker: 0)], ["张三"])
+        MirrorView.apply(MirrorTranscript(lines: [], engine: "本机"), to: &r)
+        #expect(r.segments.isEmpty && r.transcript == nil && r.speakers.isEmpty)
+        r = named([Segment(start: 0, text: "开始", speaker: 0)], ["张三"])
+        MirrorView.apply(nil as MirrorTranscript?, to: &r)
+        #expect(r.speakers.isEmpty)
+    }
+
     @Test func addsARecordingFromTheOtherDevice() async throws {
         let wav = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).wav")
         let m4a = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).m4a")

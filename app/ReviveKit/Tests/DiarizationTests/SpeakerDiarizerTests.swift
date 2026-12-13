@@ -5,7 +5,9 @@ import Testing
 import Transcription
 
 // X30, ADR-016: the FluidAudio side. The models are not in CI, so these cover what happens
-// around them: conversion of the diarizer's output, and failing offline when they are missing.
+// around them: conversion of the diarizer's output, failing offline when they are missing, and
+// process-wide mutual exclusion around FluidAudio's global offlineMode.
+@Suite(.serialized)
 struct SpeakerDiarizerTests {
     @Test func secondsBecomeTurnsInMs() {
         let turns = SpeakerDiarizer.turns(from: [
@@ -54,6 +56,339 @@ struct SpeakerDiarizerTests {
                                                  speakingMs: [40_000, 12_000])
         #expect(lines == ["voiceprint-scores rec=abcdef01 speaker=0 speech_ms=40000 11111111=0.2000",
                           "voiceprint-scores rec=abcdef01 speaker=1 speech_ms=12000 11111111=0.7123 22222222=0.5000"])
+    }
+
+    @Test func downloadBlocksDiarizationAndEmbeddingAcrossDirectories() async throws {
+        let downloadDir = try makeTempDirectory()
+        let diarizeDir = try makeTempDirectory()
+        let embedDir = try makeTempDirectory()
+        defer {
+            try? FileManager.default.removeItem(at: downloadDir)
+            try? FileManager.default.removeItem(at: diarizeDir)
+            try? FileManager.default.removeItem(at: embedDir)
+        }
+
+        let downloadStarted = Signal()
+        let releaseDownload = Signal()
+        let events = EventLog()
+
+        let downloadTask = Task {
+            try await SpeakerModels.download(from: .hfMirror, to: downloadDir) { _ in
+                #expect(!FluidAudioGate.isOfflineMode)
+                await events.append("download-start")
+                await downloadStarted.open()
+                await releaseDownload.wait()
+                #expect(!FluidAudioGate.isOfflineMode)
+                await events.append("download-end")
+            }
+        }
+        await downloadStarted.wait()
+
+        let offlineGateTask = Task {
+            try await FluidAudioGate.shared.withOfflineAccess {
+                await events.append("offline-gate")
+                return FluidAudioGate.isOfflineMode
+            }
+        }
+        let turnsTask: Task<DiarizationError?, Error>? = SpeakerDiarizer.isSupportedSystem ? Task {
+            do {
+                _ = try await SpeakerDiarizer.turns(in: diarizeDir.appendingPathComponent("none.wav"), modelsDirectory: diarizeDir)
+                return nil
+            } catch let error as DiarizationError {
+                return error
+            }
+        } : nil
+        let embedTask: Task<DiarizationError?, Error>? = SpeakerDiarizer.isSupportedSystem ? Task {
+            do {
+                _ = try await SpeakerRecognizer.embed(embedDir.appendingPathComponent("none.wav"), spans: [0...1_000], modelsDirectory: embedDir)
+                return nil
+            } catch let error as DiarizationError {
+                return error
+            }
+        } : nil
+
+        await waitForWaiters(SpeakerDiarizer.isSupportedSystem ? 3 : 1)
+        #expect(!FluidAudioGate.isOfflineMode)
+        #expect(await events.snapshot() == ["download-start"])
+
+        await releaseDownload.open()
+        try await downloadTask.value
+        #expect(try await offlineGateTask.value)
+        if let turnsTask, let embedTask {
+            #expect(try await turnsTask.value == .modelsMissing)
+            #expect(try await embedTask.value == .modelsMissing)
+            #expect(try FileManager.default.contentsOfDirectory(atPath: diarizeDir.path).isEmpty)
+            #expect(try FileManager.default.contentsOfDirectory(atPath: embedDir.path).isEmpty)
+        }
+        #expect(FluidAudioGate.isOfflineMode)
+        #expect(await events.snapshot() == ["download-start", "download-end", "offline-gate"])
+    }
+
+    @Test func offlineRunBlocksDownloadAndNeverTurnsOnline() async throws {
+        let downloadDir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: downloadDir) }
+
+        let offlineStarted = Signal()
+        let releaseOffline = Signal()
+        let events = EventLog()
+
+        let offlineTask = Task {
+            try await FluidAudioGate.shared.withOfflineAccess {
+                #expect(FluidAudioGate.isOfflineMode)
+                await events.append("offline-start")
+                await offlineStarted.open()
+                await releaseOffline.wait()
+                #expect(FluidAudioGate.isOfflineMode)
+                await events.append("offline-end")
+            }
+        }
+        await offlineStarted.wait()
+
+        let downloadTask = Task {
+            try await SpeakerModels.download(from: .huggingface, to: downloadDir) { _ in
+                #expect(!FluidAudioGate.isOfflineMode)
+                await events.append("download-start")
+                await events.append("download-end")
+            }
+        }
+        await waitForWaiters(1)
+        #expect(FluidAudioGate.isOfflineMode)
+        #expect(await events.snapshot() == ["offline-start"])
+
+        await releaseOffline.open()
+        try await offlineTask.value
+        try await downloadTask.value
+        #expect(FluidAudioGate.isOfflineMode)
+        #expect(await events.snapshot() == ["offline-start", "offline-end", "download-start", "download-end"])
+    }
+
+    @Test func concurrentDownloadsAreSerialized() async throws {
+        let dir1 = try makeTempDirectory()
+        let dir2 = try makeTempDirectory()
+        defer {
+            try? FileManager.default.removeItem(at: dir1)
+            try? FileManager.default.removeItem(at: dir2)
+        }
+
+        let firstStarted = Signal()
+        let releaseFirst = Signal()
+        let events = EventLog()
+
+        let first = Task {
+            try await SpeakerModels.download(from: .huggingface, to: dir1) { _ in
+                #expect(!FluidAudioGate.isOfflineMode)
+                await events.append("d1-start")
+                await firstStarted.open()
+                await releaseFirst.wait()
+                #expect(!FluidAudioGate.isOfflineMode)
+                await events.append("d1-end")
+            }
+        }
+        await firstStarted.wait()
+
+        let second = Task {
+            try await SpeakerModels.download(from: .hfMirror, to: dir2) { _ in
+                #expect(!FluidAudioGate.isOfflineMode)
+                await events.append("d2-start")
+                await events.append("d2-end")
+            }
+        }
+        await waitForWaiters(1)
+        #expect(!FluidAudioGate.isOfflineMode)
+        #expect(await events.snapshot() == ["d1-start"])
+
+        await releaseFirst.open()
+        try await first.value
+        try await second.value
+        #expect(FluidAudioGate.isOfflineMode)
+        #expect(await events.snapshot() == ["d1-start", "d1-end", "d2-start", "d2-end"])
+    }
+
+    @Test func downloadErrorRestoresOfflineModeAndUnblocksDiarization() async throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let downloadStarted = Signal()
+        let releaseDownload = Signal()
+
+        let downloadTask = Task {
+            try await SpeakerModels.download(from: .huggingface, to: dir) { _ in
+                #expect(!FluidAudioGate.isOfflineMode)
+                await downloadStarted.open()
+                await releaseDownload.wait()
+                throw TestDownloadFailure()
+            }
+        }
+        await downloadStarted.wait()
+
+        let waitingOffline = Task {
+            try await FluidAudioGate.shared.withOfflineAccess {
+                FluidAudioGate.isOfflineMode
+            }
+        }
+        await waitForWaiters(1)
+        await releaseDownload.open()
+
+        do {
+            try await downloadTask.value
+            Issue.record("expected download failure")
+        } catch is TestDownloadFailure {
+        }
+        #expect(try await waitingOffline.value)
+        #expect(FluidAudioGate.isOfflineMode)
+    }
+
+    @Test func downloadCancellationRestoresOfflineModeAndUnblocksDiarization() async throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let downloadStarted = Signal()
+
+        let downloadTask = Task {
+            try await SpeakerModels.download(from: .huggingface, to: dir) { _ in
+                #expect(!FluidAudioGate.isOfflineMode)
+                await downloadStarted.open()
+                try await Task.sleep(for: .seconds(30))
+            }
+        }
+        await downloadStarted.wait()
+
+        let waitingOffline = Task {
+            try await FluidAudioGate.shared.withOfflineAccess {
+                FluidAudioGate.isOfflineMode
+            }
+        }
+        await waitForWaiters(1)
+        downloadTask.cancel()
+
+        do {
+            try await downloadTask.value
+            Issue.record("expected cancellation")
+        } catch is CancellationError {
+        }
+        #expect(try await waitingOffline.value)
+        #expect(FluidAudioGate.isOfflineMode)
+    }
+
+    @Test func cancelledWaiterThrowsWithoutDisturbingDownloadOrNextWaiter() async throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let downloadStarted = Signal()
+        let releaseDownload = Signal()
+
+        let downloadTask = Task {
+            try await SpeakerModels.download(from: .hfMirror, to: dir) { _ in
+                await downloadStarted.open()
+                await releaseDownload.wait()
+                #expect(!FluidAudioGate.isOfflineMode)
+            }
+        }
+        await downloadStarted.wait()
+
+        let cancelledWaiter = Task {
+            try await FluidAudioGate.shared.withOfflineAccess {
+                FluidAudioGate.isOfflineMode
+            }
+        }
+        await waitForWaiters(1)
+
+        let nextWaiter = Task {
+            try await FluidAudioGate.shared.withOfflineAccess {
+                FluidAudioGate.isOfflineMode
+            }
+        }
+        await waitForWaiters(2)
+
+        cancelledWaiter.cancel()
+        do {
+            _ = try await cancelledWaiter.value
+            Issue.record("expected cancellation")
+        } catch is CancellationError {
+        }
+        #expect(!FluidAudioGate.isOfflineMode)
+
+        await releaseDownload.open()
+        try await downloadTask.value
+        #expect(try await nextWaiter.value)
+        #expect(FluidAudioGate.isOfflineMode)
+    }
+
+    @Test func waitingOnGateDoesNotBlockMainActor() async throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let downloadStarted = Signal()
+        let releaseDownload = Signal()
+
+        let downloadTask = Task {
+            try await SpeakerModels.download(from: .huggingface, to: dir) { _ in
+                await downloadStarted.open()
+                await releaseDownload.wait()
+            }
+        }
+        await downloadStarted.wait()
+
+        let mainActorWaiter = Task { @MainActor in
+            try await FluidAudioGate.shared.withOfflineAccess {
+                FluidAudioGate.isOfflineMode
+            }
+        }
+        await waitForWaiters(1)
+
+        let mainActorResponsive = await MainActor.run { true }
+        #expect(mainActorResponsive)
+
+        await releaseDownload.open()
+        try await downloadTask.value
+        #expect(try await mainActorWaiter.value)
+        #expect(FluidAudioGate.isOfflineMode)
+    }
+
+    private func makeTempDirectory() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private func waitForWaiters(_ count: Int) async {
+        while await FluidAudioGate.shared.waiterCount < count {
+            await Task.yield()
+        }
+    }
+}
+
+private struct TestDownloadFailure: Error, Equatable {}
+
+private actor Signal {
+    private var isOpen = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func open() {
+        guard !isOpen else { return }
+        isOpen = true
+        let pending = waiters
+        waiters.removeAll()
+        for waiter in pending {
+            waiter.resume()
+        }
+    }
+
+    func wait() async {
+        if isOpen { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+}
+
+private actor EventLog {
+    private var items: [String] = []
+
+    func append(_ event: String) {
+        items.append(event)
+    }
+
+    func snapshot() -> [String] {
+        items
     }
 }
 
