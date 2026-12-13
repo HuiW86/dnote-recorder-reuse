@@ -66,26 +66,32 @@ public enum SpeakerDiarizer {
     public static func diarize(_ audio: URL, expectedSpeakers: Int? = nil,
                                modelsDirectory: URL = SpeakerModels.directory) async throws -> Found {
         guard isSupportedSystem else { throw DiarizationError.unsupportedSystem }
-        guard SpeakerModels.arePresent(in: modelsDirectory) else { throw DiarizationError.modelsMissing }
-        ModelHub.offlineMode = true
-        let models: OfflineDiarizerModels
-        do {
-            models = try await OfflineDiarizerModels.load(from: modelsDirectory)
-        } catch {
-            throw DiarizationError.modelsMissing
-        }
-        var config = OfflineDiarizerConfig.default
-        if let expectedSpeakers, expectedSpeakers > 0 {
-            config = config.withSpeakers(min: max(1, expectedSpeakers - 1), max: expectedSpeakers + 1)
-        }
-        let manager = OfflineDiarizerManager(config: config)
-        manager.initialize(models: models)
-        do {
-            let result = try await manager.process(audio)
-            return Found(turns: turns(from: result.segments.map { (speaker: $0.speakerId, start: $0.startTimeSeconds, end: $0.endTimeSeconds) }),
-                         voices: result.speakerDatabase ?? [:])
-        } catch {
-            throw DiarizationError.failed(String(describing: error))
+        return try await FluidAudioGate.shared.withOfflineAccess {
+            guard SpeakerModels.arePresent(in: modelsDirectory) else { throw DiarizationError.modelsMissing }
+            let models: OfflineDiarizerModels
+            do {
+                models = try await OfflineDiarizerModels.load(from: modelsDirectory)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                throw DiarizationError.modelsMissing
+            }
+            try Task.checkCancellation()
+            var config = OfflineDiarizerConfig.default
+            if let expectedSpeakers, expectedSpeakers > 0 {
+                config = config.withSpeakers(min: max(1, expectedSpeakers - 1), max: expectedSpeakers + 1)
+            }
+            let manager = OfflineDiarizerManager(config: config)
+            manager.initialize(models: models)
+            do {
+                let result = try await manager.process(audio)
+                return Found(turns: Self.turns(from: result.segments.map { (speaker: $0.speakerId, start: $0.startTimeSeconds, end: $0.endTimeSeconds) }),
+                             voices: result.speakerDatabase ?? [:])
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                throw DiarizationError.failed(String(describing: error))
+            }
         }
     }
 
