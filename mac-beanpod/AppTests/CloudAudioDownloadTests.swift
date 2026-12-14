@@ -15,7 +15,7 @@ struct CloudAudioDownloadTests {
     let sync: MirrorSync
     let cloudSync: LibraryCloudSync
     let fake: FakeICloud
-    let allowed = Flag(true)
+    let sessions = FakeSessions()
     let downloads: MirrorAudioDownloads
     /// Real audio from another device: one second of tone as AAC.
     let audio: URL
@@ -48,11 +48,20 @@ struct CloudAudioDownloadTests {
         return (m4a, try BridgeFiles.sha256Hex(file: m4a))
     }
 
+    /// What `CloudBridge` connects when sync starts, with the session rules of `ICloudLibrary`:
+    /// an ask belongs to the session it started in, shares a download only within it, and may
+    /// write only while that same session is still on. A session that ended never comes back.
     private func source() -> MirrorAudioDownloads.Source {
-        let cloudSync = cloudSync, fake = fake, allowed = allowed, sync = sync
+        let cloudSync = cloudSync, fake = fake, sessions = sessions, sync = sync
         return MirrorAudioDownloads.Source(
             sync: sync,
-            fetch: { id in await cloudSync.fetchAudio(recordingId: id, from: fake, allowed: { allowed.value }) },
+            fetch: { id in
+                let started = sessions.current
+                let result = await cloudSync.fetchAudio(recordingId: id, from: fake, session: started,
+                                                        allowed: { sessions.allows(started) })
+                sessions.record(result)
+                return result
+            },
             importNow: { _ = try? await sync.reconcile() })
     }
 
@@ -228,7 +237,7 @@ struct CloudAudioDownloadTests {
     @Test func syncOffIsNotOfferedAsARetry() async throws {
         let id = try fromPhone("iPhone 录的", at: 1_700_000_500)
         downloads.connect(source())
-        allowed.value = false
+        sessions.enabled = false
         downloads.download(id)
         try await settled()
         #expect(downloads.phases[id] == .failed(MirrorAudioDownloads.message(.syncOff), canRetry: false))
@@ -236,7 +245,7 @@ struct CloudAudioDownloadTests {
         #expect(store.recordings.isEmpty)
 
         // Not asked again in this session, from the row or from 全部下载, even with sync back.
-        allowed.value = true
+        sessions.enabled = true
         #expect(!downloads.canAsk(id))
         downloads.download(id)
         downloads.downloadAll()
@@ -338,19 +347,25 @@ struct CloudAudioDownloadTests {
 
     @Test func turningSyncOffMidDownloadLeavesTheNewScreenAlone() async throws {
         let id = try fromPhone("iPhone 录的", at: 1_700_000_500)
-        fake.delay = .milliseconds(100)
+        let gate = fake.holdNextDownload()
         downloads.connect(source())
         downloads.download(id)
-        try await Task.sleep(for: .milliseconds(20))
+        try await until { fake.calls == 1 }
         #expect(downloads.phases[id] == .downloading)
 
-        // Sync turned off (ICloudLibrary's `allowed` says no from now on), then on again.
-        allowed.value = false
+        // Sync turned off, then on again: a new session. The old one stays over even though
+        // sync is on again.
+        sessions.stop()
         downloads.connect(nil)
         #expect(downloads.phases.isEmpty)
-        allowed.value = true
+        sessions.start()
         downloads.connect(source())
-        try await Task.sleep(for: .milliseconds(300))
+
+        // The old download arrives now, in the new session.
+        gate.open()
+        try await until { sessions.results.count == 1 }
+        #expect(sessions.results == [.syncOff])
+        await Task.yield()
 
         // The old download came back to nothing: no result shown, nothing written anywhere.
         #expect(downloads.phases.isEmpty)
@@ -358,6 +373,24 @@ struct CloudAudioDownloadTests {
         #expect(downloads.items.map(\.id) == [id])
         #expect(store.recordings.isEmpty)
         #expect(try mirror.recording(id: id)?.isAudioPending == true)
+
+        // The new session downloads it again, on its own, and it lands once.
+        downloads.download(id)
+        try await settled()
+        #expect(fake.calls == 2)
+        #expect(sessions.results == [.syncOff, .stored])
+        #expect(downloads.phases.isEmpty)
+        #expect(downloads.finished.map(\.id) == [id])
+        #expect(store.recordings.count == 1)
+        #expect(try mirror.recording(id: id)?.isAudioPending == false)
+    }
+
+    /// Waits on the main actor until `condition` holds (or about five seconds have passed).
+    private func until(_ condition: () -> Bool) async throws {
+        for _ in 0..<500 where !condition() {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(condition())
     }
 
     @Test func anotherRecordingsResultStaysOnItsOwnRow() async throws {
@@ -372,13 +405,61 @@ struct CloudAudioDownloadTests {
     }
 }
 
-nonisolated final class Flag: @unchecked Sendable {
+/// Sync sessions as `ICloudLibrary` keeps them: each stop moves the generation on for good, so an
+/// ask from an older one is never allowed again, whatever `enabled` says later.
+nonisolated final class FakeSessions: @unchecked Sendable {
     private let lock = NSLock()
-    private var _value: Bool
-    init(_ value: Bool) { _value = value }
-    var value: Bool {
-        get { lock.withLock { _value } }
-        set { lock.withLock { _value = newValue } }
+    private var _generation = 0
+    private var _enabled = true
+    private var _results: [AudioFetchResult] = []
+
+    var current: Int { lock.withLock { _generation } }
+    /// Sync's switch within the current session (off: nothing may be written).
+    var enabled: Bool {
+        get { lock.withLock { _enabled } }
+        set { lock.withLock { _enabled = newValue } }
+    }
+    /// What each ask came to, in the order they returned.
+    var results: [AudioFetchResult] { lock.withLock { _results } }
+
+    func allows(_ session: Int) -> Bool { lock.withLock { _enabled && _generation == session } }
+
+    func stop() {
+        lock.withLock {
+            _enabled = false
+            _generation += 1
+        }
+    }
+
+    func start() { lock.withLock { _enabled = true } }
+
+    func record(_ result: AudioFetchResult) { lock.withLock { _results.append(result) } }
+}
+
+/// Holds one download until the test opens it.
+nonisolated final class Gate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var isOpen = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            let resumeNow = lock.withLock {
+                if isOpen { return true }
+                waiting.append(c)
+                return false
+            }
+            if resumeNow { c.resume() }
+        }
+    }
+
+    func open() {
+        let resumed = lock.withLock {
+            isOpen = true
+            defer { waiting = [] }
+            return waiting
+        }
+        for c in resumed { c.resume() }
     }
 }
 
@@ -392,6 +473,7 @@ nonisolated final class FakeICloud: CloudAudioSource, @unchecked Sendable {
     private var _error: (any Error)?
     private var _delay: Duration = .zero
     private var _files: [String: URL] = [:]
+    private var _gate: Gate?
 
     init(file: URL) { _file = file }
 
@@ -410,19 +492,27 @@ nonisolated final class FakeICloud: CloudAudioSource, @unchecked Sendable {
         get { lock.withLock { _files } }
         set { lock.withLock { _files = newValue } }
     }
+    /// The next download waits for the returned gate to open.
+    func holdNextDownload() -> Gate {
+        let gate = Gate()
+        lock.withLock { _gate = gate }
+        return gate
+    }
     var delay: Duration {
         get { lock.withLock { _delay } }
         set { lock.withLock { _delay = newValue } }
     }
 
     func downloadAudio(sha256: String) async throws -> CloudAudioDownload {
-        let (file, error, delay) = lock.withLock {
+        let (file, error, delay, gate) = lock.withLock {
             _calls += 1
             _running += 1
             _maxAtOnce = max(_maxAtOnce, _running)
-            return (_files[sha256] ?? _file, _error, _delay)
+            defer { _gate = nil }
+            return (_files[sha256] ?? _file, _error, _delay, _gate)
         }
         defer { lock.withLock { _running -= 1 } }
+        if let gate { await gate.wait() }
         if delay != .zero { try await Task.sleep(for: delay) }
         if let error { throw error }
         let copy = FileManager.default.temporaryDirectory.appendingPathComponent("ck-\(UUID().uuidString).m4a")
