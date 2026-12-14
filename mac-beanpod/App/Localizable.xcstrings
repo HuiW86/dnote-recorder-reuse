@@ -1,6 +1,66 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "放进录音库": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Add to Library" } } }
+    },
+    "另一台设备的录音": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Recordings from your other devices" } } }
+    },
+    "这些录音的文字已经同步过来，音频还在 iCloud 里。下载后会出现在录音库里，可以在这台 Mac 上播放；没有网络时，已经在这台 Mac 上的录音照常播放和导出。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The text of these recordings is already here; their audio is still in iCloud. Once downloaded, each appears in your library and plays on this Mac. Without a network, recordings already on this Mac play and export as usual." } } }
+    },
+    "正在下载第 %lld 条，共 %lld 条": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Downloading %lld of %lld" } } }
+    },
+    "没有等待下载的音频。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "No audio waiting to download." } } }
+    },
+    "iCloud 同步没有打开。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "iCloud sync is off." } } }
+    },
+    "等待下载": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Waiting to download" } } }
+    },
+    "已放进录音库": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Added to your library" } } }
+    },
+    "正在放进录音库…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Adding to your library…" } } }
+    },
+    "重试": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Retry" } } }
+    },
+    "查看": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "View" } } }
+    },
+    "正在下载…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Downloading…" } } }
+    },
+    "音频都下载好了，在录音库里。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "All audio is downloaded and in your library." } } }
+    },
+    "%lld 条只同步了文字，下载音频后才能在这台 Mac 上播放。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "%lld synced as text only. Download their audio to play them on this Mac." } } }
+    },
+    "音频下载好了，但没能放进录音库": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The audio downloaded but couldn't be added to your library" } } }
+    },
+    "iCloud 同步已关闭或换了 Apple 账户，没有下载": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "iCloud sync is off or the Apple Account changed; nothing was downloaded" } } }
+    },
+    "iCloud 里还没有这条录音的音频，可能另一台设备还没传完": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "iCloud doesn't have this recording's audio yet; the other device may still be uploading it" } } }
+    },
+    "下载的音频和原文件对不上，没有保存": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The downloaded audio doesn't match the original, so it wasn't saved" } } }
+    },
+    "没有网络或 iCloud 暂时不可用": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "No network, or iCloud is unavailable right now" } } }
+    },
+    "下载没有完成": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The download didn't finish" } } }
+    },
     "录完自动区分发言人": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Tell speakers apart after recording" } } }
     },

@@ -30,6 +30,8 @@ final class CloudBridge {
     /// One line under the switch: the last sync, or why it is not working.
     private(set) var status: String?
     private(set) var syncing = false
+    /// Recordings from another device whose audio waits for 「下载音频」.
+    let audioDownloads = MirrorAudioDownloads()
 
     @ObservationIgnored private weak var store: BeanStore?
     @ObservationIgnored private(set) var sync: MirrorSync?
@@ -40,6 +42,8 @@ final class CloudBridge {
     @ObservationIgnored private var queued: Task<Void, Never>?
     @ObservationIgnored private var running = false
     @ObservationIgnored private var again = false
+    /// Callers of `reconcileAndWait` waiting for the pass in progress to end.
+    @ObservationIgnored private var idle: [CheckedContinuation<Void, Never>] = []
 
     /// The build carries the iCloud entitlement: signed with a team that has the container
     /// (mac-beanpod/project.yml). An unsigned build would crash on the first CloudKit call.
@@ -87,6 +91,11 @@ final class CloudBridge {
             sync = mirrorSync
             self.cloud = cloud
             status = nil
+            audioDownloads.connect(MirrorAudioDownloads.Source(
+                sync: mirrorSync,
+                fetch: { id in await cloud.fetchAudio(recordingId: id) },
+                importNow: { [weak self] in await self?.reconcileAndWait() },
+                log: { [weak store] line in store?.addLog(line) }))
             // Off the main actor: the first pass reads the whole mirror.
             Task.detached { [weak self] in
                 do {
@@ -157,7 +166,13 @@ final class CloudBridge {
             return
         }
         running = true
-        defer { running = false }
+        defer {
+            running = false
+            audioDownloads.refresh()
+            let waiting = idle
+            idle = []
+            for continuation in waiting { continuation.resume() }
+        }
         repeat {
             again = false
             do {
@@ -170,6 +185,15 @@ final class CloudBridge {
                 failed("mirror", error)
             }
         } while again && self.sync != nil
+    }
+
+    /// A reconcile pass that has ended when this returns: one started now, or the one already
+    /// running together with the pass it was asked to run again.
+    private func reconcileAndWait() async {
+        await reconcile()
+        while running {
+            await withCheckedContinuation { idle.append($0) }
+        }
     }
 
     func syncNow() async {
@@ -197,6 +221,7 @@ final class CloudBridge {
         observation?.cancel()
         observation = nil
         sync = nil
+        audioDownloads.connect(nil)
         guard let cloud else { return }
         self.cloud = nil
         do {
