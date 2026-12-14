@@ -1,6 +1,144 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "运行程序和模型都在，可以试用本机转写": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The program and the model are in place; local transcription is ready to try" } } }
+    },
+    "模型已下载，只需安装运行程序": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Model downloaded; only the runtime program is missing" } } }
+    },
+    "运行程序已就绪，模型还差 %lld 个文件": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Program ready; the model is still missing %lld file(s)" } } }
+    },
+    "运行程序已就绪，只需下载模型（约 1 GB）": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Program ready; only the model needs downloading (about 1 GB)" } } }
+    },
+    "需要安装运行程序，并下载模型（约 1 GB）": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Install the runtime program and download the model (about 1 GB)" } } }
+    },
+    "你指定的运行程序位置用不了": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The program location you set can't be used" } } }
+    },
+    "模型文件需要核对": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The model files need checking" } } }
+    },
+    "本机转写可以试用。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Local transcription is ready to try." } } }
+    },
+    "模型已下载，还差运行程序 llama.cpp。到 设置 → 模型 安装或指定它的位置。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The model is downloaded; llama.cpp is still missing. Install it or set its location in Settings → Models." } } }
+    },
+    "运行程序已就绪，还差 Qwen 模型。到 设置 → 模型 下载。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The program is ready; the Qwen model is still missing. Download it in Settings → Models." } } }
+    },
+    "本机转写还没装好：需要运行程序和模型。到 设置 → 模型 看下一步。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Local transcription isn't set up yet: it needs the program and the model. See the next step in Settings → Models." } } }
+    },
+    "设置里指定的运行程序位置用不了。到 设置 → 模型 改一下或清空。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The program location in Settings can't be used. Change or clear it in Settings → Models." } } }
+    },
+    "模型文件大小和清单对不上。到 设置 → 模型 看看。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The model files don't match the expected sizes. Take a look in Settings → Models." } } }
+    },
+    "还缺：%@。点「下载」只下缺的，已有的不会重下。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Missing: %@. “Download” fetches only what's missing; files you already have aren't downloaded again." } } }
+    },
+    "%@ 的大小和项目清单不一致，没法确认能不能用。可以在访达里看看；挪走后点「下载」会重新下。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "%@ doesn't match the expected size, so we can't confirm it will work. Check it in Finder; after you move it away, “Download” fetches it again." } } }
+    },
+    "读不到 %@ 的大小，没法确认是否完整。可以点「重新检查」再试。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Couldn't read the size of %@, so we can't confirm it's complete. Click “Check Again” to retry." } } }
+    },
+    "本机 Qwen 暂时用不了，这次先用系统语音识别。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Local Qwen isn't available yet, so system speech recognition is used this time. " } } }
+    },
+    "这次不能实时出字。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "No live text this time. " } } }
+    },
+    "安装超过 15 分钟还没完成，已停下。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The install ran past 15 minutes and was stopped." } } }
+    },
+    "上次没装上：%@": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The last install failed: %@" } } }
+    },
+    "你指定的位置「%@」用不了，现在用的是找到的另一份。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The location you set (“%@”) can't be used; another copy found on this Mac is used instead." } } }
+    },
+    "选择…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Choose…" } } }
+    },
+    "用 Homebrew 安装 llama.cpp？": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Install llama.cpp with Homebrew?" } } }
+    },
+    "会运行 brew install llama.cpp，从网上下载并安装本机转写需要的运行程序，通常几分钟。不会改动已下载的模型和录音；装好后自动重新检查，超过 15 分钟会停下。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "This runs brew install llama.cpp, which downloads and installs the program local transcription needs from the internet. It usually takes a few minutes. Downloaded models and recordings aren't touched; the check reruns when it's done, and the install stops after 15 minutes." } } }
+    },
+    "需要核对": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Needs checking" } } }
+    },
+    "在这台 Mac 上运行，录音不会上传。文件齐了表示可以试用，第一次转写时才知道能不能识别。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Runs on this Mac; recordings aren't uploaded. All files in place means it's ready to try; the first transcription shows whether recognition works." } } }
+    },
+    "没装好之前，录音先用系统语音识别转写，不会丢。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Until it's set up, recordings are transcribed with system speech recognition, and nothing is lost." } } }
+    },
+    "只影响用这台 Mac 录音和语音输入；导入的音频文件照常转写。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "This only affects recording with this Mac and dictation; imported audio files are still transcribed." } } }
+    },
+    "位置用不了": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Location can't be used" } } }
+    },
+    "正在用 Homebrew 安装 llama.cpp，通常几分钟，装好会自动检测。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Installing llama.cpp with Homebrew. This usually takes a few minutes and is detected automatically when done." } } }
+    },
+    "「高级」里指定的位置不是可以运行的程序。点「选择…」换一个，或清空它改用自动查找。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The location under “Advanced” isn't a program that can run. Click “Choose…” to pick another, or clear it to search automatically." } } }
+    },
+    "本机转写和本机整理模型都靠它运行。点「安装…」会用 Homebrew 装，通常几分钟。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Local transcription and the local summary model both run on it. “Install…” uses Homebrew and usually takes a few minutes." } } }
+    },
+    "本机转写和本机整理模型都靠它运行。这台 Mac 上没有 Homebrew：按「安装指南」装好 llama.cpp，或点「选择…」指定已有的 llama-server。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Local transcription and the local summary model both run on it. Homebrew isn't on this Mac: follow the “Install Guide” to set up llama.cpp, or click “Choose…” to point to an existing llama-server." } } }
+    },
+    "安装…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Install…" } } }
+    },
+    "安装指南": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Install Guide" } } }
+    },
+    "选择 llama-server 程序": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Choose the llama-server program" } } }
+    },
+    "在上面的「本机运行环境」里安装或选择运行程序就行，模型不用重新下载。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Just install or choose the program under “Local runtime” above; the model doesn't need downloading again." } } }
+    },
+    "在上面的「本机运行环境」里换一个位置或清空它。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Change or clear the location under “Local runtime” above." } } }
+    },
+    "本机 Qwen3‑ASR 是可选的：%@。想用时切到「本机 Qwen3‑ASR」看下一步。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Local Qwen3‑ASR is optional: %@. To use it, switch to “Local Qwen3‑ASR” to see the next step." } } }
+    },
+    "已经可以试用": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "ready to try" } } }
+    },
+    "%@ · 借用其他 App 的模型": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "%@ · Using another app's model" } } }
+    },
+    "还差约 %@ GB": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "About %@ GB left" } } }
+    },
+    "准备本机转写": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Set Up Local Transcription" } } }
+    },
+    "把录音转成文字。本机转写要一个运行程序（llama.cpp）和约 1 GB 的模型，转写在这台 Mac 上完成，录音不上传。这一步可以以后再做：没装好时录音先用系统语音识别。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Turns recordings into text. Local transcription needs a runtime program (llama.cpp) and a model of about 1 GB; it runs on this Mac and recordings aren't uploaded. You can do this later: until it's set up, recordings use system speech recognition." } } }
+    },
+    "模型不用重新下载。到设置里安装运行程序，或指定已有的 llama-server。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "No need to download the model again. Install the runtime program in Settings, or point to an existing llama-server." } } }
+    },
+    "不想装也可以：在 设置 → 模型 里填一个云端转写服务（比如小米 MiMo），用你自己的密钥。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Prefer not to install? Add a cloud transcription service (such as Xiaomi MiMo) with your own key in Settings → Models." } } }
+    },
     "放进录音库": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Add to Library" } } }
     },
@@ -1779,16 +1917,6 @@
         }
       }
     },
-    "llama.cpp 没装上": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "llama.cpp didn't install"
-          }
-        }
-      }
-    },
     "result.json 里写的成片在本机找不到。": {
       "localizations": {
         "en": {
@@ -2281,16 +2409,6 @@
         }
       }
     },
-    "下载转写模型": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Download Transcription Model"
-          }
-        }
-      }
-    },
     "下载选中素材的画面（最高 720p）": {
       "localizations": {
         "en": {
@@ -2327,16 +2445,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wenjian works without them: only the feature for a missing permission is unavailable; everything else works as usual."
-          }
-        }
-      }
-    },
-    "不想下载也可以：在 设置 → 模型 里填一个云端转写服务（比如小米 MiMo），用你自己的密钥。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Don't want to download? Enter a cloud transcription service (such as Xiaomi MiMo) in Settings → Models, using your own API key."
           }
         }
       }
@@ -4717,16 +4825,6 @@
         }
       }
     },
-    "可以在终端里运行 brew install llama.cpp 看看报什么错。\n": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Run brew install llama.cpp in Terminal to see what error it reports.\n"
-          }
-        }
-      }
-    },
     "可以用了": {
       "localizations": {
         "en": {
@@ -5293,16 +5391,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Show Audio in Finder"
-          }
-        }
-      }
-    },
-    "在这台 Mac 上运行，录音不会上传。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Runs on this Mac. Recordings aren't uploaded."
           }
         }
       }
@@ -7681,16 +7769,6 @@
         }
       }
     },
-    "怎么安装": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "How to Install"
-          }
-        }
-      }
-    },
     "怎么用": {
       "localizations": {
         "en": {
@@ -8097,16 +8175,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Use the bean as a portable mic: in any app, hold the key you chose, speak into the bean, and when you let go the text appears at the cursor."
-          }
-        }
-      }
-    },
-    "把录音转成文字。模型约 1 GB，下一次就一直能用；转写在这台 Mac 上完成，录音不上传。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Turns recordings into text. The model is about 1 GB and only needs downloading once; transcription happens on this Mac and recordings aren't uploaded."
           }
         }
       }
@@ -9933,32 +10001,12 @@
         }
       }
     },
-    "本机转写和本机整理模型都靠它运行。点「安装」会用 Homebrew 装，大约 1 分钟。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Local transcription and local summarizing models both run on it. Click Install to set it up with Homebrew, about 1 minute."
-          }
-        }
-      }
-    },
     "本机转写和本机整理模型都靠它运行。现在借用的是别的 App 里带的那份，那个 App 删掉就用不了了；建议点「高级」看看位置，或者用 Homebrew 装一份（brew install llama.cpp）。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Local transcription and local summarizing models both run on it. Right now it's borrowing the copy bundled with another app, which stops working if that app is deleted. Click Advanced to see where it is, or install your own with Homebrew (brew install llama.cpp)."
-          }
-        }
-      }
-    },
-    "本机转写和本机整理模型都靠它运行。这台 Mac 上没有 Homebrew，先按链接里的说明装好 llama.cpp。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Local transcription and local summarizing models both run on it. This Mac doesn't have Homebrew; install llama.cpp first by following the instructions at the link."
           }
         }
       }
@@ -10717,16 +10765,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Verifying…"
-          }
-        }
-      }
-    },
-    "正在用 Homebrew 安装 llama.cpp，大约 1 分钟，装好会自动检测。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Installing llama.cpp with Homebrew. Takes about 1 minute; it'll be detected automatically when done."
           }
         }
       }
@@ -13263,26 +13301,6 @@
         }
       }
     },
-    "缺少 Qwen 模型，暂用系统语音识别。请先下载模型。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Using system speech recognition because the Qwen model is missing. Download the model to use Qwen."
-          }
-        }
-      }
-    },
-    "缺少 llama-server，暂用系统语音识别。请在本机运行环境中安装或指定程序位置。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Using system speech recognition because llama-server is missing. Install it or select its path in the local runtime settings."
-          }
-        }
-      }
-    },
     "翻译": {
       "localizations": {
         "en": {
@@ -14683,26 +14701,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nothing said yet"
-          }
-        }
-      }
-    },
-    "还没有转写模型，先到设置里下载": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No transcription model yet. Download one in Settings first"
-          }
-        }
-      }
-    },
-    "还没有转写模型，这次不能实时出字。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No transcription model yet, so live text isn't available this time."
           }
         }
       }

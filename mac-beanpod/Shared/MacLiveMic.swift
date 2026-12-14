@@ -236,7 +236,7 @@ extension BeanStore {
         guard settings.liveTranscribe, asrAvailable else {
             macTap?.setFeedsLive(false)
             liveNote = settings.liveTranscribe && !asrAvailable
-                ? String(localized: "还没有转写模型，这次不能实时出字。") : nil
+                ? String(localized: "这次不能实时出字。") + localASR.shortReason : nil
             return
         }
         var mic: MacLiveMic?

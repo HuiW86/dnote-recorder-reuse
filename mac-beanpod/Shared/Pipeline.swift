@@ -35,8 +35,11 @@ nonisolated enum TranscriptionEngine: Equatable {
 extension BeanStore {
     // MARK: 流水线
 
+    /// 重新看一遍本机转写缺什么。只读文件：不安装、不联网、不弹权限、不改引擎、不删文件。
     func refreshASRAvailability() {
-        asrAvailable = QwenASR.locateServer(custom: settings.llamaServerPath) != nil && QwenASR.locateModel() != nil
+        localASR = LocalASRCheck.inspect(custom: settings.llamaServerPath, folders: LocalASRCheck.modelFolders,
+                                         files: Self.asrFiles, defaultServer: QwenASR.locateServer(custom: ""))
+        asrAvailable = localASR.ready
         localLLMReady = QwenASR.locateServer(custom: settings.llamaServerPath) != nil && LocalLLM.modelURL != nil
     }
 
@@ -196,9 +199,7 @@ extension BeanStore {
     private func index(_ id: UInt32) -> Int? { recordings.firstIndex { $0.id == id } }
 
     var qwenFallbackReason: String {
-        QwenASR.locateServer(custom: settings.llamaServerPath) == nil
-            ? String(localized: "缺少 llama-server，暂用系统语音识别。请在本机运行环境中安装或指定程序位置。")
-            : String(localized: "缺少 Qwen 模型，暂用系统语音识别。请先下载模型。")
+        String(localized: "本机 Qwen 暂时用不了，这次先用系统语音识别。") + localASR.shortReason
     }
 
     private func transcribeSystemRecording(_ rec: Recording) async throws -> [Segment] {
@@ -842,7 +843,7 @@ extension BeanStore {
     func beginLiveTranscript(reset: Bool = true) {
         refreshASRAvailability()
         guard settings.liveTranscribe, asrAvailable, encryptionReady, pull == nil, live == nil else {
-            liveNote = settings.liveTranscribe && !asrAvailable ? String(localized: "还没有转写模型，这次不能实时出字。") : nil
+            liveNote = settings.liveTranscribe && !asrAvailable ? String(localized: "这次不能实时出字。") + localASR.shortReason : nil
             return
         }
         var capture = LiveCapture()
@@ -1412,23 +1413,31 @@ extension BeanStore {
         ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"].first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
-    /// 用 Homebrew 装 llama.cpp（本机转写和本机整理模型都靠它）。用户在设置里点「安装」才会跑。
+    /// 用 Homebrew 装 llama.cpp（本机转写和本机整理模型都靠它）。用户在设置里确认后才会跑。
+    /// 直接运行 brew 加固定参数，不经过 shell；装了 15 分钟还没完就停下，给出原因和「重试」。
     func installLlamaServer() {
         guard serverInstall == nil, let brew = Self.brewPath else { return }
         serverInstall = String(localized: "正在安装…")
+        serverInstallError = nil
         addLog("开始用 Homebrew 安装 llama.cpp")
+        let brewURL = URL(fileURLWithPath: brew)
+        var env = ProcessInfo.processInfo.environment
+        env["PATH"] = brewURL.deletingLastPathComponent().path + ":" + (env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin")
         Task {
-            let r = await VideoMaker.shell("'\(brew)' install llama.cpp 2>&1 | tail -20")
+            let r = await BoundedProcess.run(brewURL, ["install", "llama.cpp"], timeout: Self.installTimeout, environment: env)
             serverInstall = nil
             refreshASRAvailability()
-            if QwenASR.locateServer(custom: settings.llamaServerPath) != nil {
+            if localASR.serverReady {
                 addLog("llama.cpp 装好了")
             } else {
-                addLog("llama.cpp 没装上：\(VideoMaker.tail(r.output))")
-                problem = Problem(title: String(localized: "llama.cpp 没装上"), detail: String(localized: "可以在终端里运行 brew install llama.cpp 看看报什么错。\n") + VideoMaker.tail(r.output), action: .settings)
+                let why = r.timedOut ? String(localized: "安装超过 15 分钟还没完成，已停下。") : VideoMaker.tail(r.output)
+                addLog("llama.cpp 没装上：\(why)")
+                serverInstallError = why
             }
         }
     }
+
+    static let installTimeout: Duration = .seconds(15 * 60)
     #endif
 }
 

@@ -214,21 +214,34 @@ struct WelcomeView: View {
     }
 
     private var asr: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            heading(String(localized: "下载转写模型"), String(localized: "把录音转成文字。模型约 1 GB，下一次就一直能用；转写在这台 Mac 上完成，录音不上传。"))
-            row(icon: "text.bubble", title: store.asrAvailable ? String(localized: "转写模型已就绪") : "Qwen3‑ASR 0.6B",
-                detail: store.asrAvailable ? String(localized: "新录音下载后会自动转成文字。") : String(localized: "下载可以续传；网络不好时会换下载源。"),
-                ok: store.asrAvailable) {
+        let check = store.localASR
+        return VStack(alignment: .leading, spacing: 0) {
+            heading(String(localized: "准备本机转写"), String(localized: "把录音转成文字。本机转写要一个运行程序（llama.cpp）和约 1 GB 的模型，转写在这台 Mac 上完成，录音不上传。这一步可以以后再做：没装好时录音先用系统语音识别。"))
+            row(icon: "text.bubble", title: check.ready ? String(localized: "转写模型已就绪") : check.headline,
+                detail: check.ready ? String(localized: "新录音下载后会自动转成文字。") : asrDetail(check),
+                ok: check.ready) {
                 if let progress = store.modelDownload {
                     ProgressView(value: progress).frame(width: 110)
                     Text("\(Int(progress * 100))%").font(.callout).monospacedDigit().foregroundStyle(.secondary)
-                } else {
+                } else if check.next == .downloadModel {
                     Button("下载") { store.downloadASRModel() }.buttonStyle(.glass)
+                } else if !check.ready {
+                    Button("打开设置") { SettingsView.open(.models, with: openSettings) }.buttonStyle(.glass)
                 }
             }
             .panel(radius: Theme.Radius.panel)
-            Text("不想下载也可以：在 设置 → 模型 里填一个云端转写服务（比如小米 MiMo），用你自己的密钥。")
+            Text("不想装也可以：在 设置 → 模型 里填一个云端转写服务（比如小米 MiMo），用你自己的密钥。")
                 .font(.caption).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true).padding(.top, 12)
+        }
+        // 从设置里装好、下好回来，这一步要跟着变
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in store.refreshASRAvailability() }
+    }
+
+    private func asrDetail(_ check: LocalASRCheck) -> String {
+        switch check.next {
+        case .downloadModel: String(localized: "下载可以续传；网络不好时会换下载源。")
+        case .installServer: String(localized: "模型不用重新下载。到设置里安装运行程序，或指定已有的 llama-server。")
+        default: check.shortReason
         }
     }
 

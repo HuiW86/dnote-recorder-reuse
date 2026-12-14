@@ -1,4 +1,5 @@
 import AppLock
+import AVFoundation
 import Glossary
 import SwiftUI
 
@@ -403,10 +404,14 @@ private struct ModelsPane: View {
     @State private var asrSheet = false
     @State private var testNote: String?
     @State private var testing = false
+    /// 安装前的说明（会联网、要多久）；确认后才真的装。
+    @State private var confirmInstall = false
+    @State private var micAllowed = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
 
     var body: some View {
         @Bindable var settings = store.settings
-        let server = QwenASR.locateServer(custom: settings.llamaServerPath)
+        let check = store.localASR
+        let server: URL? = if case .found(let url, _) = check.server { url } else { nil }
         let asrOK: Bool = switch settings.engine {
         case .qwen: store.asrAvailable
         case .apple: true
@@ -422,26 +427,45 @@ private struct ModelsPane: View {
                     } else if let server {
                         Text(server.path.hasPrefix("/Applications/") ? String(localized: "借用 \(server.pathComponents.dropFirst(2).first ?? String(localized: "其他 App"))") : String(localized: "已安装"))
                             .foregroundStyle(.secondary)
-                        Button("重新检查") { store.refreshASRAvailability() }
+                        Button("重新检查", action: recheck)
                     } else {
-                        Text("没找到").foregroundStyle(.secondary)
-                        if BeanStore.brewPath != nil {
-                            Button("安装") { store.installLlamaServer() }.buttonStyle(.glassProminent).tint(Theme.accent)
-                        } else {
-                            Link("怎么安装", destination: URL(string: "https://github.com/ggml-org/llama.cpp#quick-start")!)
-                        }
+                        Text(check.next == .fixCustomPath ? String(localized: "位置用不了") : String(localized: "没找到")).foregroundStyle(.secondary)
+                        serverActions(check)
                     }
                 }
-                Text(serverHint(server)).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if let error = store.serverInstallError, store.serverInstall == nil, server == nil {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("上次没装上：\(error)").font(.callout).foregroundStyle(Theme.amber)
+                            .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                        Button("重试") { confirmInstall = true }.disabled(BeanStore.brewPath == nil)
+                    }
+                }
+                if let ignored = check.customIgnored {
+                    Text("你指定的位置「\(ignored)」用不了，现在用的是找到的另一份。").font(.callout).foregroundStyle(Theme.amber)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text(serverHint(check)).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 DisclosureGroup("高级", isExpanded: $advanced) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(server?.path ?? String(localized: "没找到")).font(.callout.monospaced()).foregroundStyle(.secondary)
                             .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
-                        TextField("自己指定 llama-server 的位置（可不填）", text: $settings.llamaServerPath).textFieldStyle(.roundedBorder)
-                            .onSubmit { store.refreshASRAvailability() }
+                        HStack {
+                            TextField("自己指定 llama-server 的位置（可不填）", text: $settings.llamaServerPath).textFieldStyle(.roundedBorder)
+                                .onSubmit(recheck)
+                            Button("选择…", action: chooseServer)
+                        }
                     }
                     .padding(.top, 8)
                 }
+            }
+            // 回到设置（切回这个 App）、改了位置，都重新看一遍；只读文件，不装不下。
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in recheck() }
+            .onChange(of: settings.llamaServerPath) { recheck() }
+            .confirmationDialog("用 Homebrew 安装 llama.cpp？", isPresented: $confirmInstall) {
+                Button("安装") { store.installLlamaServer() }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("会运行 brew install llama.cpp，从网上下载并安装本机转写需要的运行程序，通常几分钟。不会改动已下载的模型和录音；装好后自动重新检查，超过 15 分钟会停下。")
             }
 
             ModelCard(icon: "waveform", title: String(localized: "转写：把声音变成文字"), ok: asrOK, status: asrOK ? String(localized: "已就绪") : String(localized: "还差一步")) {
@@ -455,10 +479,17 @@ private struct ModelsPane: View {
                 }
                 switch settings.engine {
                 case .qwen:
-                    line(String(localized: "模型")) { downloadView(store.asrJob, ready: QwenASR.locateModel() != nil,
-                                               readyText: String(localized: "\(QwenASR.displayName) · 已下载 · 1.0 GB"), size: String(localized: "约 1 GB")) { store.downloadASRModel() } }
-                    Text(store.asrAvailable ? String(localized: "在这台 Mac 上运行，录音不会上传。") : store.qwenFallbackReason)
-                        .font(.callout).foregroundStyle(store.asrAvailable ? Color.secondary : Theme.amber)
+                    localASRStatus(check)
+                    line(String(localized: "模型")) {
+                        if store.asrJob == nil, check.next == .checkModelFiles {
+                            Text("需要核对").foregroundStyle(.secondary)
+                        } else {
+                            downloadView(store.asrJob, ready: check.modelReady, readyText: modelReadyText(check),
+                                         size: remainingModelSize(check)) { store.downloadASRModel() }
+                        }
+                    }
+                    Text(store.asrAvailable ? String(localized: "在这台 Mac 上运行，录音不会上传。文件齐了表示可以试用，第一次转写时才知道能不能识别。") : String(localized: "没装好之前，录音先用系统语音识别转写，不会丢。"))
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 case .apple:
                     line(String(localized: "语言")) {
                         Picker("语言", selection: $settings.language) {
@@ -467,9 +498,23 @@ private struct ModelsPane: View {
                         .labelsHidden().fixedSize()
                     }
                     Text("用 macOS 自带的语音识别，在这台 Mac 上运行。").font(.callout).foregroundStyle(.secondary)
+                    optionalQwen(check)
                 case .cloud:
                     Text(settings.asrConfig == nil ? "还没设置云端转写服务，先点下面的「设置…」。" : "录音会发给你设置的云端服务转写。")
                         .font(.callout).foregroundStyle(settings.asrConfig == nil ? Theme.amber : Color.secondary)
+                    optionalQwen(check)
+                }
+                line(String(localized: "麦克风")) {
+                    Text(micAllowed ? String(localized: "已允许") : String(localized: "未允许")).foregroundStyle(.secondary)
+                    if !micAllowed {
+                        Button("打开系统设置") {
+                            if let url = Permissions.Kind.microphone.settingsURL { NSWorkspace.shared.open(url) }
+                        }
+                    }
+                }
+                if !micAllowed {
+                    Text("只影响用这台 Mac 录音和语音输入；导入的音频文件照常转写。").font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Divider()
                 line(settings.engine == .cloud ? String(localized: "云端转写服务") : String(localized: "云端重转")) {
@@ -553,15 +598,107 @@ private struct ModelsPane: View {
         .onAppear { store.restorePausedDownloads(); store.refreshASRAvailability() }
     }
 
-    private func serverHint(_ server: URL?) -> String {
-        if store.serverInstall != nil { return String(localized: "正在用 Homebrew 安装 llama.cpp，大约 1 分钟，装好会自动检测。") }
-        if let server, server.path.hasPrefix("/Applications/") {
+    private func recheck() {
+        store.refreshASRAvailability()
+        micAllowed = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+    }
+
+    private func serverHint(_ check: LocalASRCheck) -> String {
+        if store.serverInstall != nil { return String(localized: "正在用 Homebrew 安装 llama.cpp，通常几分钟，装好会自动检测。") }
+        switch check.server {
+        case .found(_, borrowed: true):
             return String(localized: "本机转写和本机整理模型都靠它运行。现在借用的是别的 App 里带的那份，那个 App 删掉就用不了了；建议点「高级」看看位置，或者用 Homebrew 装一份（brew install llama.cpp）。")
+        case .found:
+            return String(localized: "本机转写和本机整理模型都靠它运行。")
+        case .customInvalid, .customIsFolder:
+            return String(localized: "「高级」里指定的位置不是可以运行的程序。点「选择…」换一个，或清空它改用自动查找。")
+        case .missing:
+            return BeanStore.brewPath != nil
+                ? String(localized: "本机转写和本机整理模型都靠它运行。点「安装…」会用 Homebrew 装，通常几分钟。")
+                : String(localized: "本机转写和本机整理模型都靠它运行。这台 Mac 上没有 Homebrew：按「安装指南」装好 llama.cpp，或点「选择…」指定已有的 llama-server。")
         }
-        if server != nil { return String(localized: "本机转写和本机整理模型都靠它运行。") }
-        return BeanStore.brewPath != nil
-            ? String(localized: "本机转写和本机整理模型都靠它运行。点「安装」会用 Homebrew 装，大约 1 分钟。")
-            : String(localized: "本机转写和本机整理模型都靠它运行。这台 Mac 上没有 Homebrew，先按链接里的说明装好 llama.cpp。")
+    }
+
+    /// 没找到程序时的动作：有 Homebrew 就「安装…」（先说明再装），没有就给安装指南和「选择…」。
+    @ViewBuilder
+    private func serverActions(_ check: LocalASRCheck) -> some View {
+        switch check.server {
+        case .customInvalid, .customIsFolder:
+            Button("清空") { store.settings.llamaServerPath = ""; recheck() }
+            Button("选择…", action: chooseServer)
+        default:
+            if BeanStore.brewPath != nil {
+                Button("安装…") { confirmInstall = true }.buttonStyle(.glassProminent).tint(Theme.accent)
+            } else {
+                Link("安装指南", destination: URL(string: "https://github.com/ggml-org/llama.cpp#quick-start")!)
+                Button("选择…", action: chooseServer)
+            }
+        }
+    }
+
+    /// 指定一份已经有的 llama-server。只记下位置，不运行它。
+    private func chooseServer() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.treatsFilePackagesAsDirectories = true
+        panel.message = String(localized: "选择 llama-server 程序")
+        panel.directoryURL = URL(fileURLWithPath: BeanStore.brewPath.map { ($0 as NSString).deletingLastPathComponent } ?? "/usr/local/bin")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        store.settings.llamaServerPath = url.path
+        recheck()
+    }
+
+    /// 本机 Qwen 现在差哪一步：一句话、一个动作，细节点开再看。
+    @ViewBuilder
+    private func localASRStatus(_ check: LocalASRCheck) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: check.ready ? "checkmark.circle.fill" : "arrow.right.circle.fill")
+                    .foregroundStyle(check.ready ? Theme.ok : Theme.amber).accessibilityHidden(true)
+                Text(check.headline).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Button("重新检查", action: recheck).controlSize(.small)
+            }
+            switch check.next {
+            case .installServer:
+                Text("在上面的「本机运行环境」里安装或选择运行程序就行，模型不用重新下载。")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            case .fixCustomPath:
+                Text("在上面的「本机运行环境」里换一个位置或清空它。")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            case .checkModelFiles:
+                Text(check.detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if case .sizeMismatch(let folder, _) = check.model {
+                    Button("在访达中显示") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }.controlSize(.small)
+                } else if case .unknownSize(let folder, _) = check.model {
+                    Button("在访达中显示") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }.controlSize(.small)
+                }
+            default:
+                if !check.detail.isEmpty {
+                    Text(check.detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    /// 选了系统识别或云端时，告诉人本机 Qwen 是可选的、现在什么情况；只看，不装不下，也不改引擎。
+    private func optionalQwen(_ check: LocalASRCheck) -> some View {
+        Text("本机 Qwen3‑ASR 是可选的：\(check.ready ? String(localized: "已经可以试用") : check.headline)。想用时切到「本机 Qwen3‑ASR」看下一步。")
+            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func modelReadyText(_ check: LocalASRCheck) -> String {
+        if case .ready(_, borrowed: true) = check.model { return String(localized: "\(QwenASR.displayName) · 借用其他 App 的模型") }
+        return String(localized: "\(QwenASR.displayName) · 已下载 · 1.0 GB")
+    }
+
+    /// 还要下多少：只缺一个文件时只算那一个。
+    private func remainingModelSize(_ check: LocalASRCheck) -> String {
+        guard case .incomplete(let missing) = check.model else { return String(localized: "约 1 GB") }
+        let bytes = BeanStore.asrFiles.filter { missing.contains($0.name) }.reduce(Int64(0)) { $0 + $1.size }
+        return String(localized: "还差约 \(String(format: "%.1f", Double(bytes) / 1_000_000_000)) GB")
     }
 
     /// 模型下载那一格：没下 → 下载按钮；下载中 → 进度、来源、速度、暂停/取消；下好了 → 一行字。
