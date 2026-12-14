@@ -98,7 +98,7 @@ final class MirrorAudioDownloads {
             return
         }
         do {
-            items = try source.sync.audioToDownload(alsoDownloaded: Set(phases.keys)).map {
+            items = try source.sync.audioToDownload().map {
                 Item(id: $0.id, title: $0.title, startedAt: $0.startedAt, durationMs: $0.durationMs, downloaded: $0.hasAudio)
             }
         } catch {
@@ -110,10 +110,21 @@ final class MirrorAudioDownloads {
         phases = phases.filter { listed.contains($0.key) || $0.value.isActive }
     }
 
-    /// Asks for one recording's audio. Ignored unless sync is on, the recording is listed and it
-    /// is not already queued or downloading.
+    /// Whether asking for this one does anything now: sync is on, it is listed, it is not queued or
+    /// downloading, and its last ask did not end in a result that asking again cannot change
+    /// (`canRetry` false, such as sync off or another account) in this session.
+    func canAsk(_ id: UUID) -> Bool {
+        guard source != nil, items.contains(where: { $0.id == id }) else { return false }
+        switch phases[id] {
+        case nil: return true
+        case let .failed(_, canRetry): return canRetry
+        case .queued, .downloading, .importing: return false
+        }
+    }
+
+    /// Asks for one recording's audio. Ignored unless `canAsk`.
     func download(_ id: UUID) {
-        guard source != nil, items.contains(where: { $0.id == id }), phases[id]?.isActive != true else { return }
+        guard canAsk(id) else { return }
         if !isBusy {
             runTotal = 0
             runDone = 0
@@ -129,7 +140,7 @@ final class MirrorAudioDownloads {
 
     /// Every listed one that is not already on its way.
     func downloadAll() {
-        for item in items where phases[item.id]?.isActive != true { download(item.id) }
+        for item in items where canAsk(item.id) { download(item.id) }
     }
 
     /// One at a time, until the queue is empty or the session changes.
@@ -186,16 +197,17 @@ final class MirrorAudioDownloads {
 }
 
 extension MirrorSync {
-    /// Recordings from iCloud whose audio is not here yet (`isAudioPending`), newest first: not
-    /// linked to a beanpod recording, not in 最近删除. Text-only ones (no audio anywhere) and ones
-    /// that already have their file are left out, except those in `alsoDownloaded` that are still
-    /// not in beanpod's library (downloaded on request, and `importNew` could not take them yet).
-    func audioToDownload(alsoDownloaded: Set<UUID> = []) throws -> [Library.Recording] {
+    /// Recordings from iCloud not in beanpod's library yet, newest first: those waiting for their
+    /// audio (`isAudioPending`), and those whose audio is in the mirror but that `importNew` has not
+    /// taken (downloaded before a failed import, a restart or sync turned off and on), so they can be
+    /// asked for again without downloading again. Linked ones (in beanpod's library, or in its
+    /// 最近删除), ones in the mirror's 最近删除 and text-only ones are left out.
+    func audioToDownload() throws -> [Library.Recording] {
         let linked = Set(state.links.map(\.library))
         return try mirror.recordings()
             .filter { r in
-                !linked.contains(r.id) && r.trashedAt == nil
-                    && (r.isAudioPending || (r.hasAudio && alsoDownloaded.contains(r.id)))
+                !linked.contains(r.id) && r.trashedAt == nil && !r.audioSha256.isEmpty
+                    && (r.isAudioPending || r.hasAudio)
             }
             .sorted { ($0.startedAt, $0.id.uuidString) > ($1.startedAt, $1.id.uuidString) }
     }

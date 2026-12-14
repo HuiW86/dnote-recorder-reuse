@@ -46,8 +46,7 @@ struct MirrorAudioDownloadsSheet: View {
             }
             HStack {
                 Button("全部下载") { downloads.downloadAll() }
-                    .disabled(!downloads.isAvailable
-                        || downloads.items.allSatisfy { downloads.phases[$0.id]?.isActive == true })
+                    .disabled(!downloads.items.contains { downloads.canAsk($0.id) })
                 Spacer()
                 Button("完成") { dismiss() }.keyboardShortcut(.defaultAction)
             }
@@ -76,11 +75,12 @@ struct MirrorAudioDownloadsSheet: View {
             case .importing?:
                 Text("正在放进录音库…").font(.callout).foregroundStyle(.secondary)
             case let .failed(_, canRetry)?:
-                // Not retryable (sync off, another account): asking again is a new ask, not a retry.
-                Button(canRetry ? LocalizedStringKey("重试") : action(item)) { downloads.download(item.id) }
-                    .disabled(!downloads.isAvailable)
+                // Not retryable (sync off, another account): no button until sync starts again.
+                if canRetry {
+                    Button("重试") { downloads.download(item.id) }.disabled(!downloads.canAsk(item.id))
+                }
             case nil:
-                Button(action(item)) { downloads.download(item.id) }.disabled(!downloads.isAvailable)
+                Button(action(item)) { downloads.download(item.id) }.disabled(!downloads.canAsk(item.id))
             }
         }
     }

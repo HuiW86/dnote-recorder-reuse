@@ -104,6 +104,13 @@ struct CloudAudioDownloadTests {
         #expect(store.recordings.count == 2)
         #expect(sync.isImported(stored))
         #expect(!sync.isImported(waiting))
+
+        // Moved to 最近删除 on this Mac: still linked, still not listed.
+        let imported = try #require(store.recordings.first { $0.origin == "iPhone" })
+        #expect(store.moveToTrash(imported.id) != nil)
+        try await sync.reconcile()
+        downloads.connect(source())
+        #expect(downloads.items.map(\.id) == [waiting])
     }
 
     @Test func downloadsIntoTheLibraryOnceAndPlays() async throws {
@@ -203,6 +210,19 @@ struct CloudAudioDownloadTests {
         #expect(fake.calls == 1)
         #expect(store.recordings.isEmpty)
         #expect(beanAudio().isEmpty)
+
+        // Sync turned off and on (or the app started again): still listed, still asked for.
+        downloads.connect(nil)
+        downloads.connect(source())
+        #expect(downloads.phases.isEmpty)
+        #expect(downloads.items.map(\.id) == [id])
+        #expect(downloads.items.first?.downloaded == true)
+        #expect(downloads.canAsk(id))
+        downloads.download(id)
+        try await settled()
+        #expect(fake.calls == 1)
+        #expect(store.recordings.isEmpty)
+        #expect(downloads.phases[id] == .failed(String(localized: "音频下载好了，但没能放进录音库"), canRetry: true))
     }
 
     @Test func syncOffIsNotOfferedAsARetry() async throws {
@@ -214,6 +234,65 @@ struct CloudAudioDownloadTests {
         #expect(downloads.phases[id] == .failed(MirrorAudioDownloads.message(.syncOff), canRetry: false))
         #expect(fake.calls == 0)
         #expect(store.recordings.isEmpty)
+
+        // Not asked again in this session, from the row or from 全部下载, even with sync back.
+        allowed.value = true
+        #expect(!downloads.canAsk(id))
+        downloads.download(id)
+        downloads.downloadAll()
+        #expect(!downloads.isBusy)
+        try await settled()
+        #expect(fake.calls == 0)
+        #expect(downloads.phases[id] == .failed(MirrorAudioDownloads.message(.syncOff), canRetry: false))
+
+        // Sync started again: a new session asks normally.
+        downloads.connect(source())
+        #expect(downloads.canAsk(id))
+        downloads.download(id)
+        try await settled()
+        #expect(fake.calls == 1)
+        #expect(store.recordings.count == 1)
+        #expect(downloads.finished.map(\.id) == [id])
+    }
+
+    @Test func retryableFailuresCanBeAskedAgainButNotWhileRunning() async throws {
+        let id = try fromPhone("iPhone 录的", at: 1_700_000_500)
+        fake.error = CloudAudioSourceError.network
+        fake.delay = .milliseconds(50)
+        downloads.connect(source())
+        downloads.download(id)
+        #expect(!downloads.canAsk(id))
+        downloads.downloadAll()
+        try await settled()
+        #expect(fake.calls == 1)
+        #expect(downloads.canAsk(id))
+    }
+
+    @Test func audioDownloadedEarlierIsImportedWithoutDownloadingAgain() async throws {
+        // Downloaded in an earlier session (then sync was turned off, or the app quit) and never
+        // imported: still listed, and asking only imports it.
+        let id = try fromPhone("iPhone 录的", at: 1_700_000_500)
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
+        try FileManager.default.copyItem(at: audio, to: copy)
+        #expect(try mirror.attachAudio(recordingId: id, file: copy))
+        downloads.connect(source())
+        #expect(downloads.items.map(\.id) == [id])
+        #expect(downloads.items.first?.downloaded == true)
+        #expect(store.recordings.isEmpty)
+
+        downloads.download(id)
+        try await settled()
+        #expect(fake.calls == 0)
+        #expect(store.recordings.count == 1)
+        #expect(downloads.finished.map(\.id) == [id])
+
+        // Connected again: imported once, not listed, not added twice.
+        downloads.connect(nil)
+        downloads.connect(source())
+        try await sync.reconcile()
+        downloads.refresh()
+        #expect(downloads.items.isEmpty)
+        #expect(store.recordings.count == 1)
     }
 
     @Test func nothingIsAskedWhileSyncIsOff() throws {
