@@ -103,9 +103,12 @@ nonisolated struct LocalASRCheck: Equatable, Sendable {
             guard present.count == files.count, !files.isEmpty else { continue }
             var wrong: [String] = [], unknown: [String] = []
             for f in files {
-                let attrs = try? fm.attributesOfItem(atPath: folder.appendingPathComponent(f.name).path)
-                guard let size = (attrs?[.size] as? NSNumber)?.int64Value else { unknown.append(f.name); continue }
-                if size != f.size { wrong.append(f.name) }
+                // attributesOfItem does not follow a symlink (older setups link the model in from
+                // elsewhere), so read the file the link points to, and only count a regular file.
+                let target = folder.appendingPathComponent(f.name).resolvingSymlinksInPath()
+                let attrs = try? fm.attributesOfItem(atPath: target.path)
+                guard let attrs, let size = (attrs[.size] as? NSNumber)?.int64Value else { unknown.append(f.name); continue }
+                if attrs[.type] as? FileAttributeType != .typeRegular || size != f.size { wrong.append(f.name) }
             }
             if !wrong.isEmpty { return .sizeMismatch(folder, names: wrong) }
             if !unknown.isEmpty { return .unknownSize(folder, names: unknown) }

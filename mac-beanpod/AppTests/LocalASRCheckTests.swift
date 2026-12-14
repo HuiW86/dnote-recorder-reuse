@@ -97,6 +97,45 @@ struct LocalASRCheckTests {
         }
     }
 
+    /// Older setups link the model files in from elsewhere: the size that counts is the target's,
+    /// not the link's own few bytes.
+    @Test func symlinkedModelFilesAreCheckedAtTheirTarget() throws {
+        let real = try fullModel(), linked = try tempDir()
+        for f in files {
+            try FileManager.default.createSymbolicLink(at: linked.appendingPathComponent(f.name),
+                                                       withDestinationURL: real.appendingPathComponent(f.name))
+        }
+        #expect(LocalASRCheck.inspectModel(folders: [linked], files: files) == .ready(linked, borrowed: false))
+    }
+
+    @Test func symlinkChainToAWrongSizeIsNotReady() throws {
+        let real = try tempDir(), hop = try tempDir(), linked = try tempDir()
+        try put(files[0].name, size: files[0].size, in: real)
+        try put(files[1].name, size: files[1].size + 1, in: real)
+        for f in files {
+            try FileManager.default.createSymbolicLink(at: hop.appendingPathComponent(f.name), withDestinationURL: real.appendingPathComponent(f.name))
+            try FileManager.default.createSymbolicLink(at: linked.appendingPathComponent(f.name), withDestinationURL: hop.appendingPathComponent(f.name))
+        }
+        #expect(LocalASRCheck.inspectModel(folders: [linked], files: files) == .sizeMismatch(linked, names: [files[1].name]))
+    }
+
+    /// A link to a folder (or a folder with the model's name) is not a model file.
+    @Test func symlinkToAFolderIsNotAModelFile() throws {
+        let dir = try tempDir()
+        try put(files[0].name, size: files[0].size, in: dir)
+        try FileManager.default.createSymbolicLink(at: dir.appendingPathComponent(files[1].name), withDestinationURL: try tempDir())
+        #expect(LocalASRCheck.inspectModel(folders: [dir], files: files) == .sizeMismatch(dir, names: [files[1].name]))
+    }
+
+    /// A dangling link is a missing file, as for QwenASR.
+    @Test func danglingSymlinkCountsAsMissing() throws {
+        let dir = try tempDir()
+        try put(files[0].name, size: files[0].size, in: dir)
+        try FileManager.default.createSymbolicLink(at: dir.appendingPathComponent(files[1].name),
+                                                   withDestinationURL: dir.appendingPathComponent("gone.gguf"))
+        #expect(LocalASRCheck.inspectModel(folders: [dir], files: files) == .incomplete(missing: [files[1].name]))
+    }
+
     @Test func usesTheProjectManifest() throws {
         let dir = try tempDir()
         for f in BeanStore.asrFiles { try put(f.name, size: f.size, in: dir) }
