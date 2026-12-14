@@ -21,12 +21,12 @@
         }
       }
     },
-    "关掉占内存多的 App 后再试；还不行就删掉模型重新下载。": {
+    "关掉占内存多的 App 后再试一次；还不行，在上面点「重新检查」，看推理程序和模型是不是都已就绪。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quit apps that use a lot of memory and try again. If it still fails, delete the model and download it again."
+            "value": "Quit apps that use a lot of memory and try again. If it still fails, click “Check Again” above and make sure the program and the model are both ready."
           }
         }
       }
@@ -41,12 +41,12 @@
         }
       }
     },
-    "再试一次；还不对就删掉模型重新下载。": {
+    "再试一次；连着几次都不对，再到上面看模型是不是已下载完整。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Try again. If it is still wrong, delete the model and download it again."
+            "value": "Try again. If it is wrong several times in a row, check above that the model finished downloading."
           }
         }
       }
@@ -81,6 +81,16 @@
         }
       }
     },
+    "在上面「本机运行环境 › 高级」里填 llama-server 程序本身的路径（例如 /opt/homebrew/bin/llama-server），或者清空让闻笺自己找，再试一次。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Under “Local runtime › Advanced” above, enter the path of the llama-server program itself (for example /opt/homebrew/bin/llama-server), or clear it so the app finds it, then try again."
+          }
+        }
+      }
+    },
     "在上面「本机运行环境」里安装 llama.cpp，或填写它的位置，再试一次。": {
       "localizations": {
         "en": {
@@ -97,6 +107,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Download the model in the transcription card above, then try again."
+          }
+        }
+      }
+    },
+    "填的 llama-server 位置是一个文件夹，不是程序。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The llama-server location you entered is a folder, not the program."
           }
         }
       }
@@ -191,12 +211,12 @@
         }
       }
     },
-    "现在正在转写或录音，没有开始。": {
+    "现在正在转写、录音或下载安装，没有开始。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Not started: a transcription or recording is in progress."
+            "value": "Not started: a transcription, recording, download or install is in progress."
           }
         }
       }
@@ -221,12 +241,12 @@
         }
       }
     },
-    "等录音和转写做完再试。": {
+    "等录音、转写或下载安装做完再试。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Try again when recording and transcription are done."
+            "value": "Try again when recording, transcription, downloads and installs are done."
           }
         }
       }

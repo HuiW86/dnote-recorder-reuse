@@ -1,4 +1,5 @@
 @preconcurrency import AVFoundation
+import AppKit
 import Foundation
 import SwiftUI
 
@@ -18,16 +19,87 @@ nonisolated protocol QwenSelfTestRecognizing: Sendable {
 
 /// The real path: the same `QwenASR.transcribe(_:serverPath:context:progress:)` recordings go
 /// through, on an instance of its own so the shared one is never started, stopped or queued.
-nonisolated struct QwenSelfTestLiveRecognizer: QwenSelfTestRecognizing {
+///
+/// `QwenASR.stop()` terminates the `sh` wrapper it launched; the llama-server under it can outlive
+/// that. So this recogniser notes the one wrapper that appeared when its own run began, remembers
+/// that wrapper's llama-server, and after `stop()` ends that server if it is still alive. It never
+/// looks at processes that existed before its run, so the shared instance's server is left alone.
+actor QwenSelfTestLiveRecognizer: QwenSelfTestRecognizing {
     let asr = QwenASR()
+    private var before: Set<Int32> = []
+    /// This run's `sh` wrapper and the llama-server under it, once seen. For evidence in tests.
+    private(set) var wrapper: Int32?
+    private(set) var servers: Set<Int32> = []
 
     func recognize(_ audio: URL, serverPath: String) async throws -> String {
+        before = Self.wrappers()
+        let watch = Task { await self.claimWrapper() }
+        defer { watch.cancel() }
         // No hotwords: the experimental context could bend the result toward the user's own terms.
         let segments = try await asr.transcribe(audio, serverPath: serverPath, context: nil) { _ in }
         return segments.map(\.text).joined()
     }
 
-    func stop() async { await asr.stop() }
+    func stop() async {
+        noteServers()
+        await asr.stop()
+        for pid in servers where Self.isOwnServer(pid) {
+            kill(pid, SIGTERM)
+            for _ in 0..<30 where Self.isAlive(pid) { try? await Task.sleep(for: .milliseconds(100)) }
+            if Self.isOwnServer(pid) { kill(pid, SIGKILL) }
+        }
+    }
+
+    /// True while this run's wrapper or server process still exists.
+    var leftRunning: Bool {
+        (wrapper.map(Self.isAlive) ?? false) || servers.contains(where: Self.isAlive)
+    }
+
+    /// The wrapper is started at the beginning of the run; take it only when exactly one new one shows up.
+    private func claimWrapper() async {
+        for _ in 0..<100 where !Task.isCancelled {
+            if wrapper == nil {
+                let fresh = Self.wrappers().subtracting(before)
+                if fresh.count == 1 { wrapper = fresh.first } else if fresh.count > 1 { return }
+            }
+            noteServers()
+            if !servers.isEmpty { return }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    private func noteServers() {
+        guard let wrapper, Self.isAlive(wrapper) else { return }
+        servers.formUnion(Self.pids(["-P", String(wrapper)]))
+    }
+
+    nonisolated private static func wrappers() -> Set<Int32> {
+        pids(["-f", "beanpod-asr \(ProcessInfo.processInfo.processIdentifier) "])
+    }
+
+    nonisolated private static func isAlive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
+
+    /// Still alive and still a Qwen3-ASR llama-server (guards against a reused process id).
+    nonisolated private static func isOwnServer(_ pid: Int32) -> Bool {
+        isAlive(pid) && output("/bin/ps", ["-o", "command=", "-p", String(pid)]).contains(QwenASR.projectorName)
+    }
+
+    nonisolated private static func pids(_ args: [String]) -> Set<Int32> {
+        Set(output("/usr/bin/pgrep", args).split(whereSeparator: \.isNewline).compactMap { Int32($0) })
+    }
+
+    nonisolated private static func output(_ tool: String, _ args: [String]) -> String {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: tool)
+        p.arguments = args
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return "" }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return String(decoding: data, as: UTF8.self)
+    }
 }
 
 /// Speaks a sentence into an audio file with the Mac's built-in Chinese voice. Nothing is played aloud.
@@ -114,7 +186,7 @@ final class QwenSelfTestRunner {
     nonisolated static let defaultTimeout: Duration = .seconds(150)
 
     nonisolated enum Step: Equatable { case checking, synthesizing, recognizing, cancelling }
-    nonisolated enum Failure: Equatable { case busy, noServer, noModel, loadFailed, synthesisFailed, empty, mismatch, timedOut, cancelled }
+    nonisolated enum Failure: Equatable { case busy, noServer, serverIsFolder, noModel, loadFailed, synthesisFailed, empty, mismatch, timedOut, cancelled }
     nonisolated enum State: Equatable {
         case idle
         case running(Step)
@@ -125,6 +197,8 @@ final class QwenSelfTestRunner {
     struct Dependencies {
         /// Quick file checks before any work: which piece is missing, if any.
         var preflight: (_ serverPath: String) -> Failure?
+        /// What the program and model files look like now; a finished result only stands while this is unchanged.
+        var fingerprint: (_ serverPath: String) -> String
         var synthesize: @Sendable (_ text: String, _ url: URL) async throws -> Void
         var makeRecognizer: () -> any QwenSelfTestRecognizing
         var timeout: Duration
@@ -133,11 +207,8 @@ final class QwenSelfTestRunner {
 
         static var live: Dependencies {
             Dependencies(
-                preflight: { serverPath in
-                    if QwenASR.locateServer(custom: serverPath) == nil { return .noServer }
-                    if QwenASR.locateModel() == nil { return .noModel }
-                    return nil
-                },
+                preflight: QwenSelfTestRunner.livePreflight,
+                fingerprint: QwenSelfTestRunner.liveFingerprint,
                 synthesize: { try await QwenSelfTestSpeech.synthesize($0, to: $1) },
                 makeRecognizer: { QwenSelfTestLiveRecognizer() },
                 timeout: QwenSelfTestRunner.defaultTimeout,
@@ -149,6 +220,9 @@ final class QwenSelfTestRunner {
     private let deps: Dependencies
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var recognizer: (any QwenSelfTestRecognizing)?
+    @ObservationIgnored private var testedFingerprint: String?
+    /// Set when the run was stopped because something changed under it: it ends with no result at all.
+    @ObservationIgnored private var discard = false
 
     init(_ deps: Dependencies = .live) { self.deps = deps }
 
@@ -160,6 +234,8 @@ final class QwenSelfTestRunner {
         guard !isRunning else { return }
         if busy { state = .failed(.busy, heard: nil, seconds: nil); return }
         state = .running(.checking)
+        testedFingerprint = deps.fingerprint(serverPath)
+        discard = false
         if let missing = deps.preflight(serverPath) { state = .failed(missing, heard: nil, seconds: nil); return }
 
         let folder = deps.tempRoot.appendingPathComponent("revive-qwen-self-test-\(UUID().uuidString)", isDirectory: true)
@@ -200,7 +276,8 @@ final class QwenSelfTestRunner {
             await recognizer.stop()
             try? FileManager.default.removeItem(at: folder)
             guard let self else { return }
-            self.state = outcome
+            self.state = self.discard ? .idle : outcome
+            self.discard = false
             self.task = nil
             self.recognizer = nil
         }
@@ -214,10 +291,28 @@ final class QwenSelfTestRunner {
         if let recognizer { Task { await recognizer.stop() } }
     }
 
-    /// Drops a finished result (path changed, page left or re-entered). A running test is left alone.
+    /// Drops a finished result (page re-entered). A running test is left alone.
     func forget() {
         guard !isRunning else { return }
         state = .idle
+    }
+
+    /// Something the test depends on changed (path, download, install) or real work started:
+    /// a running test is cancelled and ends with no result; a finished one is dropped.
+    func invalidate() {
+        if isRunning {
+            discard = true
+            cancel()
+        } else {
+            state = .idle
+        }
+    }
+
+    /// Called when the window comes back to the front: the result stays only if the program and
+    /// model files are the ones that were tested.
+    func refresh(serverPath: String) {
+        guard state != .idle, deps.fingerprint(serverPath) != testedFingerprint else { return }
+        invalidate()
     }
 
     /// For tests: waits for the current run, cleanup included.
@@ -228,6 +323,31 @@ final class QwenSelfTestRunner {
     }
 
     // MARK: Pure parts
+
+    /// Quick file checks. `locateServer` accepts anything executable, folders included, so a folder
+    /// is caught here before the model is loaded.
+    nonisolated static func livePreflight(serverPath: String) -> Failure? {
+        guard let server = QwenASR.locateServer(custom: serverPath) else { return .noServer }
+        if isFolder(server) { return .serverIsFolder }
+        guard let files = QwenASR.locateModel(), !isFolder(files.model), !isFolder(files.projector) else { return .noModel }
+        return nil
+    }
+
+    nonisolated static func liveFingerprint(serverPath: String) -> String {
+        let files = QwenASR.locateModel()
+        let urls = [QwenASR.locateServer(custom: serverPath), files?.model, files?.projector]
+        let parts = urls.map { url -> String in
+            guard let url else { return "-" }
+            let v = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .isDirectoryKey])
+            return "\(url.path)|\(v?.fileSize ?? -1)|\(v?.contentModificationDate?.timeIntervalSince1970 ?? 0)|\(v?.isDirectory ?? false)"
+        }
+        return ([serverPath] + parts).joined(separator: "\n")
+    }
+
+    nonisolated private static func isFolder(_ url: URL) -> Bool {
+        var folder: ObjCBool = false
+        return FileManager.default.fileExists(atPath: url.path, isDirectory: &folder) && folder.boolValue
+    }
 
     nonisolated private enum Stage: Error { case synthesis(Error), recognition(Error) }
     nonisolated private struct TimedOut: Error {}
@@ -318,10 +438,23 @@ struct QwenSelfTestCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .panel(radius: Theme.Radius.panel)
         .onAppear { runner.forget() }
-        .onDisappear { runner.cancel(); runner.forget() }
-        .onChange(of: store.settings.llamaServerPath) { runner.forget() }
-        .onChange(of: store.asrAvailable) { runner.forget() }
-        .onChange(of: store.asrJob == nil) { runner.forget() }
+        .onDisappear { runner.invalidate() }
+        // What was tested changed: stop a running test and drop any result.
+        .onChange(of: store.settings.llamaServerPath) { runner.invalidate() }
+        .onChange(of: store.asrAvailable) { runner.invalidate() }
+        .onChange(of: store.asrJob == nil) { runner.invalidate() }
+        .onChange(of: store.serverInstall == nil) { runner.invalidate() }
+        // Real work started: give way to it.
+        .onChange(of: store.isRecording) { _, on in if on { runner.invalidate() } }
+        .onChange(of: store.liveActive) { _, on in if on { runner.invalidate() } }
+        .onChange(of: store.stages.isEmpty) { _, idle in if !idle { runner.invalidate() } }
+        // Files may have changed while the app was in the background.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            runner.refresh(serverPath: store.settings.llamaServerPath)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+            runner.refresh(serverPath: store.settings.llamaServerPath)
+        }
     }
 
     @ViewBuilder private var actionButton: some View {
@@ -380,7 +513,8 @@ struct QwenSelfTestCard: View {
         }
         // `worker` is not observed, so this is read at the moment of the click.
         let busy = store.worker != nil || store.liveActive || store.live != nil || store.macLiveFeed != nil
-            || store.isRecording || dictating
+            || store.isRecording || dictating || !store.stages.isEmpty
+            || store.asrJob != nil || store.serverInstall != nil      // model downloading, llama.cpp installing
         runner.start(serverPath: store.settings.llamaServerPath, busy: busy)
     }
 
@@ -400,8 +534,9 @@ struct QwenSelfTestCard: View {
 
     static func headline(_ reason: QwenSelfTestRunner.Failure) -> String {
         switch reason {
-        case .busy: String(localized: "现在正在转写或录音，没有开始。", table: table)
+        case .busy: String(localized: "现在正在转写、录音或下载安装，没有开始。", table: table)
         case .noServer: String(localized: "没找到本机推理程序 llama.cpp。", table: table)
+        case .serverIsFolder: String(localized: "填的 llama-server 位置是一个文件夹，不是程序。", table: table)
         case .noModel: String(localized: "没找到 Qwen3‑ASR 模型文件。", table: table)
         case .loadFailed: String(localized: "模型没能加载或没有回应。", table: table)
         case .synthesisFailed: String(localized: "这台 Mac 没能合成这句话。", table: table)
@@ -414,12 +549,13 @@ struct QwenSelfTestCard: View {
 
     static func nextStep(_ reason: QwenSelfTestRunner.Failure) -> String {
         switch reason {
-        case .busy: String(localized: "等录音和转写做完再试。", table: table)
+        case .busy: String(localized: "等录音、转写或下载安装做完再试。", table: table)
         case .noServer: String(localized: "在上面「本机运行环境」里安装 llama.cpp，或填写它的位置，再试一次。", table: table)
+        case .serverIsFolder: String(localized: "在上面「本机运行环境 › 高级」里填 llama-server 程序本身的路径（例如 /opt/homebrew/bin/llama-server），或者清空让闻笺自己找，再试一次。", table: table)
         case .noModel: String(localized: "在上面的转写卡里下载模型，下完再试一次。", table: table)
-        case .loadFailed: String(localized: "关掉占内存多的 App 后再试；还不行就删掉模型重新下载。", table: table)
+        case .loadFailed: String(localized: "关掉占内存多的 App 后再试一次；还不行，在上面点「重新检查」，看推理程序和模型是不是都已就绪。", table: table)
         case .synthesisFailed: String(localized: "在「系统设置 › 辅助功能 › 朗读内容」里添加一个中文声音，再试一次。", table: table)
-        case .empty, .mismatch: String(localized: "再试一次；还不对就删掉模型重新下载。", table: table)
+        case .empty, .mismatch: String(localized: "再试一次；连着几次都不对，再到上面看模型是不是已下载完整。", table: table)
         case .timedOut: String(localized: "关掉占内存多的 App 后再试一次。", table: table)
         case .cancelled: String(localized: "需要时点「再试一次」。", table: table)
         }
