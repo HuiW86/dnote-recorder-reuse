@@ -866,6 +866,11 @@ extension BeanStore {
     /// 开始录音时调用：让录音豆边录边把声音传过来，攒够一句就转成字。
     /// 这只是给现场看的即时字幕；录音结束后仍会下载完整音频，再整体转写、整理一遍，以那一份为准。
     func beginLiveTranscript(reset: Bool = true) {
+        // A new card recording gets a clean stage even when its live text cannot start (off, no
+        // model, encryption not ready, a download running): the previous recording's text, points
+        // and a Mac recording's last sentence must not show on it (#240). A resumed recording
+        // (`reset: false`) keeps its stage; a running live stream (`live`) is not ours to clear.
+        if reset, live == nil { resetLiveStage() }
         refreshASRAvailability()
         guard settings.liveTranscribe, asrAvailable, encryptionReady, pull == nil, live == nil else {
             liveNote = settings.liveTranscribe && !asrAvailable ? String(localized: "还没有转写模型，这次不能实时出字。") : nil
@@ -879,7 +884,6 @@ extension BeanStore {
             send(Command.pullFile(currentDeviceFile, offset: 0, realtime: true))
         }
         live = capture
-        if reset { resetLiveStage() }
         livePending = 0
         liveNote = nil
         liveActive = true
