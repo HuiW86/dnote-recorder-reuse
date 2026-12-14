@@ -151,8 +151,12 @@ final class BeanStore {
     var videoRevision = 0
     /// 正在用 Homebrew 装 llama.cpp 时的进度说明；nil 表示没在装。
     var serverInstall: String?
+    /// 上一次安装没成功的原因，设置里显示并给「重试」；成功或再装时清空。
+    var serverInstallError: String?
     var localLLMReady = false
     var asrAvailable = false
+    /// 本机转写还缺什么（LocalASRCheck.swift，#271）：运行程序和模型分开看。
+    var localASR = LocalASRCheck(server: .missing, model: .missing)
 
     // 知识库问答
     var answer: String?

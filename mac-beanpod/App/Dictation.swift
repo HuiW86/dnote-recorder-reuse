@@ -104,7 +104,8 @@ final class Dictation {
         guard store.link == .ready else { flash(.failed(String(localized: "录音豆没连上"))); return }
         guard store.encryptionReady else { flash(.failed(String(localized: "录音豆还没准备好，稍等一下"))); return }
         guard store.recState == .idle || store.scratchFiles.contains(store.currentDeviceFile), store.info?.recording != true, store.pull == nil else { flash(.failed(String(localized: "录音豆正忙，先停下当前的录音或下载"))); return }
-        guard store.asrAvailable else { flash(.failed(String(localized: "还没有转写模型，先到设置里下载"))); return }
+        store.refreshASRAvailability()
+        guard store.asrAvailable else { flash(.failed(store.localASR.shortReason)); return }
         // 录音豆的「暂停」不算结束：再开始会接着往同一条录音里录。
         // 如果那条是你自己的正式录音，语音输入不能往里掺东西，更不能事后把它删掉。
         let current = store.currentDeviceFile
