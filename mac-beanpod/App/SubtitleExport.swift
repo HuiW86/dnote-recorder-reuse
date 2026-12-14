@@ -48,18 +48,27 @@ extension Recording {
 struct SubtitleMenu: View {
     @Environment(BeanStore.self) private var store
     let recording: Recording
+    /// 外发软关卡 (X23): subtitles carry the transcript, so they wait for the review list like
+    /// the other transcript exports.
+    var gate: (@escaping () -> Void) -> Void = { $0() }
 
     var body: some View {
         Menu("导出字幕") {
-            Button("SRT（剪映等剪辑软件）…") { store.exportSubtitles(recording, format: .srt, speakers: false) }
-            Button("WebVTT（网页播放器）…") { store.exportSubtitles(recording, format: .vtt, speakers: false) }
+            Button("SRT（剪映等剪辑软件）…") { export(.srt, speakers: false) }
+            Button("WebVTT（网页播放器）…") { export(.vtt, speakers: false) }
             if recording.subtitlesHaveSpeakers {
                 Divider()
-                Button("SRT（带发言人）…") { store.exportSubtitles(recording, format: .srt, speakers: true) }
-                Button("WebVTT（带发言人）…") { store.exportSubtitles(recording, format: .vtt, speakers: true) }
+                Button("SRT（带发言人）…") { export(.srt, speakers: true) }
+                Button("WebVTT（带发言人）…") { export(.vtt, speakers: true) }
             }
         }
         .disabled(!recording.canExportSubtitles)
+    }
+
+    /// Reads the recording again when the export runs, so a review done just before it is in the file.
+    private func export(_ format: SubtitleFormat, speakers: Bool) {
+        let id = recording.id
+        gate { if let current = store.recording(id) { store.exportSubtitles(current, format: format, speakers: speakers) } }
     }
 }
 

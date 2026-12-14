@@ -10,6 +10,14 @@ struct WeeklyReviewSheet: View {
     @State private var anchor = Date()
     @State private var writing = false
     @AppStorage("weeklyReviews") private var stored: Data = Data()
+    /// 外发软关卡 (X23): the week's recordings still have open review items.
+    @State private var pending: PendingOutgoing?
+
+    private struct PendingOutgoing: Identifiable {
+        let id = UUID()
+        let gate: BulkReviewGate
+        let run: () -> Void
+    }
 
     private var week: DateInterval { WeeklyDigest.week(containing: anchor) }
     private var digest: WeeklyDigest { WeeklyDigest.make(week: week, from: store.knowledgeRecordings) }
@@ -31,12 +39,15 @@ struct WeeklyReviewSheet: View {
                     .disabled(isThisWeek).help("下一周")
                 Spacer()
                 MeetingDocumentMenu(label: String(localized: "导出"), title: "每周回顾 \(digest.range())",
-                                    text: digest.text(paragraph: paragraphs[key], markdown: false))
+                                    text: { digest.text(paragraph: paragraphs[key], markdown: false) },
+                                    gate: { outgoing(.export, digest, $0) })
                     .fixedSize()
                 Button("拷贝 Markdown") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(digest.text(paragraph: paragraphs[key], markdown: true), forType: .string)
-                    store.toast("doc.on.doc", String(localized: "已拷贝"))
+                    outgoing(.copy, digest) {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(digest.text(paragraph: paragraphs[key], markdown: true), forType: .string)
+                        store.toast("doc.on.doc", String(localized: "已拷贝"))
+                    }
                 }
                 .disabled(digest.recordings.isEmpty)
                 Button("完成") { dismiss() }.keyboardShortcut(.defaultAction)
@@ -68,6 +79,25 @@ struct WeeklyReviewSheet: View {
             }
         }
         .frame(minWidth: 620, minHeight: 560)
+        .alert(pending?.gate.gate.title ?? "", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+               presenting: pending) { pending in
+            Button(pending.gate.gate.reviewButton) {
+                guard let first = store.recording(pending.gate.first) else { return }
+                nav.open(first)
+                dismiss()
+            }
+            Button(pending.gate.gate.proceedButton) { pending.run() }
+            Button("取消", role: .cancel) {}
+        } message: { pending in
+            Text(ReviewGate.message + String(localized: "分布在 \(pending.gate.recordings) 条录音里。"))
+        }
+    }
+
+    /// 外发软关卡 (X23): the week's text waits while its recordings have open review items;
+    /// 「核对后再导出」 opens the first of them, 「直接导出」 goes ahead.
+    private func outgoing(_ kind: OutgoingKind, _ digest: WeeklyDigest, _ run: @escaping () -> Void) {
+        let week = store.recordings.filter { digest.recordings.contains($0.id) }
+        if let gate = BulkReviewGate.make(week, kind: kind) { pending = PendingOutgoing(gate: gate, run: run) } else { run() }
     }
 
     @ViewBuilder private func paragraphBox(_ digest: WeeklyDigest) -> some View {

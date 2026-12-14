@@ -192,3 +192,53 @@ nonisolated enum GlossaryFileError: LocalizedError, Equatable {
         }
     }
 }
+
+/// 词包 in and out of mac-beanpod's settings (X23, prd.md §5.17): the Glossary module's
+/// `GlossaryPack` (JSON or CSV, the same files as the iPhone app and ReviveMac), merged by
+/// `Glossary.importPack`: new terms and forms are added, nothing on this Mac changes, switches
+/// included, and forms this Mac points elsewhere are listed as conflicts.
+nonisolated enum GlossaryPackIO {
+    enum Format: String, CaseIterable, Identifiable {
+        case json, csv
+        var id: String { rawValue }
+        var title: String { self == .json ? String(localized: "JSON 词包") : String(localized: "CSV 表格") }
+    }
+
+    /// The name written into exported packs (and onto imported terms as their pack elsewhere).
+    static let packName = "闻笺术语与人名"
+    static let fileStem = "术语与人名"
+
+    /// Reads a pack: CSV when the file name ends in .csv, JSON otherwise. A `GlossaryPackError`
+    /// says what is wrong, with the line for CSV (`description`: 「第 3 行：…」); a CSV file that is
+    /// not UTF-8 is `ReadError.notUTF8`.
+    static func read(_ data: Data, fileName: String) throws -> GlossaryPack {
+        if fileName.lowercased().hasSuffix(".csv") {
+            guard let text = String(data: data, encoding: .utf8) else { throw ReadError.notUTF8 }
+            return try GlossaryPack.parseCSV(text)
+        }
+        return try GlossaryPack.parseJSON(data)
+    }
+
+    enum ReadError: LocalizedError, Equatable {
+        case notUTF8
+        var errorDescription: String? { String(localized: "不是 UTF-8 编码的 CSV 文件") }
+    }
+
+    static func data(of glossary: Glossary, as format: Format) -> Data {
+        let pack = GlossaryPack(name: packName, glossary: glossary)
+        return format == .json ? pack.json() : Data(pack.csv().utf8)
+    }
+
+    static func importText(_ report: PackImport) -> String {
+        var text = String(localized: "已导入 \(report.addedTerms) 个词条、\(report.addedAliases) 个常听错成")
+        if !report.conflicts.isEmpty {
+            text += String(localized: "，\(report.conflicts.count) 个错写本机已指向别的写法，没有改")
+        }
+        return text
+    }
+
+    /// One line per conflict: 「豆苍」本机指向「豆仓」，词包里是「闻笺」.
+    static func conflictText(_ conflict: PackImport.Conflict) -> String {
+        String(localized: "「\(conflict.alias)」本机指向「\(conflict.local)」，词包里是「\(conflict.pack)」")
+    }
+}

@@ -56,6 +56,11 @@ private struct ClipChoice {
     let clip: TranscriptClip
     let title: String
     let text: String
+
+    /// The same lines and kind, with the title and text as the recording reads now.
+    func refreshed(from recording: Recording, clean: Bool) -> ClipChoice {
+        ClipChoice(kind: kind, clip: clip, title: recording.clipTitle(clip), text: recording.clipText(clip, clean: clean))
+    }
 }
 
 extension BeanStore {
@@ -78,8 +83,11 @@ extension BeanStore {
 
 extension View {
     /// Shows 「分享这一段」 while `start` is set. `clean`: the polished lines are on screen.
-    func clipSharing(_ recording: Recording, clean: Bool, start: Binding<ClipStart?>) -> some View {
-        modifier(ClipSharing(recording: recording, clean: clean, start: start))
+    /// `gate` is the 外发软关卡 (X23): the picture and the copied text wait for the review list while
+    /// items are open; the audio never does.
+    func clipSharing(_ recording: Recording, clean: Bool, start: Binding<ClipStart?>,
+                     gate: @escaping (OutgoingKind, @escaping () -> Void) -> Void = { $1() }) -> some View {
+        modifier(ClipSharing(recording: recording, clean: clean, start: start, gate: gate))
     }
 }
 
@@ -88,6 +96,7 @@ private struct ClipSharing: ViewModifier {
     let recording: Recording
     let clean: Bool
     @Binding var start: ClipStart?
+    let gate: (OutgoingKind, @escaping () -> Void) -> Void
     @State private var chosen: ClipChoice?
 
     func body(content: Content) -> some View {
@@ -95,7 +104,17 @@ private struct ClipSharing: ViewModifier {
         content.sheet(item: $start, onDismiss: {
             guard let choice = chosen else { return }
             chosen = nil
-            store.shareClip(choice, of: recording)
+            let id = recording.id, isClean = clean
+            // The text is read again when it leaves, so a review done in between is in it.
+            let share: () -> Void = {
+                let current = store.recording(id) ?? recording
+                store.shareClip(choice.refreshed(from: current, clean: isClean), of: current)
+            }
+            switch choice.kind {
+            case .audio: share()
+            case .image: gate(.export, share)
+            case .copy: gate(.copy, share)
+            }
         }) { start in
             ClipSheet(recording: recording, clean: clean, first: start.index) { chosen = $0 }
         }
