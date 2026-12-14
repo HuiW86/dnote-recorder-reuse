@@ -189,6 +189,9 @@ final class AppEnvironment {
     @ObservationIgnored private var iCloudQueueTask: Task<Void, Never>?
     /// One line for 设置 → iCloud 同步: the last sync, or why it failed.
     var iCloudStatus: String?
+    /// Moves on each time sync starts or stops, so a 「从 iCloud 下载」 begun before does not
+    /// change the page after (`ICloudAudioRequest`).
+    private var iCloudGeneration = 0
 
     /// 面容 ID 锁 (features.md X37): whether the pages are covered now. The card, syncing and
     /// recording go on underneath (CLAUDE.md rule 3).
@@ -368,6 +371,7 @@ final class AppEnvironment {
                 CloudSyncSettings(enabled: true, uploadsAudio: UserDefaults.standard.object(forKey: audioKey) as? Bool ?? true)
             })
             iCloud = cloud
+            iCloudGeneration += 1
             // Off the main actor: the first pass reads the whole library.
             Task.detached { [weak self] in
                 do {
@@ -425,6 +429,20 @@ final class AppEnvironment {
         }
     }
 
+    /// The session 「从 iCloud 下载」 may run in now; nil while sync is off.
+    var iCloudAudioSession: Int? {
+        preferences.iCloudSyncEnabled && iCloud != nil ? iCloudGeneration : nil
+    }
+
+    /// Downloads one recording's audio that is still on another device (features.md X31, ADR-017
+    /// decision 6); nil when sync is off. Only the recording page asks, on the user's tap.
+    func fetchICloudAudio(recordingId: UUID) async -> AudioFetchResult? {
+        guard let iCloud, preferences.iCloudSyncEnabled else { return nil }
+        let result = await iCloud.fetchAudio(recordingId: recordingId)
+        if case .failed(let reason) = result { diagnostics.add("icloud", "audio fetch failed: \(reason)") }
+        return result
+    }
+
     /// Turns sync off. The library keeps every recording; with `deleteFromICloud` the copies in
     /// iCloud go too.
     func stopICloudSync(deleteFromICloud: Bool) async {
@@ -434,6 +452,7 @@ final class AppEnvironment {
         iCloudQueueTask?.cancel()
         guard let cloud = iCloud else { return }
         iCloud = nil
+        iCloudGeneration += 1
         do {
             try await cloud.stop(deleteFromICloud: deleteFromICloud)
             iCloudStatus = nil
