@@ -1,4 +1,5 @@
 import AIRoute
+import AppLock
 import Assistant
 import Foundation
 import Observation
@@ -13,6 +14,11 @@ public final class Preferences {
         static let currentDevice = "revive.currentDevice"
         static let usesWithoutCard = "revive.usesWithoutCard"
         static let syncNotifications = "revive.syncNotifications"
+        static let iCloudSync = "revive.icloud.enabled"
+        static let iCloudAudio = Preferences.iCloudAudioKey
+        static let spotlight = "revive.spotlight"
+        static let appLock = "revive.appLock"
+        static let appLockGrace = "revive.appLock.grace"
         static let onDeviceTranscript = "revive.onDeviceTranscript"
         static let appearance = "revive.appearance"
         static let assistantBaseURL = Preferences.assistantBaseURLKey
@@ -22,6 +28,8 @@ public final class Preferences {
         static let summaryDetail = Preferences.summaryDetailKey
         static let autoTitleOnSummary = "revive.ai.autoTitleOnSummary"
         static let autoTermCheck = "revive.ai.autoTermCheck"
+        static let speakerLabels = "revive.ai.speakerLabels"
+        static let voiceprints = "revive.ai.voiceprints"
         static let autoProcessSince = "revive.autoProcessSince"
         static let defaultTranscriptionPath = "revive.ai.defaultTranscription"
         static let defaultSummaryPath = "revive.ai.defaultSummary"
@@ -32,6 +40,8 @@ public final class Preferences {
         static func deleteAfterSync(_ id: UUID) -> String { "revive.deleteAfterSync.\(id.uuidString)" }
     }
 
+    /// 「同步音频」, read by the iCloud layer off the main actor (features.md X31).
+    public nonisolated static let iCloudAudioKey = "revive.icloud.audio"
     /// UserDefaults keys of the AI service, for reading it off the main actor.
     public nonisolated static let assistantBaseURLKey = "revive.assistant.baseURL"
     public nonisolated static let assistantModelKey = "revive.assistant.model"
@@ -82,6 +92,65 @@ public final class Preferences {
         }
     }
 
+    /// 「iCloud 同步」(features.md X31, ADR-017): this phone's library and the Mac's through the
+    /// user's own iCloud. Off by default; nothing about the card depends on it.
+    public var iCloudSyncEnabled: Bool {
+        get {
+            access(keyPath: \.iCloudSyncEnabled)
+            return defaults.bool(forKey: Key.iCloudSync)
+        }
+        set {
+            withMutation(keyPath: \.iCloudSyncEnabled) { defaults.set(newValue, forKey: Key.iCloudSync) }
+        }
+    }
+
+    /// 「在系统搜索中显示」(features.md X36): titles, summaries and transcripts in Spotlight, on
+    /// this phone only. On unless turned off.
+    public var spotlightEnabled: Bool {
+        get {
+            access(keyPath: \.spotlightEnabled)
+            return defaults.object(forKey: Key.spotlight) as? Bool ?? true
+        }
+        set {
+            withMutation(keyPath: \.spotlightEnabled) { defaults.set(newValue, forKey: Key.spotlight) }
+        }
+    }
+
+    /// 「面容 ID 锁」(features.md X37): the pages ask for the owner at launch and after being away.
+    /// Off by default; the card, syncing and recording never wait for it.
+    public var appLockEnabled: Bool {
+        get {
+            access(keyPath: \.appLockEnabled)
+            return defaults.bool(forKey: Key.appLock)
+        }
+        set {
+            withMutation(keyPath: \.appLockEnabled) { defaults.set(newValue, forKey: Key.appLock) }
+        }
+    }
+
+    /// How long away before 面容 ID is asked again; 1 minute unless chosen.
+    public var appLockGrace: AppLockGrace {
+        get {
+            access(keyPath: \.appLockGrace)
+            return defaults.object(forKey: Key.appLockGrace).flatMap { ($0 as? Int).flatMap(AppLockGrace.init(rawValue:)) }
+                ?? .oneMinute
+        }
+        set {
+            withMutation(keyPath: \.appLockGrace) { defaults.set(newValue.rawValue, forKey: Key.appLockGrace) }
+        }
+    }
+
+    /// 「同步音频」: audio goes to iCloud too, not only text. On unless turned off.
+    public var iCloudSyncAudio: Bool {
+        get {
+            access(keyPath: \.iCloudSyncAudio)
+            return defaults.object(forKey: Key.iCloudAudio) as? Bool ?? true
+        }
+        set {
+            withMutation(keyPath: \.iCloudSyncAudio) { defaults.set(newValue, forKey: Key.iCloudAudio) }
+        }
+    }
+
     /// "本机转写（试验）" (features.md X9). Off by default until its quality on real recordings
     /// has been measured (#67).
     public var onDeviceTranscriptEnabled: Bool {
@@ -91,6 +160,30 @@ public final class Preferences {
         }
         set {
             withMutation(keyPath: \.onDeviceTranscriptEnabled) { defaults.set(newValue, forKey: Key.onDeviceTranscript) }
+        }
+    }
+
+    /// 「转写后区分发言人（试验）」 (features.md X30, ADR-016 decision 10): off until the evaluation
+    /// in asr-evaluation.md §9 passes. Runs on this device only, with downloaded models.
+    public var speakerLabelsEnabled: Bool {
+        get {
+            access(keyPath: \.speakerLabelsEnabled)
+            return defaults.bool(forKey: Key.speakerLabels)
+        }
+        set {
+            withMutation(keyPath: \.speakerLabelsEnabled) { defaults.set(newValue, forKey: Key.speakerLabels) }
+        }
+    }
+
+    /// 「声纹认人」 (features.md X38, ADR-018): after the speakers are told apart, name the ones
+    /// whose voice the user kept. Off by default; voiceprints stay on this device.
+    public var voiceprintsEnabled: Bool {
+        get {
+            access(keyPath: \.voiceprintsEnabled)
+            return defaults.bool(forKey: Key.voiceprints)
+        }
+        set {
+            withMutation(keyPath: \.voiceprintsEnabled) { defaults.set(newValue, forKey: Key.voiceprints) }
         }
     }
 

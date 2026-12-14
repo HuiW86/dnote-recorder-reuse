@@ -333,6 +333,36 @@ public final class HomeModel {
         return ((try? session.library.marks(deviceId: device.id, cardFileName: name)) ?? []).count
     }
 
+    /// 「记一笔」 on the card's recording page (features.md I1): text and/or a photo at the card's
+    /// recorded time, kept under the card file until the recording is synced.
+    @discardableResult
+    public func addNote(text: String, photo: Data? = nil, at date: Date = Date()) -> Bool {
+        guard status == .recording || status == .paused, let device = currentDevice,
+              let name = session.recordingName, let offset = session.recordedMs(at: date) else {
+            toast = Toast("现在还不能记笔记")
+            return false
+        }
+        do {
+            let added = try session.library.addNote(sourceKey: NoteSource.card(deviceId: device.id, fileName: name),
+                                                    offsetMs: offset, text: text, photo: photo, now: date)
+            if added != nil { noteTick += 1 }
+            return added != nil
+        } catch {
+            toast = Toast("笔记没有存上，请重试")
+            return false
+        }
+    }
+
+    /// Bumped by `addNote`, so the recording page redraws its count.
+    private var noteTick = 0
+
+    /// Notes taken in the recording that is running now.
+    public var noteCount: Int {
+        _ = noteTick
+        guard let device = currentDevice, let name = session.recordingName else { return 0 }
+        return ((try? session.library.notes(sourceKey: NoteSource.card(deviceId: device.id, fileName: name))) ?? []).count
+    }
+
     /// "标重点": remembers the current position of the running recording. The position is the
     /// card's own recorded time, so pauses do not shift it; nothing is sent to the card.
     public func markNow(at date: Date = Date()) {

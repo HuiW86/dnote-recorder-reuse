@@ -20,6 +20,9 @@ extension Recording {
     /// 纪要导出成 PDF、Word、图片用的纯文本：** 标记去掉，PDF、Word 里不会出现星号。
     var notesExportBody: String {
         var blocks = [SummaryMarkup.plain(summary ?? "")]
+        if !currentChapters.isEmpty {
+            blocks.append(([String(localized: "章节")] + Chapters.exportLines(currentChapters)).joined(separator: "\n"))
+        }
         for section in sections {
             // 子主题、细分要点逐级缩进
             var lines: [String] = []
@@ -88,7 +91,7 @@ extension BeanStore {
     }
 
     /// Multi-page images are committed as one numbered directory, so a failed write cannot leave a partial set.
-    private func saveMeetingFiles(title: String, ext: String, render: @escaping @Sendable () throws -> [Data]) {
+    func saveMeetingFiles(title: String, ext: String, render: @escaping @Sendable () throws -> [Data]) {
         toast("doc", String(localized: "正在准备导出…"))
         Task {
             do {

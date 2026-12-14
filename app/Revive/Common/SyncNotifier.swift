@@ -76,6 +76,10 @@ final class SyncNotifier {
 final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
     /// Set when a notification about one recording is tapped; the tabs open it and clear it.
     var recordingToOpen: UUID?
+    /// With `recordingToOpen`: open its transcript at this time (a Spotlight passage, X36).
+    var openAtMs: Int?
+    /// A widget's to-do count was tapped (features.md X35): 总览 opens.
+    var todosToOpen = false
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             didReceive response: UNNotificationResponse,

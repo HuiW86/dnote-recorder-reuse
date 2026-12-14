@@ -3,10 +3,11 @@ import Foundation
 import Library
 import Observation
 
-/// "问问你的录音" on 知识库 (features.md G3): one question across the summaries that share words
-/// with it (the newest fill the rest, `QuestionSources`), answered by the user's own service
-/// with the recordings it used. Only summaries leave the phone, and
-/// only when the user asks; nothing here runs on its own.
+/// "问问你的录音" on 知识库 (features.md G3, X32): one question across the whole library. The
+/// transcript sentences and summary points that share words with it are found on the phone
+/// (`PassageSearch`); only those go to the user's own service, after the user saw how many
+/// (unless they chose not to be asked again). Each citation is one passage: its recording and the
+/// time of its first sentence, played from there when tapped. Nothing here runs on its own.
 @MainActor
 @Observable
 public final class LibraryQuestionModel {
@@ -16,14 +17,15 @@ public final class LibraryQuestionModel {
         public let question: String
         /// What has arrived so far, without the model's `<think>` part.
         public var text: String
-        /// Filled in when the whole answer is in: its `[n]` marks are read then.
-        public var sources: [SummarizedRecording]
+        /// Filled in when the whole answer is in: the passages its `[n]` marks name, in order of
+        /// first use. A mark naming no passage that was sent is dropped.
+        public var sources: [LibraryPassage]
         /// More is still coming (features.md G3 "SSE 流式").
         public var isStreaming: Bool
         /// The reply stopped part way; `text` is what arrived.
         public var isCutOff: Bool
 
-        public init(id: UUID = UUID(), question: String, text: String, sources: [SummarizedRecording] = [],
+        public init(id: UUID = UUID(), question: String, text: String, sources: [LibraryPassage] = [],
                     isStreaming: Bool = false, isCutOff: Bool = false) {
             self.id = id
             self.question = question
@@ -34,46 +36,98 @@ public final class LibraryQuestionModel {
         }
     }
 
+    /// A question waiting for 「发送」: what would leave the phone (X32, the outgoing soft gate).
+    public struct Pending: Equatable, Sendable {
+        public let question: String
+        public let found: PassageSearch.Found
+
+        /// 「会把 3 条录音里的 12 段原话和纪要发给你的 AI 服务。」
+        public var text: String {
+            "会把 \(found.recordingCount) 条录音里的 \(found.passages.count) 段原话和纪要发给你在设置里填的 AI 服务。"
+        }
+    }
+
     public private(set) var answer: Answer?
+    public private(set) var pending: Pending?
     public private(set) var isAsking = false
     public var toast: Toast?
 
-    /// How many summaries are offered to the service.
-    public static let sourceLimit = 30
-    /// How many summaries, newest first, are looked through to choose them.
-    static let searchLimit = 2_000
+    /// Ask before sending, showing how much leaves the phone. The user can turn it off on the card.
+    public var confirmsBeforeSending: Bool {
+        get { access(keyPath: \.confirmsBeforeSending); return defaults.object(forKey: Self.confirmKey) as? Bool ?? true }
+        set {
+            withMutation(keyPath: \.confirmsBeforeSending) { defaults.set(newValue, forKey: Self.confirmKey) }
+        }
+    }
+    static let confirmKey = "revive.askConfirmsSources"
 
     @ObservationIgnored private let library: RecordingLibrary
     @ObservationIgnored private let assistant: AssistantConfigSource?
     @ObservationIgnored private let asker: LibraryAsker
     @ObservationIgnored private var askTask: Task<Void, Never>?
+    @ObservationIgnored private let defaults: UserDefaults
 
-    public init(library: RecordingLibrary, assistant: AssistantConfigSource?, asker: LibraryAsker = LibraryAsker()) {
+    public init(library: RecordingLibrary, assistant: AssistantConfigSource?, asker: LibraryAsker = LibraryAsker(),
+                defaults: UserDefaults = .standard) {
         self.library = library
         self.assistant = assistant
         self.asker = asker
+        self.defaults = defaults
     }
 
     /// A service is set; whether there are summaries to ask about is the page's call.
     public var isConfigured: Bool { assistant?.current() != nil }
 
-    /// "会把最近 N 条纪要发给……" under the field.
+    /// What leaves the phone, under the field.
     public var privacyNote: String {
-        "提问时，会在这部手机上挑出和问题最相关的 \(Self.sourceLimit) 条以内的纪要（不够就用最近的补上），发给你在设置里填的 AI 服务；录音音频和文字稿不会发送。"
+        "提问时，先在这部手机上找出和问题相关的文字稿原话和纪要（最多 \(PassageSearch.passageLimit) 段），只把这些发给你在设置里填的 AI 服务；录音音频和整份文字稿不会发送。"
     }
 
+    /// Finds the passages; sends at once, or waits for `send()` while `confirmsBeforeSending`.
     public func ask(_ question: String) {
         let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !question.isEmpty, !isAsking, let config = assistant?.current() else { return }
-        let all = (try? library.recentSummaries(limit: Self.searchLimit)) ?? []
-        let items = QuestionSources.pick(question, from: all, limit: Self.sourceLimit)
-        guard !items.isEmpty else {
-            toast = Toast("还没有整理好的纪要可以参考")
+        guard !question.isEmpty, !isAsking, assistant?.current() != nil else { return }
+        let found: PassageSearch.Found
+        do {
+            let snapshot = try library.snapshotForSync()
+            found = PassageSearch.find(question, recordings: snapshot.recordings, transcripts: snapshot.transcripts,
+                                       summaries: snapshot.summaries)
+        } catch {
+            toast = Toast("读不了录音库，请重试")
             return
         }
+        guard !found.passages.isEmpty else {
+            toast = Toast("还没有转成文字或整理好纪要的录音可以参考")
+            return
+        }
+        let next = Pending(question: question, found: found)
+        if confirmsBeforeSending {
+            pending = next
+        } else {
+            send(next)
+        }
+    }
+
+    /// 「发送」 on the card; `dontAskAgain` sends later questions without it.
+    public func send(dontAskAgain: Bool = false) {
+        guard let pending else { return }
+        if dontAskAgain { confirmsBeforeSending = false }
+        send(pending)
+    }
+
+    /// 「取消」 on the card: nothing is sent.
+    public func cancelPending() {
+        pending = nil
+    }
+
+    private func send(_ ready: Pending) {
+        pending = nil
+        guard !isAsking, let config = assistant?.current() else { return }
+        let question = ready.question
+        let passages = ready.found.passages
         let started: (pieces: AsyncThrowingStream<String, Error>, used: Int)
         do {
-            started = try asker.answerStream(question: question, sources: items.map(Self.source), config: config)
+            started = try asker.answerStream(question: question, passages: passages, config: config)
         } catch {
             toast = Toast(Self.text(for: error))
             return
@@ -100,7 +154,7 @@ public final class LibraryQuestionModel {
                     return
                 }
                 answer?.text = text
-                answer?.sources = LibraryAsker.citations(in: text, count: started.used).map { items[$0 - 1] }
+                answer?.sources = LibraryAsker.citations(in: text, count: started.used).map { passages[$0 - 1] }
                 answer?.isStreaming = false
             } catch is CancellationError {
                 // Cleared, or left the page.
@@ -123,24 +177,10 @@ public final class LibraryQuestionModel {
         askTask?.cancel()
         askTask = nil
         answer = nil
+        pending = nil
     }
 
     private static func text(for error: Error) -> String {
         (error as? AssistantError).map(AssistantSettingsModel.text(for:)) ?? "提问失败，请重试"
-    }
-
-    /// What the service reads for one recording: summary, sections and todos.
-    static func source(_ item: SummarizedRecording) -> LibrarySource {
-        let summary = item.summary
-        var text = summary.summary
-        for section in summary.sections where !section.isEmpty {
-            text += "\n\(section.heading)：" + section.allLines.joined(separator: "；")
-        }
-        if !summary.todos.isEmpty {
-            text += "\n待办：" + summary.todos.map(\.text).joined(separator: "；")
-        }
-        let label = summary.title.isEmpty ? RecordingText.title(item.recording) : summary.title
-        return LibrarySource(id: item.recording.id, label: label,
-                             date: RecordingText.dateTime(item.recording.startedAt), text: text)
     }
 }

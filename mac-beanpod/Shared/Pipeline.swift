@@ -1,3 +1,4 @@
+import struct Assistant.SummaryTemplate
 import UserNotifications
 #if os(macOS)
 import AppKit
@@ -8,6 +9,16 @@ import BeanKit
 import Foundation
 import Glossary
 import MeetingDocuments
+
+/// The inputs of one formal summary (`BeanStore.summaryInput`).
+nonisolated struct SummaryInput {
+    var transcript: String
+    var fixedScene: Scene?
+    var template: SummaryTemplate?
+    var candidates: [SummaryTemplate]
+    var profession: Profession
+    var detail: SummaryDetail
+}
 
 /// Which engine a (re)transcription asks for. `.automatic` follows the engine chosen in Settings;
 /// `.local` never sends audio anywhere, whatever Settings says; `.cloud` uses the cloud service.
@@ -92,12 +103,23 @@ extension BeanStore {
             while let self {
                 while !self.workQueue.isEmpty {
                     let next = self.workQueue.removeFirst()
+                    // Speakers are worked out again only for a transcript made in this pass (`run`
+                    // replaces the sentences, so they carry no speakers yet); a re-summary leaves them.
+                    let transcribes = self.retranscribing.contains(next)
+                        || (self.recordings.first { $0.id == next }?.transcript ?? "").isEmpty
                     let completed = await self.run(next)
                     self.analysisLive[next] = nil
                     if completed {
                         // 纪要已经存好：先告诉用户，再单独润色文字稿（不再挂在「整理中」底下）
                         self.announceDone(next)
                         await self.polishTranscript(next)
+                        // 长录音（10 分钟以上）接着分章节，和 iPhone 一样；失败了不打扰，纪要页上可以再点
+                        if let r = self.recordings.first(where: { $0.id == next }), Chapters.makesAutomatically(r),
+                           let by = r.analyzedBy, by != "关键词规则", by != "—" {
+                            await self.chapterRecording(next, quietly: true)
+                        }
+                        // 录完重算发言人（X30）：开关开着、本机有模型才做；失败只记日志
+                        if transcribes { await self.relabelSpeakers(next) }
                     }
                     self.retranscribing.remove(next)
                     self.transcriptionRoutes[next] = nil
@@ -275,10 +297,10 @@ extension BeanStore {
 
         // 2. 整理
         guard let i = index(id), let spoken = recordings[i].transcript else { return false }
-        // 录音时标过重点的句子，单独告诉分析模型：这些是说话人自己认为要紧的
-        let flagged = Self.markedSentences(recordings[i])
-        let transcript = flagged.isEmpty ? spoken
-            : spoken + "\n\n【录音时用户特意标记为重点的句子，整理纪要时务必保留并优先体现】\n" + flagged.map { "- " + $0 }.joined(separator: "\n")
+        // 我的模板（SummaryTemplatesMac.swift）：刚选的模板用掉一次；否则默认模板，或让模型按适用场合挑
+        let templates = MacSummaryTemplates.shared.take(for: id, sceneLocked: recordings[i].sceneLocked)
+        let input = summaryInput(recordings[i], template: templates.template, candidates: templates.candidates)
+        let transcript = input.transcript
         guard transcript.count >= 8 else {
             recordings[i].outline = []
             recordings[i].sections = []
@@ -291,13 +313,13 @@ extension BeanStore {
         }
         stages[id] = .analyzing
         analysisLive[id] = nil
-        let fixed = recordings[i].sceneLocked ? recordings[i].scene : nil
+        let chosen = input.template, candidates = input.candidates, fixed = input.fixedScene
         var result: Analysis
         refreshASRAvailability()
         if analysisAvailable {
             // 转写模型和分析模型不同时占内存
             await QwenASR.shared.stop()
-            let profession = settings.profession, detail = settings.summaryDetail, duration = rec.duration
+            let profession = input.profession, detail = input.detail, duration = rec.duration
             do {
                 // 纪要实时预览：每一步、写了多少字、能读出来的标题和栏目，交给详情页和列表
                 let report: @Sendable (AnalysisProgress) -> Void = { [weak self] progress in
@@ -308,6 +330,7 @@ extension BeanStore {
                 }
                 result = try await withLLM { config in
                     try await Analyzer.analyze(transcript: transcript, duration: duration, profession: profession, fixedScene: fixed,
+                                               template: chosen, candidates: candidates,
                                                detail: detail, config: config, progress: report)
                 }
             } catch {
@@ -626,45 +649,118 @@ extension BeanStore {
         return hits
     }
 
-    /// 问知识库：先按问题里的字词把相关的录音挑出来，再让分析模型只根据这些材料回答。
+    /// 问知识库（闻笺 X32）：先在这台 Mac 上找出和问题共有字词的文字稿原话和纪要片段，只把这些交给分析模型。
+    /// 用云端模型时先出发送卡片，写明会发出几条录音的几段（`pendingAsk`）；只用本机模型时不出。
     func ask(_ question: String) {
         guard analysisAvailable, !asking else { return }
         let q = question.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return }
-        let grams = Self.bigrams(q)
-        let ranked = knowledgeRecordings.filter { $0.isAnalyzed || $0.isDictation }.map { r -> (Recording, Int) in
-            let body = [r.displayTitle, r.summary ?? "", r.sections.flatMap(\.allLines).joined(separator: " "),
-                        r.tags.joined(separator: " "), r.transcript ?? ""].joined(separator: " ")
-            return (r, grams.reduce(0) { $0 + (body.contains($1) ? 1 : 0) })
-        }.filter { $0.1 > 0 }.sorted { $0.1 > $1.1 }.prefix(6)
-        // 「最近聊了什么」「还有哪些没做的事」这类问题不带具体的词，按字面找不到：把最近的几条也带上
-        let general = ["最近", "这几天", "这周", "本周", "今天", "昨天", "哪些", "总结", "待办", "没做", "答应"].contains { q.contains($0) }
-        var picked = ranked.map(\.0)
-        if general || picked.isEmpty {
-            for r in knowledgeRecordings.filter({ $0.isAnalyzed || $0.isDictation }).prefix(8) where !picked.contains(where: { $0.id == r.id }) && picked.count < 8 { picked.append(r) }
+        let passages = AskPassages.find(q, in: knowledgeRecordings)
+        guard !passages.isEmpty else {
+            answer = String(localized: "记录里没有找到和这个问题相关的内容。"); answerCitations = []; return
         }
-        guard !picked.isEmpty else { answer = String(localized: "记录里没有找到和这个问题相关的内容。"); answerSources = []; return }
+        let pending = AskPending(question: q, passages: passages)
+        let leavesMac = settings.analysisMode != .local && cloudConfig != nil
+        if leavesMac && askConfirmsSources {
+            pendingAsk = pending
+        } else {
+            sendAsk(pending)
+        }
+    }
 
-        asking = true; answer = nil
-        let context = picked.map { r in
-            (title: r.displayTitle + (r.date.map { "（" + $0.formatted(date: .abbreviated, time: .omitted) + "）" } ?? ""),
-             text: [r.summary ?? "", r.sections.map { "\($0.heading)：" + $0.allLines.joined(separator: "；") }.joined(separator: "\n"),
-                    r.todos.isEmpty ? "" : "待办：" + r.todos.map { ($0.done ? "（已完成）" : "（未完成）") + $0.text }.joined(separator: "；"),
-                    String((r.transcript ?? "").prefix(1500))].joined(separator: "\n"))
-        }
-        answerSources = picked.map(\.id)
+    /// 章节速览（闻笺 X27，#237）：纪要页上点「生成章节」「重新分章」。只发文字稿的文字，不发音频。
+    func makeChapters(_ id: UInt32) {
+        guard analysisAvailable, !chaptering.contains(id) else { return }
         Task {
-            defer { asking = false }
-            do { answer = try await withLLM { config in try await Analyzer.answer(question: q, context: context, config: config) } }
-            catch { answer = nil; notice = error.localizedDescription }
+            await chapterRecording(id, quietly: false)
             if worker == nil { await LocalLLM.shared.stop() }
         }
     }
 
-    nonisolated static func bigrams(_ text: String) -> Set<String> {
-        let chars = Array(text.filter { !$0.isWhitespace && !$0.isPunctuation })
-        guard chars.count >= 2 else { return chars.isEmpty ? [] : [String(chars)] }
-        return Set((0..<(chars.count - 1)).map { String(chars[$0...($0 + 1)]) })
+    /// Asks the analysis model for chapters with ChapterRules (the iPhone's prompt) and keeps them
+    /// with the fingerprint of the transcript they were made from. `quietly`: after the notes of a
+    /// long recording, a failure only goes to the log.
+    func chapterRecording(_ id: UInt32, quietly: Bool) async {
+        guard !chaptering.contains(id), let r = recordings.first(where: { $0.id == id }), r.segments.count > 1 else { return }
+        let segments = r.segments
+        let lines = segments.map(\.text)
+        guard ChapterRules.hasText(lines) else { return }
+        chaptering.insert(id)
+        defer { chaptering.remove(id) }
+        let user = ChapterRules.userMessage(lines)
+        do {
+            let reply = try await withLLM { config in
+                try await Analyzer.chat(config, system: ChapterRules.systemPrompt, user: user, json: true)
+            }
+            let chapters = Chapters.make(ChapterRules.parse(reply, lineCount: lines.count), segments: segments)
+            guard !chapters.isEmpty else { throw AnalyzerError.badReply(String(localized: "没有读出章节")) }
+            // The transcript may have changed while waiting: keep these only for the one they came from.
+            guard let j = index(id), recordings[j].segments.map(\.text) == lines else { return }
+            recordings[j].chapters = chapters
+            recordings[j].chaptersFor = Chapters.fingerprint(segments)
+            saveLibrary()
+            if !quietly { toast("list.bullet.rectangle", String(localized: "分成了 \(chapters.count) 章")) }
+        } catch {
+            addLog("「\(r.displayTitle)」没分出章节：\(error.localizedDescription)")
+            if !quietly { notice = String(localized: "没分出章节：\(error.localizedDescription)") }
+        }
+    }
+
+    /// 每周回顾（闻笺 X34）的一段文字：只发这周录音的名称、摘要、决定和待办。
+    func writeWeeklyParagraph(_ material: String) async throws -> String {
+        defer { if worker == nil { Task { await LocalLLM.shared.stop() } } }
+        return try await withLLM { config in
+            try await Analyzer.chat(config, system: WeeklyDigest.systemPrompt, user: material, json: false)
+        }.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// 边录边总结（闻笺 X33）：到点且新说了足够多时，让分析模型更新到目前为止的要点。
+    /// 失败（没网、没模型）就留着上一次的，录音不受影响。只用云端分析模型。
+    func refreshLivePointsIfDue(now: Date = .now) {
+        // Cloud only: a local model would compete with live transcription for this Mac.
+        guard settings.livePoints, settings.analysisMode != .local, let cloud = cloudConfig, !livePointsBusy,
+              recState == .recording,
+              LivePoints.isDue(now: now, last: livePointsAt, characters: LivePoints.characters(liveSegments),
+                               charactersAtLast: livePointsCharacters) else { return }
+        livePointsBusy = true
+        let material = LivePoints.material(liveSegments, previous: livePoints)
+        let characters = LivePoints.characters(liveSegments)
+        Task {
+            defer { livePointsBusy = false }
+            do {
+                let reply = try await Analyzer.chat(cloud, system: LivePoints.systemPrompt, user: material, json: false)
+                livePoints = LivePoints.parse(reply)
+                livePointsAt = now
+                livePointsCharacters = characters
+            } catch {
+                livePointsAt = now   // try again at the next interval, not every tick
+                addLog("边录边总结没更新：\(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// 发送卡片上的「发送」；`dontAskAgain` 之后的提问不再出卡片。
+    func sendPendingAsk(dontAskAgain: Bool) {
+        guard let pending = pendingAsk else { return }
+        if dontAskAgain { askConfirmsSources = false }
+        sendAsk(pending)
+    }
+
+    private func sendAsk(_ pending: AskPending) {
+        pendingAsk = nil
+        asking = true; answer = nil; answerCitations = []
+        let q = pending.question
+        let passages = pending.passages
+        let material = AskPassages.material(passages)
+        Task {
+            defer { asking = false }
+            do {
+                let text = try await withLLM { config in try await Analyzer.answer(question: q, material: material, config: config) }
+                answer = text
+                answerCitations = AskPassages.citations(in: text, count: passages.count).map { passages[$0 - 1] }
+            } catch { answer = nil; notice = error.localizedDescription }
+            if worker == nil { await LocalLLM.shared.stop() }
+        }
     }
 
     // MARK: 导出
@@ -684,6 +780,13 @@ extension BeanStore {
                 md += String(repeating: "#", count: level + 1) + " \(SummaryMarkup.plain(part.heading))\n\n"
                 if !part.items.isEmpty { md += part.items.map { "- \($0)" }.joined(separator: "\n") + "\n\n" }
             }
+        }
+        let chapters = r.currentChapters
+        if !chapters.isEmpty {
+            md += "## " + String(localized: "章节") + "\n\n" + chapters.map { chapter in
+                let head = "- **\(clock(chapter.start))** \(chapter.title)"
+                return chapter.summary.isEmpty ? head : head + "：\(chapter.summary)"
+            }.joined(separator: "\n") + "\n\n"
         }
         if !r.todos.isEmpty { md += "## " + String(localized: "待办") + "\n\n" + r.todos.map { "- [\($0.done ? "x" : " ")] \(SummaryMarkup.todoMarkdown($0.text))" }.joined(separator: "\n") + "\n\n" }
         if !r.segments.isEmpty {
@@ -711,6 +814,20 @@ extension BeanStore {
         toast("checkmark.circle.fill", String(localized: "已导出 \(written) 个文件到「\(folder.lastPathComponent)」"))
     }
     #endif
+
+    /// What the formal summary of `r` is made from: its stored transcript plus its marked sentences,
+    /// the scene and template, and the summary settings. Never the stage's live text or points (X33).
+    /// `process` and LivePromptTests (T-M4-29) both go through here.
+    func summaryInput(_ r: Recording, template: SummaryTemplate?, candidates: [SummaryTemplate]) -> SummaryInput {
+        let spoken = r.transcript ?? ""
+        // 录音时标过重点的句子，单独告诉分析模型：这些是说话人自己认为要紧的
+        let flagged = Self.markedSentences(r)
+        let transcript = flagged.isEmpty ? spoken
+            : spoken + "\n\n【录音时用户特意标记为重点的句子，整理纪要时务必保留并优先体现】\n" + flagged.map { "- " + $0 }.joined(separator: "\n")
+        let fixed = template.map { Scene(template: $0) } ?? (r.sceneLocked ? r.scene : nil)
+        return SummaryInput(transcript: transcript, fixedScene: fixed, template: template, candidates: candidates,
+                            profession: settings.profession, detail: settings.summaryDetail)
+    }
 
     /// 重点标记落在哪几句话上。
     nonisolated static func markedSentences(_ r: Recording) -> [String] {
@@ -741,7 +858,10 @@ extension BeanStore {
             send(Command.pullFile(currentDeviceFile, offset: 0, realtime: true))
         }
         live = capture
-        if reset { liveSegments = []; liveLevels = []; liveLevelTotal = 0 }
+        if reset {
+            liveSegments = []; liveLevels = []; liveLevelTotal = 0
+            livePoints = []; livePointsAt = nil; livePointsCharacters = 0
+        }
         livePending = 0
         liveNote = nil
         liveActive = true

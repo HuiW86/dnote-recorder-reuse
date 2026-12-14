@@ -45,6 +45,7 @@ struct RecordStage: View {
                         .frame(height: 120)
                         .padding(.top, 4)
                     caption
+                    points
                     Spacer(minLength: 12)
                 }
                 controls
@@ -54,6 +55,34 @@ struct RecordStage: View {
         }
         .environment(\.colorScheme, .dark)
         .foregroundStyle(Theme.paper)
+        // 闻笺 X33: bring the points so far up to date every few minutes while text arrives.
+        .task {
+            while !Task.isCancelled {
+                store.refreshLivePointsIfDue()
+                try? await Task.sleep(for: .seconds(20))
+            }
+        }
+    }
+
+    /// 到目前为止的要点（闻笺 X33）：只在舞台上看，录完的纪要照常从整段文字稿整理。
+    @ViewBuilder private var points: some View {
+        if !store.livePoints.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Text("到目前为止").font(.callout.weight(.semibold))
+                    if let at = store.livePointsAt {
+                        Text(at, style: .relative).font(.caption).foregroundStyle(Theme.paper.opacity(0.45))
+                    }
+                }
+                ForEach(Array(store.livePoints.enumerated()), id: \.offset) { _, point in
+                    Text("• " + point).font(.body).foregroundStyle(Theme.paper.opacity(0.8)).lineLimit(2)
+                }
+            }
+            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 14)
+            .transition(.opacity)
+        }
     }
 
     private var top: some View {
@@ -98,13 +127,18 @@ struct RecordStage: View {
     @ViewBuilder private var caption: some View {
         Group {
             if let last = store.liveSegments.last {
-                Text(store.settings.liveTidy ? stripFillers(last.text) : last.text)
-                    .font(.system(size: 26, weight: .medium)).lineLimit(2).multilineTextAlignment(.center)
-                    .id(last.id).transition(.opacity.combined(with: .offset(y: 8)))
+                VStack(spacing: 6) {
+                    if let speaker = last.speaker { provisionalLabel(speaker) }
+                    Text(store.settings.liveTidy ? stripFillers(last.text) : last.text)
+                        .font(.system(size: 26, weight: .medium)).lineLimit(2).multilineTextAlignment(.center)
+                }
+                .id(last.id).transition(.opacity.combined(with: .offset(y: 8)))
             } else if let note = store.liveNote {
                 Text(note).font(.title3).foregroundStyle(Theme.amber)
-            } else if store.recordingOnMac {
-                Text("用 Mac 录音时暂时不出实时字幕。录完会完整转写、整理成纪要。").font(.title3).foregroundStyle(Theme.paper.opacity(0.45))
+            } else if store.recordingOnMac && !store.liveActive {
+                // 闻笺 X33: every Mac source has live text when it is on and a model is there.
+                Text("没开实时转写，这里不出字。录完会完整转写、整理成纪要。")
+                    .font(.title3).foregroundStyle(Theme.paper.opacity(0.45))
             } else if !store.liveActive {
                 Text("没开实时转写，这里不出字，声音也画不出来。录音照常在录。").font(.title3).foregroundStyle(Theme.paper.opacity(0.45))
             } else {
@@ -117,6 +151,14 @@ struct RecordStage: View {
     }
 
     /// 从头到尾的字幕：新的一句出现在最下面，自动跟着往下滚。
+    /// 闻笺 X33: who spoke, guessed live (microphone + computer sound only); always says 暂定.
+    private func provisionalLabel(_ speaker: Int) -> some View {
+        Text(LiveMix.provisionalName(speaker))
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(speaker == LiveMix.me ? Theme.amber : Theme.paper.opacity(0.6))
+            .help("边录边猜的发言人，只在录音时显示；录完的文字稿会从录音重新整理。")
+    }
+
     private var transcript: some View {
         let size = store.settings.liveFontSize
         return ScrollViewReader { proxy in
@@ -126,10 +168,13 @@ struct RecordStage: View {
                         HStack(alignment: .firstTextBaseline, spacing: 16) {
                             Text(clock(seg.start)).font(.callout.monospacedDigit()).foregroundStyle(Theme.paper.opacity(0.35))
                                 .frame(width: 48, alignment: .trailing)
-                            Text(store.settings.liveTidy ? stripFillers(seg.text) : seg.text)
-                                .font(.system(size: size, weight: .medium)).lineSpacing(size * 0.35)
-                                .textSelection(.enabled)
-                                .foregroundStyle(seg.id == store.liveSegments.last?.id ? Theme.paper : Theme.paper.opacity(0.6))
+                            VStack(alignment: .leading, spacing: 4) {
+                                if let speaker = seg.speaker { provisionalLabel(speaker) }
+                                Text(store.settings.liveTidy ? stripFillers(seg.text) : seg.text)
+                                    .font(.system(size: size, weight: .medium)).lineSpacing(size * 0.35)
+                                    .textSelection(.enabled)
+                                    .foregroundStyle(seg.id == store.liveSegments.last?.id ? Theme.paper : Theme.paper.opacity(0.6))
+                            }
                         }
                         .id(seg.id)
                         .transition(.opacity.combined(with: .offset(y: 8)))

@@ -672,10 +672,10 @@ public final class RecordingLibrary: Sendable {
     private static func storeTranscript(_ db: Database, _ transcript: Transcript, automatic: [ReviewChange],
                                         now: Date) throws -> Transcript {
         var transcript = transcript
-        let previous = try Int.fetchOne(db, sql: "SELECT generation FROM transcript WHERE recording_id = ?",
-                                        arguments: [transcript.recordingId])
-        transcript.generation = (previous ?? 0) + 1
+        let previous = try Transcript.fetchOne(db, key: transcript.recordingId)
+        transcript.generation = (previous?.generation ?? 0) + 1
         try transcript.save(db)
+        try dropSpeakerNamesIfRegrouped(db, from: previous, to: transcript)
         if !automatic.isEmpty {
             try ReviewFlagStore.recordChanges(db, recordingId: transcript.recordingId, applied: automatic,
                                               suggestions: [], now: now)
@@ -683,6 +683,18 @@ public final class RecordingLibrary: Sendable {
         // As read back: the database keeps dates to the millisecond, so a later `ifStill:` check
         // against this value compares equal only to what was actually stored.
         return try Transcript.fetchOne(db, key: transcript.recordingId) ?? transcript
+    }
+
+    /// A new transcript may number its speakers afresh (a cloud engine's labels, or none until
+    /// they are told apart again): names given to the old numbers would then land on other
+    /// voices, so they go. Kept when every line has the same start and speaker as before (the
+    /// same text stored again, or only the words changed): the numbers still mean the same voices.
+    static func dropSpeakerNamesIfRegrouped(_ db: Database, from previous: Transcript?, to new: Transcript) throws {
+        guard let previous else { return }
+        let before = previous.segments.map { [$0.startMs, $0.speaker] as [Int?] }
+        let after = new.segments.map { [$0.startMs, $0.speaker] as [Int?] }
+        guard before != after else { return }
+        try RecordingSpeaker.filter(Column("recording_id") == new.recordingId).deleteAll(db)
     }
 
     /// A transcription done again (#153): stored only if the transcript is still the one it was
@@ -764,12 +776,34 @@ public final class RecordingLibrary: Sendable {
         }
     }
 
+    /// Puts who said each line on the transcript (features.md X30, ADR-016): `speakers` has one
+    /// entry per line, nil for a line nobody was heard on. Every earlier label is replaced. The
+    /// text does not change, so `generation` stays and review items stay valid; the lines kept
+    /// for 恢复原文 get the same labels. Nil, writing nothing, when there is no transcript, the
+    /// counts differ, or the transcript is no longer version `generation` (it was transcribed
+    /// again, polished or restored while the speakers were worked out).
+    @discardableResult
+    public func saveSpeakers(recordingId: UUID, generation: Int, speakers: [Int?]) throws -> Transcript? {
+        try database.writer.write { db in
+            guard var transcript = try Transcript.fetchOne(db, key: recordingId),
+                  transcript.generation == generation,
+                  speakers.count == transcript.segments.count else { return nil }
+            for i in transcript.segments.indices { transcript.segments[i].speaker = speakers[i] }
+            if var original = transcript.originalSegments, original.count == speakers.count {
+                for i in original.indices { original[i].speaker = speakers[i] }
+                transcript.originalSegments = original
+            }
+            try transcript.update(db)
+            return transcript
+        }
+    }
+
     /// Segments with the glossary's force-replaced forms applied (prd.md §5.15), for a
     /// transcript about to be stored. Migrated 纠错词库 rows are force-replaced, so they still
     /// change the text exactly as they did; learned forms are not.
     public func corrected(_ segments: [TranscriptSegment]) -> [TranscriptSegment] {
         guard let glossary = try? glossary(), !glossary.forcedAliases.isEmpty else { return segments }
-        return segments.map { TranscriptSegment(startMs: $0.startMs, text: glossary.applyForced(to: $0.text)) }
+        return segments.map { TranscriptSegment(startMs: $0.startMs, text: glossary.applyForced(to: $0.text), speaker: $0.speaker) }
     }
 
     /// `corrected(_:)` and each replacement it made, for `saveTranscript(_:automatic:)`: recorded
@@ -781,7 +815,7 @@ public final class RecordingLibrary: Sendable {
         var automatic: [ReviewChange] = []
         for (line, segment) in segments.enumerated() {
             let result = glossary.applyForcedTracked(to: segment.text)
-            out.append(TranscriptSegment(startMs: segment.startMs, text: result.text))
+            out.append(TranscriptSegment(startMs: segment.startMs, text: result.text, speaker: segment.speaker))
             automatic += result.changes.map {
                 ReviewChange(line: line, start: $0.start, original: $0.alias, suggested: $0.canonical,
                              sources: $0.sources)
@@ -827,6 +861,17 @@ public final class RecordingLibrary: Sendable {
 
     public func wordList(recordingId: UUID) throws -> WordList? {
         try database.writer.read { try WordList.fetchOne($0, key: recordingId) }
+    }
+
+    // MARK: Chapters (features.md X27 章节速览)
+
+    /// Stores the chapters of a recording, replacing earlier ones.
+    public func saveChapterList(_ list: ChapterList) throws {
+        try database.writer.write { db in try list.save(db) }
+    }
+
+    public func chapterList(recordingId: UUID) throws -> ChapterList? {
+        try database.writer.read { try ChapterList.fetchOne($0, key: recordingId) }
     }
 
     // MARK: Summaries (features.md G1)
@@ -1009,6 +1054,8 @@ public final class RecordingLibrary: Sendable {
     public func purgeTrash(trashedBefore cutoff: Date) throws -> Int {
         let expired = try trashedRecordings().filter { ($0.trashedAt ?? .distantFuture) <= cutoff }
         for recording in expired { try deleteRecording(id: recording.id) }
+        // Notes deleted on their own follow the same 30 days (features.md I1).
+        try purgeTrashedNotes(trashedBefore: cutoff)
         return expired.count
     }
 
@@ -1053,6 +1100,10 @@ public final class RecordingLibrary: Sendable {
     /// `trashRecording` first (features.md D1b). The SyncItem stays `stored`, so the file is not
     /// synced again, and nothing is sent to the card (prd.md §4.3, T-M1-32).
     public func deleteRecording(id: UUID) throws {
+        // Its notes and their photos go too (features.md I1).
+        if let stored = try database.writer.read({ try Recording.fetchOne($0, key: id) }) {
+            try deleteNotes(allNotes(for: stored))
+        }
         guard let recording = try database.writer.write({ db -> Recording? in
             guard let r = try Recording.fetchOne(db, key: id) else { return nil }
             try r.delete(db)

@@ -36,6 +36,7 @@ extension BeanStore {
 
     func saveTrash() {
         if let data = try? JSONEncoder().encode(trash) { try? data.write(to: trashURL, options: .atomic) }
+        cloud.libraryChanged()
     }
 
     /// 这条录音在录音库文件夹里的所有文件：`<id>.ogg/.wav/.video.mp4/.video.jpg`、做的视频 `<id>-video-…`。

@@ -221,6 +221,22 @@ struct PlayerTests {
         #expect(siblings == [url.lastPathComponent])
     }
 
+    /// X29: a clip has the length of its range, cut at the end of the recording.
+    @Test func exportsAClip() async throws {
+        let f = try Fixture()
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("clip-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: base) }
+        let url = try await RecordingExporter.exportClip(for: f.recording, library: f.library, rangeMs: 500..<1_500,
+                                                         title: "片段", in: base)
+        #expect(url.lastPathComponent == "片段.m4a")
+        let file = try AVAudioFile(forReading: url)
+        let seconds = Double(file.length) / file.fileFormat.sampleRate
+        #expect(abs(seconds - 1) < 0.15, "seconds \(seconds)")
+        #expect(RecordingExporter.clipFrames(500..<1_500, sampleRate: 16_000, length: 32_000) == 8_000..<24_000)
+        #expect(RecordingExporter.clipFrames(1_500..<9_000, sampleRate: 16_000, length: 32_000) == 24_000..<32_000)
+        #expect(RecordingExporter.clipFrames(5_000..<9_000, sampleRate: 16_000, length: 32_000) == 32_000..<32_000)
+    }
+
     /// E2 文字文件: a text-only recording is never played or exported as audio; its empty path
     /// must not reach the file system (it would name the whole store).
     @Test func textRecordingHasNoAudioToPlayOrExport() async throws {

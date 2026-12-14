@@ -6,6 +6,7 @@ import OSLog
 import Player
 import SwiftUI
 import Transcription
+import UIKit
 
 /// Content available from recording detail, in the order the tab bar shows it (#199).
 enum DetailPane: String, CaseIterable, Identifiable {
@@ -30,6 +31,12 @@ struct RecordingDetailView: View {
     let recordingId: UUID
     /// The pane to open on; nil picks one from what the recording has.
     var initialPane: DetailPane?
+    /// Opened by 「整理最新一条」 (features.md X24): transcribe and summarize on arrival.
+    var organizes = false
+    /// Shows the transcript line at this time once it is there (a Spotlight passage, X36).
+    var startAtMs: Int?
+    /// With `startAtMs`: also plays from that line (a cited sentence of 全库问答, X32).
+    var playsAtStart = false
     /// Called after the recording was moved to 最近删除, so the list can offer "撤销" (#85).
     var onDeleted: (UUID) -> Void = { _ in }
     @State private var model: RecordingDetailModel?
@@ -38,7 +45,7 @@ struct RecordingDetailView: View {
         Group {
             if let model {
                 RecordingDetailContent(model: model, env: env, initialPane: initialPane ?? LaunchOptions.startPane,
-                                       onDeleted: onDeleted)
+                                       startAtMs: startAtMs, playsAtStart: playsAtStart, onDeleted: onDeleted)
             } else {
                 ProgressView().paperPage()
             }
@@ -50,8 +57,11 @@ struct RecordingDetailView: View {
                 model = RecordingDetailModel(recordingId: recordingId, library: library, player: player,
                                              assistant: env.assistantConfig, paths: env.aiPaths(library: library),
                                              diagnostics: env.diagnostics)
+                model?.templates = env.summaryTemplates
+                if organizes { model?.organize() }
             }
         }
+        .onChange(of: model?.transcript?.generation) { model?.transcriptChanged() }
         .onDisappear { model?.leave() }
     }
 }
@@ -60,7 +70,11 @@ private struct RecordingDetailContent: View {
     @Bindable var model: RecordingDetailModel
     let env: AppEnvironment
     var initialPane: DetailPane?
+    var startAtMs: Int?
+    var playsAtStart = false
     var onDeleted: (UUID) -> Void = { _ in }
+    /// The line at `startAtMs` was brought into view once; the page is the user's after that.
+    @State private var shownStart = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pane: DetailPane?
@@ -75,6 +89,9 @@ private struct RecordingDetailContent: View {
     @State private var documentExport = DocumentShare()
     /// 生词 (features.md X20 单词分级) in a sheet.
     @State private var showsWords = false
+    @State private var showsHandoff = false
+    @State private var showsNote = false
+    @State private var noteAtMs = 0
     @State private var renaming = false
     @State private var question = ""
     @State private var newTitle = ""
@@ -88,6 +105,18 @@ private struct RecordingDetailContent: View {
     @State private var reviewList: ReviewListRequest?
     @State private var afterReviewList: (() -> Void)?
     @State private var reviewing: ReviewSheetModel?
+    /// 分享这一段 (features.md X29): the line it starts at, and what was chosen in the sheet,
+    /// run once it has gone (a share sheet cannot open over another sheet).
+    @State private var clipStart: ClipStart?
+    @State private var afterClip: (() -> Void)?
+    /// 发言人改名 and 保存为说话人 (features.md X38): which speaker of this recording.
+    @State private var renamingSpeaker: Int?
+    @State private var speakerNameText = ""
+    @State private var keepingSpeaker: SpeakerNumber?
+    /// 改名 with 「其他录音里同一个人也改」 (features.md X30): only for a confirmed person or a typed name.
+    @State private var renamingAcross: SpeakerRenameTarget?
+    /// 合并发言人 (features.md X30), waiting for the user's yes.
+    @State private var mergingSpeakers: SpeakerMergePlan?
 
     var body: some View {
         withSheets(withUpdates(withAlerts(page.toolbar { toolbarContent })))
@@ -141,9 +170,42 @@ private struct RecordingDetailContent: View {
         }
     }
 
-    /// 修改这一句, 新建文件夹, 重命名.
+    /// 修改这一句, 新建文件夹, 重命名, 发言人改名.
     private func withAlerts(_ view: some View) -> some View {
         view
+            .alert("发言人改名", isPresented: Binding(get: { renamingSpeaker != nil }, set: { if !$0 { renamingSpeaker = nil } })) {
+                TextField("名字", text: $speakerNameText)
+                Button("保存") { if let speaker = renamingSpeaker { model.renameSpeaker(speaker, to: speakerNameText) } }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("只改这条录音。其他录音里的「发言人 N」不一定是同一个人，不会跟着改。留空恢复为「发言人 N」。")
+            }
+            .alert(mergingSpeakers.map { "把「\(model.speakerName($0.source))」合并到「\(model.speakerName($0.target))」？" } ?? "",
+                   isPresented: Binding(get: { mergingSpeakers != nil }, set: { if !$0 { mergingSpeakers = nil } }),
+                   presenting: mergingSpeakers) { plan in
+                Button("合并") { model.mergeSpeakers(plan) }
+                Button("取消", role: .cancel) {}
+            } message: { plan in
+                Text("只改这条录音：「\(model.speakerName(plan.source))」的 \(plan.movedLines) 句改标为同一个人，合并后都显示为「\(plan.resultName)」。文字、时间、说话人管理里的声纹和其他录音都不变。合并后不能撤销，要分开只能重新区分发言人，这条录音的名字会清空。")
+            }
+            .sheet(item: $renamingAcross) { target in
+                SpeakerRenameSheet(target: target, label: { model.renameCandidateLabel($0) }) { name, everywhere, ticked in
+                    switch target.scope {
+                    case .person(let person, _, _, _) where everywhere:
+                        model.renamePerson(of: target.speaker, person: person, to: name)
+                    case .sameTypedName(let typed, _) where !ticked.isEmpty:
+                        model.renameSpeaker(target.speaker, from: typed, to: name, alsoIn: Array(ticked))
+                    default:
+                        model.renameSpeaker(target.speaker, to: name)
+                    }
+                }
+            }
+            .sheet(item: $keepingSpeaker) { target in
+                NewSpeakerSheet(canBeMe: !model.voiceprintPeople.contains { $0.isMe }, problem: nil) { name, isMe, consented in
+                    model.keepVoice(of: target.number, person: nil, newName: name, isMe: isMe, consented: consented)
+                    return true
+                }
+            }
             .alert("修改这一句", isPresented: Binding(get: { editingLine != nil }, set: { if !$0 { editingLine = nil } })) {
                 TextField("文字", text: $lineText, axis: .vertical)
                 Button("保存") { if let index = editingLine { model.editLine(index, to: lineText) } }
@@ -180,8 +242,8 @@ private struct RecordingDetailContent: View {
                 onDeleted(model.recordingId)
                 dismiss()
             }
-            // The only toast here with "撤销" follows 让 AI 重新起标题.
-            .toast($model.toast) { model.undoRetitle() }
+            // "撤销" follows 让 AI 重新起标题 or a deleted note (features.md I1).
+            .toast($model.toast) { model.undoLastToast() }
     }
 
     /// Share sheets, 生词, AI answers, confirmations, and 核对 (X23).
@@ -194,6 +256,15 @@ private struct RecordingDetailContent: View {
             .modifier(DocumentSharePresentation(export: documentExport))
             .sheet(isPresented: $showsWords) {
                 WordListSheet(model: model)
+            }
+            .sheet(isPresented: $showsNote) {
+                NoteComposer { text, photo in model.addNote(text: text, photo: photo, atMs: noteAtMs) }
+            }
+            .sheet(isPresented: $showsHandoff) {
+                TodoHandoffSheet(reminders: model.reminderDrafts, events: model.eventDrafts,
+                                 done: model.summary?.todos.map(\.done) ?? []) { text in
+                    model.toast = Toast(text)
+                }
             }
             .sheet(item: $model.assistantOutput) { output in
                 AssistantOutputSheet(output: output)
@@ -227,6 +298,22 @@ private struct RecordingDetailContent: View {
             .sheet(item: $reviewing, onDismiss: { model.reloadReviewFlags() }) { sheet in
                 ReviewSheet(model: sheet)
             }
+            .sheet(item: $clipStart, onDismiss: {
+                guard let run = afterClip else { return }
+                afterClip = nil
+                run()
+            }) { start in
+                ClipSheet(model: model, first: start.index) { choice in
+                    afterClip = { shareClip(choice) }
+                    clipStart = nil
+                }
+            }
+    }
+
+    /// 「加到提醒事项和日历」 (features.md X28): text leaves the app, so open review items are
+    /// shown first, as for an export.
+    private func handOffTodos() {
+        outgoing(.export) { showsHandoff = true }
     }
 
     /// 外发软关卡 (ADR-015 item 2, T-M2-57): with open items, sharing, exporting or copying text
@@ -236,6 +323,24 @@ private struct RecordingDetailContent: View {
             reviewList = ReviewListRequest(kind: kind, run: action)
         } else {
             action()
+        }
+    }
+
+    /// 分享这一段 (features.md X29): audio needs no review; a picture or a copy is text leaving
+    /// the app, so it goes through the soft gate like the other text exports.
+    private func shareClip(_ choice: ClipChoice) {
+        switch choice.kind {
+        case .audio:
+            Task { shareURL = await model.exportClip(choice.clip) }
+        case .image:
+            outgoing(.export) {
+                documentExport.text(title: model.clipTitle(choice.clip), body: model.clipText(choice.clip), format: .png)
+            }
+        case .copy:
+            outgoing(.copy) {
+                UIPasteboard.general.string = model.clipText(choice.clip)
+                model.toast = Toast("已拷贝这一段")
+            }
         }
     }
 
@@ -305,10 +410,27 @@ private struct RecordingDetailContent: View {
                     outgoing(.export) { shareURL = model.exportDOCX() }
                 }
             }
+            if model.canExportSubtitles {
+                // 字幕 (features.md X29): for 剪映、Final Cut and video players.
+                Button("字幕（SRT，剪映等剪辑软件）", systemImage: "captions.bubble") {
+                    outgoing(.export) { shareURL = model.exportSubtitles(vtt: false, speakers: false) }
+                }
+                Button("字幕（WebVTT，网页播放器）", systemImage: "captions.bubble.fill") {
+                    outgoing(.export) { shareURL = model.exportSubtitles(vtt: true, speakers: false) }
+                }
+                if model.transcriptHasSpeakers {
+                    Button("字幕（SRT，带发言人）", systemImage: "person.2.wave.2") {
+                        outgoing(.export) { shareURL = model.exportSubtitles(vtt: false, speakers: true) }
+                    }
+                }
+            }
             if model.canExportMindMap {
                 Button("思维导图（OPML，可导入 XMind、幕布）", systemImage: "point.3.connected.trianglepath.dotted") {
                     outgoing(.export) { shareURL = model.exportMindMap() }
                 }
+            }
+            if model.canHandOffTodos {
+                Button("待办和日程加到提醒事项、日历", systemImage: "calendar.badge.plus") { handOffTodos() }
             }
         } label: {
             Image(systemName: "square.and.arrow.up")
@@ -347,6 +469,11 @@ private struct RecordingDetailContent: View {
 
     private var moreMenu: some View {
         Menu {
+            // 记一笔 at the playback position (features.md I1).
+            Button("记一笔", systemImage: "square.and.pencil") {
+                noteAtMs = Int((model.currentTime * 1000).rounded())
+                showsNote = true
+            }
             Button("重命名", systemImage: "pencil") {
                 newTitle = model.editableTitle
                 renaming = true
@@ -389,6 +516,17 @@ private struct RecordingDetailContent: View {
                             Button("按「\(scene.name)」") {
                                 pane = .summary
                                 model.summarizeAgain(scene: scene)
+                            }
+                        }
+                        // features.md X26: the user's own templates.
+                        if !model.userTemplates.isEmpty {
+                            Section("我的模板") {
+                                ForEach(model.userTemplates) { template in
+                                    Button("用「\(template.name)」") {
+                                        pane = .summary
+                                        model.summarizeAgain(template: template)
+                                    }
+                                }
                             }
                         }
                     }
@@ -494,9 +632,11 @@ private struct RecordingDetailContent: View {
                 }
                 switch currentPane {
                 case .summary:
+                    if !model.notes.isEmpty { notesSection }
                     summarySection
                     infoSection
                 case .transcript:
+                    if !model.notes.isEmpty { notesSection }
                     if !model.marks.isEmpty {
                         marksSection
                     }
@@ -541,6 +681,18 @@ private struct RecordingDetailContent: View {
                 withMotion(Motion.follow) { proxy.scrollTo(TranscriptLineID(index: line), anchor: .center) }
             }
             .onChange(of: currentPane) { _, _ in followPaused = false }
+            .onChange(of: model.transcript?.segments.count ?? 0, initial: true) { _, _ in
+                guard let ms = startAtMs, !shownStart, currentPane == .transcript,
+                      let starts = model.transcript?.segments.map(\.startMs),
+                      let line = RecordingDetailModel.segmentIndex(starts, atMs: ms) else { return }
+                shownStart = true
+                if playsAtStart, let segment = model.transcript?.segments[line] { model.play(from: segment) }
+                Task {
+                    // After the rows exist: List scrolls only to rows it has laid out once.
+                    try? await Task.sleep(for: .milliseconds(300))
+                    withMotion(Motion.follow) { proxy.scrollTo(TranscriptLineID(index: line), anchor: .center) }
+                }
+            }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if followPaused, currentPane == .transcript, model.isPlaying, let line = playingLine {
                     Button {
@@ -576,6 +728,16 @@ private struct RecordingDetailContent: View {
             // A text-only recording (features.md E2) has nothing to play.
             if model.hasAudio {
                 PlayerCard(model: model)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+            } else if model.isAudioPending {
+                // From another device through iCloud (features.md X31): the text is here, the audio follows.
+                Label("音频还在另一台设备上，联网后会从 iCloud 下载，下载完就能播放。", systemImage: "icloud.and.arrow.down")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.inkMuted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .card()
                     .padding(.horizontal, 16)
                     .padding(.bottom, 8)
             }
@@ -635,6 +797,44 @@ private struct RecordingDetailContent: View {
         .listRowBackground(Color.clear)
     }
 
+    /// 笔记 (features.md I1): text and photos by time; a tap plays from there, a swipe deletes.
+    private var notesSection: some View {
+        Section("笔记") {
+            ForEach(model.notes) { note in
+                Button { model.play(note: note) } label: {
+                    HStack(alignment: .top, spacing: 10) {
+                        Text(RecordingText.clock(seconds: note.offsetMs / 1000))
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(Theme.accent)
+                        VStack(alignment: .leading, spacing: 6) {
+                            if !note.text.isEmpty {
+                                Text(note.text).foregroundStyle(Theme.ink).multilineTextAlignment(.leading)
+                            }
+                            if let url = model.photoURL(of: note), let image = UIImage(contentsOfFile: url.path) {
+                                Image(uiImage: image)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(maxWidth: 240, maxHeight: 180, alignment: .leading)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                                    .accessibilityLabel("照片")
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!model.hasAudio)
+                .accessibilityHint(model.hasAudio ? "从这里播放" : "")
+                .swipeActions {
+                    Button("删除", role: .destructive) { model.deleteNote(note) }
+                }
+            }
+        }
+        .listRowBackground(Color.clear)
+    }
+
     /// 时长, 来源, 大小: small print, one card, below everything else.
     private var infoSection: some View {
         Section {
@@ -642,11 +842,11 @@ private struct RecordingDetailContent: View {
                 // To the second: the header stops at the minute (#179 review).
                 LabeledContent("开始时间", value: model.startedAtFullText)
                     .monospacedDigit()
-                if model.hasAudio {
+                if model.hasAudio || model.isAudioPending {
                     LabeledContent("时长", value: model.durationText)
                 }
                 if let source = model.sourceText {
-                    LabeledContent("来源", value: model.hasAudio ? source : source + "（文字文件）")
+                    LabeledContent("来源", value: model.hasAudio || model.isAudioPending ? source : source + "（文字文件）")
                 }
                 if model.hasAudio {
                     LabeledContent("大小", value: model.sizeText)
@@ -672,6 +872,99 @@ private extension View {
 /// Scroll target of a transcript line.
 private struct TranscriptLineID: Hashable {
     let index: Int
+}
+
+/// The speaker 「保存为说话人 → 新的说话人」 is for (features.md X38).
+private struct SpeakerNumber: Identifiable {
+    let number: Int
+    var id: Int { number }
+}
+
+/// The speaker 「改名」 is for when other recordings may change too (features.md X30).
+private struct SpeakerRenameTarget: Identifiable {
+    let speaker: Int
+    let currentName: String
+    let scope: SpeakerRenameScope
+    var id: Int { speaker }
+}
+
+/// 发言人改名 with 「其他录音里同一个人也改」 (features.md X30). Off until the user turns it on
+/// or ticks a recording: who is the same person is never guessed from a number or a voice.
+private struct SpeakerRenameSheet: View {
+    let target: SpeakerRenameTarget
+    let label: (SpeakerRef) -> String
+    /// The name, 「其他录音里也改」 for a person, and the ticked speakers for a typed name.
+    let save: (String, Bool, Set<SpeakerRef>) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var name: String
+    @State private var everywhere = false
+    @State private var ticked: Set<SpeakerRef> = []
+
+    init(target: SpeakerRenameTarget, label: @escaping (SpeakerRef) -> String,
+         save: @escaping (String, Bool, Set<SpeakerRef>) -> Void) {
+        self.target = target
+        self.label = label
+        self.save = save
+        _name = State(initialValue: target.currentName)
+    }
+
+    private var reachesOthers: Bool { everywhere || !ticked.isEmpty }
+    private var isBlank: Bool { name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("名字", text: $name)
+                } footer: {
+                    Text(reachesOthers ? "一起改时名字不能留空。" : "留空恢复为「发言人 N」。")
+                }
+                switch target.scope {
+                case .person(_, let person, let confirmed, let auto):
+                    Section {
+                        Toggle("其他录音里的「\(person)」也改", isOn: $everywhere)
+                    } footer: {
+                        Text(everywhere ? Self.personNote(person, confirmed: confirmed, auto: auto)
+                                        : "只改这条录音，这条里的发言人不再算作「\(person)」。")
+                    }
+                case .sameTypedName(let typed, let candidates):
+                    Section {
+                        ForEach(candidates, id: \.self) { ref in
+                            Toggle(label(ref), isOn: Binding(
+                                get: { ticked.contains(ref) },
+                                set: { if $0 { ticked.insert(ref) } else { ticked.remove(ref) } }))
+                        }
+                    } header: {
+                        Text("其他录音里也叫「\(typed)」的发言人")
+                    } footer: {
+                        Text("这些是你在其他录音里手动改成「\(typed)」的。同名不一定是同一个人，只有勾上的会一起改。")
+                    }
+                case .thisRecordingOnly:
+                    EmptyView()
+                }
+            }
+            .navigationTitle("发言人改名")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(ticked.isEmpty ? "保存" : "保存（另改 \(ticked.count) 处）") {
+                        save(name, everywhere, ticked)
+                        dismiss()
+                    }
+                    .disabled(reachesOthers && isBlank)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private static func personNote(_ person: String, confirmed: Int, auto: Int) -> String {
+        var parts = ["「说话人管理」里的「\(person)」一起改名"]
+        if confirmed > 0 { parts.append("你确认过是「\(person)」的另外 \(confirmed) 条录音跟着改") }
+        if auto > 0 { parts.append("自动认出的 \(auto) 条录音也显示新名字，仍标「自动认出」，认错了可以撤销") }
+        return parts.joined(separator: "；") + "。其他录音里没认出是「\(person)」的发言人不动。"
+    }
 }
 
 extension RecordingDetailContent {
@@ -745,6 +1038,7 @@ extension RecordingDetailContent {
             if let summary = model.summary {
                 // One card per part (design-spec.md §3 纪要卡片): 摘要, the sections, 待办, 大纲, 金句.
                 summaryAbstractCard(summary)
+                chaptersCard
                 ForEach(Array(summary.sections.enumerated()), id: \.offset) { index, section in
                     SummarySectionCard(section: section, path: "sections[\(index)]")
                         .card()
@@ -786,6 +1080,66 @@ extension RecordingDetailContent {
         .calloutRow()
     }
 
+    /// 章节速览 (features.md X27): where each chapter starts, its title and summary; a tap plays
+    /// from there. Offered as a button while there are none, or after the transcript changed.
+    @ViewBuilder private var chaptersCard: some View {
+        if let chapters = model.chapters {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    CardHeading(title: "章节", symbol: "list.bullet.rectangle")
+                    Spacer()
+                    if model.canMakeChapters {
+                        Button("重新分章", systemImage: "arrow.clockwise") { model.makeChapters() }
+                            .font(.subheadline)
+                            .buttonStyle(.borderless)
+                    }
+                }
+                ForEach(Array(chapters.enumerated()), id: \.offset) { _, chapter in
+                    Button { model.play(chapter: chapter) } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text(RecordingText.clock(seconds: chapter.startMs / 1000))
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(Theme.accent)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(chapter.title).font(.headline).foregroundStyle(Theme.ink)
+                                if !chapter.summary.isEmpty {
+                                    Text(chapter.summary).font(.subheadline).foregroundStyle(Theme.inkMuted)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(!model.hasAudio)
+                    .accessibilityHint(model.hasAudio ? "从这一章开始播放" : "")
+                }
+            }
+            .card()
+            .calloutRow()
+        } else if model.isMakingChapters {
+            HStack(spacing: 10) {
+                ProgressView()
+                Text("正在分章…").foregroundStyle(Theme.inkMuted)
+            }
+            .card()
+            .calloutRow()
+        } else if model.canMakeChapters {
+            VStack(alignment: .leading, spacing: 8) {
+                CardHeading(title: "章节", symbol: "list.bullet.rectangle")
+                Text(model.chaptersAreStale ? "文字稿改过了，原来的章节已不对应。" : "把录音按话题分成几章，点一章就从那里开始听。")
+                    .font(.subheadline).foregroundStyle(Theme.inkMuted)
+                Button(model.chaptersAreStale ? "重新分章" : "生成章节", systemImage: "list.bullet.rectangle") {
+                    model.makeChapters()
+                }
+                .buttonStyle(.borderless)
+            }
+            .card()
+            .calloutRow()
+        }
+    }
+
     /// 人物: a name not in the glossary (unverified_name) is marked, and a tap opens it.
     @ViewBuilder private func peopleChips(_ summary: Summary) -> some View {
         ForEach(Array(summary.people.enumerated()), id: \.offset) { index, person in
@@ -805,8 +1159,14 @@ extension RecordingDetailContent {
     @ViewBuilder private func summaryTodosCard(_ summary: Summary) -> some View {
         if !summary.todos.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                CardHeading(title: "待办", symbol: "checklist")
-                    .padding(.bottom, 4)
+                HStack {
+                    CardHeading(title: "待办", symbol: "checklist")
+                    Spacer()
+                    Button("加到提醒事项", systemImage: "calendar.badge.plus") { handOffTodos() }
+                        .font(.subheadline)
+                        .buttonStyle(.borderless)
+                }
+                .padding(.bottom, 4)
                 ForEach(Array(summary.todos.enumerated()), id: \.offset) { index, todo in
                     Button { withMotion(Motion.tap) { model.setTodo(index, done: !todo.done) } } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -976,15 +1336,134 @@ extension RecordingDetailContent {
     @ViewBuilder private var transcriptLines: some View {
         if let transcript = model.transcript {
             let marks = highlight
-            ForEach(Array(transcript.segments.enumerated()), id: \.offset) { index, segment in
+            let segments = transcript.segments
+            let tentative = model.hasSpeakers ? model.tentativeSpeakers : []
+            ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
                 let playing = index == playingLine
                 TranscriptLineRow(model: model, index: index, segment: segment, playing: playing,
+                                  speaker: speakerHeader(segments, at: index, tentative: tentative),
                                   flags: marks.flags(in: .line(index)),
                                   text: marks(segment.text, .line(index), links: false),
                                   review: { openReview($0) },
-                                  edit: { lineText = segment.text; editingLine = index })
+                                  edit: { lineText = segment.text; editingLine = index },
+                                  shareClip: { clipStart = ClipStart(index: index) })
                     .id(TranscriptLineID(index: index))
                     .listRowBackground(playing ? Theme.accentWash : Color.clear)
+            }
+        }
+    }
+
+    /// 发言人 (features.md X30): named above a line only where the speaker changes; a speaker
+    /// with too little speech is 「待确认」 (ADR-016 decision 5).
+    private func speakerHeader(_ segments: [TranscriptSegment], at index: Int, tentative: Set<Int>) -> String? {
+        guard let speaker = segments[index].speaker,
+              index == 0 || segments[index - 1].speaker != speaker else { return nil }
+        let name = model.speakerName(speaker) + speakerMatchNote(speaker)
+        return tentative.contains(speaker) && model.speakerMatch(speaker) == nil ? name + "（待确认）" : name
+    }
+
+    /// 「（自动认出）」 or 「（可能是 X？）」 after a name matched by voiceprint (features.md X38).
+    private func speakerMatchNote(_ speaker: Int) -> String {
+        guard let match = model.speakerMatch(speaker) else { return "" }
+        switch match.matchKind {
+        case .auto: return "（自动认出）"
+        case .suggested: return "（可能是\(match.name ?? "")？）"
+        case .confirmed, .named: return ""
+        }
+    }
+
+    /// One menu per speaker: confirm or undo a match, rename here, or keep the voice as someone
+    /// in 「说话人管理」 (features.md X38, like 讯飞听见's 保存为说话人).
+    @ViewBuilder private var speakerMenus: some View {
+        let numbers = Set(model.transcript?.segments.compactMap(\.speaker) ?? []).sorted()
+        if !numbers.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                ForEach(numbers, id: \.self) { speaker in
+                    Menu(model.speakerName(speaker) + speakerMatchNote(speaker)) {
+                        speakerActions(speaker)
+                    }
+                    .font(.caption)
+                    .buttonStyle(.bordered)
+                }
+                }
+            }
+            .disabled(model.isKeepingVoice)
+        }
+    }
+
+    @ViewBuilder private func speakerActions(_ speaker: Int) -> some View {
+        if let match = model.speakerMatch(speaker) {
+            switch match.matchKind {
+            case .suggested:
+                Button("是\(match.name ?? "")", systemImage: "checkmark") { model.confirmSpeaker(speaker) }
+                Button("不是", systemImage: "xmark") { model.rejectSpeaker(speaker) }
+            case .auto:
+                Button("认对了", systemImage: "checkmark") { model.confirmSpeaker(speaker) }
+                Button("认错了", systemImage: "xmark") { model.rejectSpeaker(speaker) }
+            case .confirmed, .named:
+                EmptyView()
+            }
+        }
+        Button("改名…", systemImage: "pencil") {
+            let current = model.speakerRows.first { $0.speaker == speaker }?.shownName ?? ""
+            let scope = model.renameScope(speaker)
+            if scope == .thisRecordingOnly {
+                speakerNameText = current
+                renamingSpeaker = speaker
+            } else {
+                renamingAcross = SpeakerRenameTarget(speaker: speaker, currentName: current, scope: scope)
+            }
+        }
+        let targets = model.mergeTargets(for: speaker)
+        if !targets.isEmpty {
+            Menu("合并到…", systemImage: "arrow.triangle.merge") {
+                ForEach(targets, id: \.self) { target in
+                    Button(model.speakerName(target)) {
+                        mergingSpeakers = model.speakerMergePlan(from: speaker, into: target)
+                    }
+                }
+            }
+        }
+        if model.voiceprintsEnabled {
+            Menu("保存为说话人", systemImage: "person.wave.2") {
+                ForEach(model.voiceprintPeople) { person in
+                    Button(person.isMe ? "\(person.name)（我）" : person.name) {
+                        model.keepVoice(of: speaker, person: person.id)
+                    }
+                }
+                Button("新的说话人…", systemImage: "person.badge.plus") { keepingSpeaker = SpeakerNumber(number: speaker) }
+            }
+        }
+    }
+
+    /// 区分发言人 or its progress, and 发言占比 once the speakers are on the transcript.
+    @ViewBuilder private var speakerControls: some View {
+        if model.isLabellingSpeakers {
+            HStack(spacing: 8) {
+                ProgressView()
+                Text("正在本机区分发言人").font(.subheadline).foregroundStyle(Theme.inkMuted)
+            }
+        } else if model.canLabelSpeakers {
+            Button(model.hasSpeakers ? (model.voiceprintsEnabled ? "重新识别说话人" : "重新区分发言人") : "区分发言人",
+                   systemImage: "person.2") {
+                model.labelSpeakers()
+            }
+            .font(.subheadline)
+        }
+        if model.hasSpeakers, !model.isLabellingSpeakers {
+            speakerMenus
+            if model.isKeepingVoice {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("正在本机保存声纹").font(.subheadline).foregroundStyle(Theme.inkMuted)
+                }
+            }
+            let shares = model.speakerShares
+            if shares.count > 1 {
+                Text("发言占比：" + shares.map { "\($0.name) \($0.percent)%" }.joined(separator: "，"))
+                    .font(.caption)
+                    .foregroundStyle(Theme.inkMuted)
             }
         }
     }
@@ -1015,6 +1494,7 @@ extension RecordingDetailContent {
             Button("重新转写", systemImage: "arrow.clockwise") { model.transcribeAgain() }
                 .font(.subheadline)
         }
+        speakerControls
         // 检查术语 (X23): against the glossary, through the user's AI service.
         if model.isCheckingTerms {
             HStack(spacing: 8) {
@@ -1092,6 +1572,8 @@ private struct TranscriptLineRow: View {
     let index: Int
     let segment: TranscriptSegment
     let playing: Bool
+    /// 「发言人 N」 above the line where the speaker changes (features.md X30).
+    let speaker: String?
     /// Open review items in this line.
     let flags: [ReviewFlag]
     /// The line's text with its marks.
@@ -1099,6 +1581,8 @@ private struct TranscriptLineRow: View {
     let review: (ReviewFlag) -> Void
     /// 修改这一句.
     let edit: () -> Void
+    /// 分享这一段 (features.md X29), from this line.
+    let shareClip: () -> Void
 
     private var looping: Bool { index == model.loopingIndex }
 
@@ -1119,15 +1603,25 @@ private struct TranscriptLineRow: View {
                 guard !model.isPolishing else { return }
                 edit()
             }
+            .accessibilityAction(named: "分享这一段") {
+                guard model.hasAudio else { return }
+                shareClip()
+            }
     }
 
     @ViewBuilder private var content: some View {
-        if flags.isEmpty {
+        if flags.isEmpty, speaker == nil {
             line
         } else {
             VStack(alignment: .leading, spacing: 8) {
+                if let speaker {
+                    Text(speaker)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.accent)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 line.buttonStyle(.borderless)
-                ReviewChips(flags: flags, open: review)
+                if !flags.isEmpty { ReviewChips(flags: flags, open: review) }
             }
         }
     }
@@ -1175,6 +1669,83 @@ private struct TranscriptLineRow: View {
         if !model.isPolishing {
             Button("修改这一句", systemImage: "pencil", action: edit)
         }
+        if model.hasAudio, !model.audioMissing {
+            Button("分享这一段…", systemImage: "scissors", action: shareClip)
+        }
+    }
+}
+
+/// The line 分享这一段 starts at.
+private struct ClipStart: Identifiable {
+    let index: Int
+    var id: Int { index }
+}
+
+/// What 分享这一段 hands back: the clip and how to share it.
+private struct ClipChoice {
+    enum Kind { case audio, image, copy }
+    let clip: TranscriptClip
+    let kind: Kind
+}
+
+/// 分享这一段 (features.md X29, product-spec.md P06): pick the last line, see the clip, then
+/// share it as audio, as a picture of its lines, or copy them.
+private struct ClipSheet: View {
+    let model: RecordingDetailModel
+    let first: Int
+    let choose: (ClipChoice) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var last: Int
+
+    init(model: RecordingDetailModel, first: Int, choose: @escaping (ClipChoice) -> Void) {
+        self.model = model
+        self.first = first
+        self.choose = choose
+        _last = State(initialValue: first)
+    }
+
+    private var segments: [TranscriptSegment] { model.transcript?.segments ?? [] }
+    private var clip: TranscriptClip? { model.clip(first: first, last: last) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("到哪一句", selection: $last) {
+                        ForEach(Array(segments.indices.dropFirst(first).prefix(60)), id: \.self) { index in
+                            Text("\(model.timeText(segments[index]))  \(segments[index].text)")
+                                .lineLimit(1)
+                                .tag(index)
+                        }
+                    }
+                    .pickerStyle(.navigationLink)
+                    if let clip {
+                        LabeledContent("时长", value: RecordingText.clock(seconds: (clip.endMs - clip.startMs + 999) / 1000))
+                    }
+                } footer: {
+                    Text("从「\(segments.indices.contains(first) ? segments[first].text : "")」开始，最多选 60 句。")
+                }
+                if let clip {
+                    Section("内容") {
+                        Text(model.clipText(clip))
+                            .font(.callout)
+                            .foregroundStyle(Theme.ink)
+                            .textSelection(.enabled)
+                    }
+                    Section {
+                        Button("分享音频（M4A）", systemImage: "waveform") { choose(ClipChoice(clip: clip, kind: .audio)) }
+                        Button("分享成图片", systemImage: "photo") { choose(ClipChoice(clip: clip, kind: .image)) }
+                        Button("拷贝文字", systemImage: "doc.on.doc") { choose(ClipChoice(clip: clip, kind: .copy)) }
+                    }
+                }
+            }
+            .navigationTitle("分享这一段")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 

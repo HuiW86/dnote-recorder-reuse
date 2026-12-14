@@ -54,6 +54,8 @@ public final class PhoneRecorder: NSObject {
     @ObservationIgnored private let library: RecordingLibrary
     @ObservationIgnored private var recorder: AVAudioRecorder?
     @ObservationIgnored private var startedAt: Date?
+    /// Notes taken in the recording running now (features.md I1).
+    public private(set) var noteCount = 0
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     /// CAF files being converted and stored, so a stop and a recovery never store one twice.
     @ObservationIgnored private var storing: Set<URL> = []
@@ -117,6 +119,7 @@ public final class PhoneRecorder: NSObject {
             self.recorder = recorder
             startedAt = now
             marksMs = []
+            noteCount = 0
             state = .recording
             watchSpace()
             return true
@@ -149,6 +152,24 @@ public final class PhoneRecorder: NSObject {
             return false
         }
         return addMark(atMs: Int((recorder.currentTime * 1000).rounded()), file: recorder.url)
+    }
+
+    /// 「记一笔」 while recording (features.md I1): a line of text and/or a photo at `atMs`, the
+    /// position when the user tapped 记一笔 (the current one when nil). Kept under this recording's start time until it is stored. Returns whether a
+    /// note was added.
+    @discardableResult
+    public func addNote(text: String, photo: Data? = nil, atMs: Int? = nil) -> Bool {
+        guard state != .idle, let recorder, let startedAt else { return false }
+        let offset = atMs ?? Int((recorder.currentTime * 1000).rounded())
+        do {
+            guard try library.addNote(sourceKey: NoteSource.phone(startedAt: startedAt), offsetMs: offset,
+                                      text: text, photo: photo) != nil else { return false }
+            noteCount += 1
+            return true
+        } catch {
+            toast = Toast("笔记没有存上，请重试")
+            return false
+        }
     }
 
     func addMark(atMs offset: Int, file: URL) -> Bool {
@@ -303,6 +324,8 @@ public final class PhoneRecorder: NSObject {
             let stored = try library.addPhoneRecording(file: prepared.file, startedAt: startedAt,
                                                        durationMs: prepared.durationMs,
                                                        marksMs: Self.readMarks(for: caf))
+            // Notes taken while recording now belong to the stored recording (features.md I1).
+            try? library.moveNotes(from: NoteSource.phone(startedAt: startedAt), to: NoteSource.recording(stored.id))
             try? FileManager.default.removeItem(at: caf)
             try? FileManager.default.removeItem(at: Self.marksURL(for: caf))
             return .stored(stored)

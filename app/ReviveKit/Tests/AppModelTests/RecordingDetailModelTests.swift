@@ -951,3 +951,136 @@ private final class HostReply: URLProtocol {
 
     override func stopLoading() {}
 }
+
+/// X30 (ADR-016): speakers stored on the lines are named, shared out and, with under 30 s of
+/// speech each, 「待确认」. Telling them apart needs the models, which tests do not download.
+@MainActor
+struct SpeakerLabelsTests {
+    @Test func namesSharesAndTentativeSpeakers() async throws {
+        let f = try await DetailFixture()
+        let plain = RecordingDetailModel(recordingId: f.recording.id, library: f.library, player: f.player)
+        #expect(!plain.hasSpeakers && plain.speakerShares.isEmpty && plain.tentativeSpeakers.isEmpty)
+
+        try f.library.saveTranscript(Transcript(recordingId: f.recording.id, engine: "test", language: "zh-CN",
+                                                segments: [TranscriptSegment(startMs: 0, text: "开始吧。", speaker: 0),
+                                                           TranscriptSegment(startMs: 500, text: "好的。", speaker: 1),
+                                                           TranscriptSegment(startMs: 1_500, text: "那就这样。", speaker: 0)],
+                                                createdAt: Date()))
+        let model = RecordingDetailModel(recordingId: f.recording.id, library: f.library, player: f.player)
+        #expect(model.hasSpeakers)
+        #expect(model.speakerName(0) == "发言人 1")
+        #expect(model.speakerShares.map(\.name) == ["发言人 1", "发言人 2"])
+        #expect(model.speakerShares.map(\.percent) == [50, 50])
+        #expect(model.tentativeSpeakers == [0, 1])
+    }
+}
+
+/// X38 (ADR-018): names from 「说话人管理」 on a recording's speakers, and the settings list.
+@MainActor
+struct VoiceprintNamesTests {
+    @Test func namesSuggestionsAndUndo() async throws {
+        let f = try await DetailFixture()
+        try f.library.saveTranscript(Transcript(recordingId: f.recording.id, engine: "test", language: "zh-CN",
+                                                segments: [TranscriptSegment(startMs: 0, text: "开始吧。", speaker: 0),
+                                                           TranscriptSegment(startMs: 500, text: "好的。", speaker: 1)],
+                                                createdAt: Date()))
+        let ana = try f.library.addVoiceprint(name: "安娜", isMe: false, consented: true)
+        try f.library.replaceRecordingSpeakers(recordingId: f.recording.id, with: [
+            RecordingSpeaker(recordingId: f.recording.id, speaker: 0, name: "安娜", voiceprintId: ana.id, match: .auto,
+                             similarity: 0.9),
+            RecordingSpeaker(recordingId: f.recording.id, speaker: 1, name: "安娜", voiceprintId: ana.id, match: .suggested,
+                             similarity: 0.6),
+        ])
+        let model = RecordingDetailModel(recordingId: f.recording.id, library: f.library, player: f.player)
+        #expect(model.speakerName(0) == "安娜")
+        #expect(model.speakerName(1) == "发言人 2")  // a suggestion is not a name yet
+        #expect(model.speakerMatch(1)?.matchKind == .suggested)
+        #expect(model.speakerShares.map(\.name) == ["安娜", "发言人 2"])
+
+        model.rejectSpeaker(0)
+        #expect(model.speakerName(0) == "发言人 1")
+        model.confirmSpeaker(1)
+        #expect(model.speakerName(1) == "安娜")
+        model.renameSpeaker(0, to: "客户")
+        #expect(model.speakerName(0) == "客户")
+        #expect(model.speakerMatch(0) == nil)
+        model.chooseSpeaker(0, person: ana.id)
+        #expect(model.speakerMatch(0)?.matchKind == .confirmed)
+
+        // 「其他录音里同一个人也改」: the person, once confirmed here.
+        #expect(model.renameScope(0) == .person(id: ana.id, name: "安娜", confirmedRecordings: 0, autoRecordings: 0))
+        model.renamePerson(of: 0, person: ana.id, to: "Anna")
+        #expect(model.speakerName(0) == "Anna" && model.speakerName(1) == "Anna")
+        #expect(try f.library.voiceprints().map(\.name) == ["Anna"])
+        model.renamePerson(of: 0, person: UUID(), to: "x")  // not who it is now: nothing changes
+        #expect(model.speakerName(0) == "Anna")
+        #expect(model.toast?.text == "发言人刚刚变了，请重新改名")
+        // A typed name with no other recording using it: this recording only.
+        model.renameSpeaker(1, to: "客户")
+        #expect(model.renameScope(1) == .thisRecordingOnly)
+        model.renameSpeaker(1, from: "客户", to: "王总", alsoIn: [])
+        #expect(model.speakerName(1) == "王总")
+        #expect(model.toast?.text == "已改名")
+    }
+
+    /// 合并发言人 (X30): asked first, then one recording only; two people are not merged.
+    @Test func mergeSpeakers() async throws {
+        let f = try await DetailFixture()
+        try f.library.saveTranscript(Transcript(recordingId: f.recording.id, engine: "test", language: "zh-CN",
+                                                segments: [TranscriptSegment(startMs: 0, text: "开始吧。", speaker: 0),
+                                                           TranscriptSegment(startMs: 500, text: "好的。", speaker: 1),
+                                                           TranscriptSegment(startMs: 1_000, text: "那就这样。", speaker: 2)],
+                                                createdAt: Date()))
+        let model = RecordingDetailModel(recordingId: f.recording.id, library: f.library, player: f.player)
+        #expect(model.mergeTargets(for: 1) == [0, 2])
+        let plan = try #require(model.speakerMergePlan(from: 1, into: 0))
+        #expect(model.transcript?.segments.map(\.speaker) == [0, 1, 2])  // nothing yet
+        model.mergeSpeakers(plan)
+        #expect(model.toast?.text == "已合并到「发言人 1」")
+        #expect(model.transcript?.segments.map(\.speaker) == [0, 0, 2])
+        #expect(model.transcript?.segments.map(\.text) == ["开始吧。", "好的。", "那就这样。"])
+        #expect(model.mergeTargets(for: 0) == [2])
+        #expect(model.speakerShares.map(\.name) == ["发言人 1", "发言人 3"])  // no 「发言人 2」 at 0%
+        model.mergeSpeakers(plan)  // stale
+        #expect(model.toast?.text == "发言人刚刚变了，请重新合并")
+
+        model.renameSpeaker(0, to: "客户")
+        model.renameSpeaker(2, to: "王总")
+        #expect(model.speakerMergePlan(from: 2, into: 0) == nil)
+        #expect(model.toast?.text.contains("已经是不同的人") == true)
+        #expect(model.transcript?.segments.map(\.speaker) == [0, 0, 2])
+    }
+
+    @Test func settingsList() async throws {
+        let f = try await DetailFixture()
+        let settings = VoiceprintSettings(library: f.library)
+        #expect(settings.people.isEmpty && settings.canAddMe)
+        #expect(settings.add(name: "王总", isMe: false, consented: false) == nil)
+        #expect(settings.problem == "要先确认对方同意保存声纹")
+        let me = try #require(settings.add(name: "我", isMe: true, consented: false))
+        #expect(settings.problem == nil && !settings.canAddMe)
+        settings.add(name: "王总", isMe: false, consented: true)
+        #expect(settings.people.map(\.name) == ["我", "王总"])
+        settings.rename(me.id, to: "  ")
+        #expect(settings.problem == "先填名字")
+        settings.delete(me.id)
+        #expect(settings.people.map(\.name) == ["王总"])
+        settings.deleteAll()
+        #expect(settings.people.isEmpty)
+    }
+}
+
+/// X38: 朗读录入 needs the speaker models; without them it says so and records nothing.
+@MainActor
+struct VoiceReadingTests {
+    @Test func needsTheModels() async throws {
+        let f = try await DetailFixture()
+        let empty = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let reading = VoiceReading(library: f.library, modelsDirectory: empty)
+        #expect(!reading.canRead)
+        await reading.start()
+        #expect(reading.state == .idle)
+        #expect(reading.problem == "先在「设置」里下载发言人模型")
+        #expect(VoiceReading.passage.count > 60)
+    }
+}

@@ -11,6 +11,7 @@ struct LibraryWindow: View {
     let env: MacEnvironment
     @State private var selection: UUID?
     @State private var importing = false
+    @State private var importingLink = false
 
     var body: some View {
         NavigationSplitView {
@@ -44,6 +45,10 @@ struct LibraryWindow: View {
                         .help("导入音频或文字文件")
                         .disabled(model.isImporting)
                 }
+                ToolbarItem {
+                    Button { importingLink = true } label: { Label("从链接导入", systemImage: "link") }
+                        .help("从播客单集链接、RSS 地址或音频地址导入")
+                }
             }
         } detail: {
             if let id = selection, model.recordings.contains(where: { $0.id == id }) {
@@ -57,6 +62,12 @@ struct LibraryWindow: View {
                       allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
             Task { await importPicked(urls) }
+        }
+        .sheet(isPresented: $importingLink) {
+            LinkImportSheet(model: LinkImportModel(library: model.library)) { id, title in
+                model.toast = Toast(title.isEmpty ? "已导入" : "已导入「\(title)」")
+                selection = id
+            }
         }
         .dropDestination(for: URL.self) { urls, _ in
             Task { await importPicked(urls) }
@@ -86,11 +97,11 @@ struct LibraryWindow: View {
     }
 
     #if DEBUG
-    private static let emptyHint = "连接录音卡把录音同步过来，或点工具栏的「导入」，也可以把音频、文字文件拖进窗口。"
-    private static let detailHint = "这里是这台 Mac 上的录音：从录音卡复制过来的，和导入的音频、文字文件。"
+    private static let emptyHint = "连接录音卡把录音同步过来，或点工具栏的「导入」「从链接导入」，也可以把音频、文字文件拖进窗口。"
+    private static let detailHint = "这里是这台 Mac 上的录音：从录音卡复制过来的，和导入的音频、文字文件、播客链接。"
     #else
-    private static let emptyHint = "点工具栏的「导入」，或把音频、文字文件拖进窗口。"
-    private static let detailHint = "这里是这台 Mac 上的录音：导入的音频和文字文件。"
+    private static let emptyHint = "点工具栏的「导入」或「从链接导入」，或把音频、文字文件拖进窗口。"
+    private static let detailHint = "这里是这台 Mac 上的录音：导入的音频、文字文件和播客链接。"
     #endif
 
     /// Audio, plain text and Markdown (features.md E2).

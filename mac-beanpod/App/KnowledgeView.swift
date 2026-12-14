@@ -4,6 +4,7 @@ import SwiftUI
 struct KnowledgeView: View {
     @Environment(BeanStore.self) private var store
     @Environment(Navigator.self) private var nav
+    @State private var showsWeekly = false
     @State private var query = ""
     @State private var question = ""
     @State private var filter = BeanStore.SearchFilter()
@@ -63,7 +64,11 @@ struct KnowledgeView: View {
         .navigationTitle("知识库")
         .navigationSubtitle(analyzed.isEmpty ? "" : "来自 \(analyzed.count) 条录音")
         .searchable(text: $query, prompt: "找原话：搜标题、要点和文字稿")
+        .sheet(isPresented: $showsWeekly) { WeeklyReviewSheet() }
         .toolbar {
+            // 闻笺 X34: what this week recorded, decided and left to do.
+            Button("每周回顾", systemImage: "calendar") { showsWeekly = true }
+                .help("这周录了什么、定了哪些事、还有哪些待办")
             Button("导出 Markdown", systemImage: "square.and.arrow.up") { exportAll() }
                 .disabled(!store.recordings.contains(where: \.isAnalyzed))
                 .help("每条录音导出成一个 Markdown 文件，可以放进 Obsidian 等笔记库")
@@ -86,6 +91,12 @@ struct KnowledgeView: View {
     private func exportAll() {
         let gate = BulkReviewGate.make(store.recordings.filter(\.isAnalyzed))
         if let gate { exportGate = gate } else { store.exportMarkdown(store.recordings.filter(\.isAnalyzed)) }
+    }
+
+    private func openCitation(_ passage: AskPassage) {
+        guard let recording = store.recordings.first(where: { $0.id == passage.recordingID }) else { return }
+        nav.open(recording)
+        if let start = passage.start { store.play(passage.recordingID, at: start) }
     }
 
     private func submit(_ q: String) {
@@ -140,6 +151,14 @@ struct KnowledgeView: View {
                 }
             }
 
+            if let pending = store.pendingAsk {
+                AskSendCard(pending: pending, send: { store.sendPendingAsk(dontAskAgain: $0) }, cancel: {
+                    store.pendingAsk = nil
+                    question = pending.question
+                    asked = ""
+                })
+            }
+
             if store.asking || store.answer != nil {
                 VStack(alignment: .leading, spacing: 12) {
                     if !asked.isEmpty { Text(asked).font(.headline) }
@@ -148,21 +167,26 @@ struct KnowledgeView: View {
                     } else if let answer = store.answer {
                         Label("小豆帮你整理好了", systemImage: "sparkles").font(.callout).foregroundStyle(Theme.accent)
                         MarkdownView(text: answer)
-                        if !store.answerSources.isEmpty {
+                        // 闻笺 X32: each citation is one passage. A sentence opens its recording and
+                        // plays from there; summary points open the recording.
+                        if !store.answerCitations.isEmpty {
                             VStack(alignment: .leading, spacing: 6) {
-                                Text("依据这几条录音").font(.caption).foregroundStyle(.secondary)
-                                FlowLayout(spacing: 6) {
-                                    ForEach(Array(store.answerSources.enumerated()), id: \.offset) { n, id in
-                                        if let r = store.recordings.first(where: { $0.id == id }) {
-                                            Button { nav.open(r) } label: {
-                                                // 前面的编号对应回答里的 [1] [2]
-                                                (Text("\(n + 1)  ").foregroundStyle(Theme.accent).fontWeight(.semibold) + Text(r.displayTitle)).font(.callout).lineLimit(1)
-                                                    .padding(.horizontal, 10).padding(.vertical, 5)
-                                                    .background(.quaternary.opacity(0.6), in: .capsule)
-                                            }
-                                            .buttonStyle(.plain).help("打开这条录音")
+                                Text("依据这几段").font(.caption).foregroundStyle(.secondary)
+                                ForEach(Array(store.answerCitations.enumerated()), id: \.offset) { n, passage in
+                                    Button { openCitation(passage) } label: {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            (Text("\(n + 1)  ").foregroundStyle(Theme.accent).fontWeight(.semibold)
+                                             + Text(passage.title)
+                                             + Text(" · " + (passage.start.map(AskPassages.clock) ?? String(localized: "纪要"))).foregroundStyle(.secondary))
+                                                .font(.callout).lineLimit(1).monospacedDigit()
+                                            Text(passage.text).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                                         }
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.horizontal, 10).padding(.vertical, 6)
+                                        .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 8))
                                     }
+                                    .buttonStyle(.plain)
+                                    .help(passage.start == nil ? "打开这条录音" : "从这一句开始播放")
                                 }
                             }
                         }
@@ -170,7 +194,7 @@ struct KnowledgeView: View {
                             Text("回答由模型根据上面的录音生成，可能有错，请点开原录音核实。").font(.caption).foregroundStyle(.tertiary)
                             Spacer()
                             Button("拷贝") { copy(answer); store.toast("doc.on.doc", String(localized: "已拷贝")) }.buttonStyle(.plain).foregroundStyle(Theme.accent).font(.callout)
-                            Button("清掉") { store.answer = nil; store.answerSources = []; asked = "" }.buttonStyle(.plain).foregroundStyle(.secondary).font(.callout)
+                            Button("清掉") { store.answer = nil; store.answerCitations = []; asked = "" }.buttonStyle(.plain).foregroundStyle(.secondary).font(.callout)
                         }
                     }
                 }
@@ -310,5 +334,29 @@ struct KnowledgeView: View {
                 }
             }
         }
+    }
+}
+
+/// Before passages go to a cloud model (闻笺 X32): how much leaves the Mac, 「发送」 and 「取消」.
+private struct AskSendCard: View {
+    let pending: AskPending
+    let send: (Bool) -> Void
+    let cancel: () -> Void
+    @State private var dontAskAgain = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(pending.question).font(.headline)
+            Text(pending.text).foregroundStyle(.secondary)
+            HStack {
+                Toggle("以后直接发送", isOn: $dontAskAgain).toggleStyle(.checkbox)
+                Spacer()
+                Button("取消", action: cancel)
+                Button("发送") { send(dontAskAgain) }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .panel(radius: Theme.Radius.panel)
     }
 }

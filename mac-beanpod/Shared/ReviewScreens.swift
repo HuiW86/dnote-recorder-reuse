@@ -47,14 +47,14 @@ nonisolated struct BulkReviewGate: Equatable {
     let first: UInt32
 
     /// Nil when nothing is open in any of `items`.
-    static func make(_ items: [Recording]) -> BulkReviewGate? {
+    static func make(_ items: [Recording], kind: OutgoingKind = .export) -> BulkReviewGate? {
         let waiting = items.compactMap { r -> (UInt32, Int)? in
             guard !r.reviewFlags.isEmpty else { return nil }
             let n = r.openReviewFlags.count
             return n > 0 ? (r.id, n) : nil
         }
         guard let first = waiting.first,
-              let gate = ReviewGate(kind: .export, openCount: waiting.reduce(0) { $0 + $1.1 }) else { return nil }
+              let gate = ReviewGate(kind: kind, openCount: waiting.reduce(0) { $0 + $1.1 }) else { return nil }
         return BulkReviewGate(gate: gate, recordings: waiting.count, first: first.0)
     }
 }

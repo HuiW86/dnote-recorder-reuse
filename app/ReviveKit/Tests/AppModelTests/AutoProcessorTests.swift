@@ -169,6 +169,36 @@ struct AutoProcessorTests {
         }
     }
 
+    /// §7.3b: with the 闻笺 account as the way for summaries (and 录完自动整理 agreed to), the
+    /// summary comes from the account from the stored transcript, and its title is taken as usual.
+    @Test func summarizesWithTheAccountWhenThatIsTheWay() async throws {
+        let f = try AutoFixture()
+        f.preferences.autoProcessEnabled = true
+        let asked = CallCount()
+        let transcriber = CountingTranscriber(result: .success(lines))
+        let processor = AutoProcessor(
+            library: f.library, preferences: f.preferences, transcriberSource: { transcriber }, assistant: nil,
+            summaryWay: {
+                .account { recording, transcript in
+                    asked.bump()
+                    #expect(transcript.segments == lines)
+                    return Summary(recordingId: recording.id, scene: "meeting", title: "账号纪要", summary: "周三发布。",
+                                   sections: [], todos: [], tags: [], people: [], outline: [], quotes: [],
+                                   model: "account", createdAt: Date())
+                }
+            },
+            jobs: TranscriptionJobs(defaults: UserDefaults(suiteName: "auto-rate-\(UUID().uuidString)")!))
+        processor.start()
+        let r = try await f.addRecording()
+        await waitUntil("summarized") { (try? f.library.summary(recordingId: r.id)) != nil }
+        await waitUntil("idle") { processor.current == nil }
+        #expect(asked.value == 1)
+        #expect(transcriber.calls.value == 1)
+        #expect(try f.library.summary(recordingId: r.id)?.title == "账号纪要")
+        #expect(try f.library.recording(id: r.id)?.title == "账号纪要")
+        processor.stop()
+    }
+
     /// A text-only recording (E2) has its transcript already: only the summary is made.
     @Test func summarizesATextRecordingWithoutTranscribing() async throws {
         let f = try AutoFixture()

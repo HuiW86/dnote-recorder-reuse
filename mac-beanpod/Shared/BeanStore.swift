@@ -75,6 +75,11 @@ final class BeanStore {
     // 实时转写
     var liveActive = false
     var liveSegments: [Segment] = []
+    /// 边录边总结（闻笺 X33）：到目前为止的要点，只在录音舞台上显示，不进纪要。
+    var livePoints: [String] = []
+    var livePointsAt: Date?
+    var livePointsCharacters = 0
+    var livePointsBusy = false
     /// 还没出字的那一小段已经攒了多少秒声音。
     var livePending: TimeInterval = 0
     var liveNote: String?
@@ -101,6 +106,8 @@ final class BeanStore {
     var translating: [UInt32: Double] = [:]
     /// 正在做英语学习整理的录音（Study.swift）
     var studying: Set<UInt32> = []
+    /// 正在分章节的录音（Chapters.swift）
+    var chaptering: Set<UInt32> = []
 
     /// 用户刚手动改了一个词，问他要不要全部替换并记住。
     var pendingFix: PendingFix?
@@ -149,8 +156,15 @@ final class BeanStore {
 
     // 知识库问答
     var answer: String?
-    var answerSources: [UInt32] = []
+    /// The passages the answer cites, in order of first use (闻笺 X32).
+    var answerCitations: [AskPassage] = []
+    /// A question waiting for 「发送」 before passages go to a cloud model.
+    var pendingAsk: AskPending?
     var asking = false
+    /// Ask before sending passages to a cloud model; turned off on the card.
+    var askConfirmsSources: Bool = UserDefaults.standard.object(forKey: "askConfirmsSources") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(askConfirmsSources, forKey: "askConfirmsSources") }
+    }
 
     let settings = AppSettings()
 
@@ -242,6 +256,12 @@ final class BeanStore {
     /// D·NOTE cards through ReviveKit (App/DNote, docs/adr/014): copied read-only, then into this library.
     let dnote: DNoteBridge
     #endif
+    /// iCloud sync with the iPhone (App/Cloud, features.md X31, ADR-017); off unless turned on.
+    let cloud = CloudBridge()
+    /// Recordings in Spotlight (App/Spotlight, features.md X36); on unless turned off.
+    let spotlight = SpotlightBridge()
+    /// 触控 ID 锁 (App/Lock, features.md X37); off unless turned on.
+    let lock = AppLockGate()
     @ObservationIgnored private var crypto = CryptoSession()
     @ObservationIgnored private var job: PullJob?
     @ObservationIgnored private var listPages: [RemoteFile] = []
@@ -342,6 +362,9 @@ final class BeanStore {
         #if DEBUG
         dnote.attach(self)
         #endif
+        cloud.attach(self)
+        spotlight.attach(self)
+        lock.onChange = { [weak self] in self?.spotlight.libraryChanged() }
         // 没有记住的设备时，一打开就开始找，不用先点进设备页
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(1.5))
@@ -460,6 +483,10 @@ final class BeanStore {
     @ObservationIgnored var macRecorder: AVAudioRecorder?
     @ObservationIgnored var macMeter: Task<Void, Never>?
     @ObservationIgnored var macTap: SystemAudioTap?
+    /// 闻笺 X33: what live text listens to while a Mac recording runs (microphone, system sound or both).
+    @ObservationIgnored var macLiveFeed: MacLiveFeed?
+    /// Which Mac recording's live text is current; an older one still finishing writes nothing (#240).
+    @ObservationIgnored var macLiveGeneration = 0
     @ObservationIgnored var macMicStarted: Date?
     @ObservationIgnored var macStarting = false
     /// 录音豆连着，但这次想用 Mac 录。录音豆断开后自然就是用 Mac，不用管这个。
@@ -1080,8 +1107,11 @@ final class BeanStore {
     /// docs/adr/014); other callers ignore the result, as before.
     @discardableResult
     func saveLibrary() -> Bool {
-        guard let data = try? JSONEncoder().encode(recordings.filter(\.downloaded)) else { return false }
-        return (try? data.write(to: libraryURL, options: .atomic)) != nil
+        guard let data = try? JSONEncoder().encode(recordings.filter(\.downloaded)),
+              (try? data.write(to: libraryURL, options: .atomic)) != nil else { return false }
+        cloud.libraryChanged()
+        spotlight.libraryChanged()
+        return true
     }
 
     func rename(_ id: UInt32, to title: String) {

@@ -224,6 +224,9 @@ struct ReviewTests {
         let bulk = try #require(BulkReviewGate.make([clean, flagged]))
         #expect(bulk.gate.count == 2 && bulk.recordings == 1 && bulk.first == 1)
         #expect(BulkReviewGate.make([clean]) == nil)
+        // 每周回顾's 「拷贝 Markdown」 asks with the copy words.
+        let bulkCopy = try #require(BulkReviewGate.make([flagged, clean], kind: .copy))
+        #expect(bulkCopy.gate.title == "拷贝前有 2 处待核对" && bulkCopy.gate.proceedButton == "直接拷贝")
     }
 
     /// Exports never carry marks: the text exported is the stored text, read when the export runs.
@@ -257,6 +260,30 @@ struct ReviewTests {
             }
         }
         #expect(found >= 2)
+    }
+
+    /// Every document export menu (纪要, 文字稿, 改写, 每周回顾), 导出字幕 and 分享这一段 is given the
+    /// 外发软关卡: the call passes `gate:` within its next lines. Without it the menu's default
+    /// exports at once; pass the page's `outgoing` (or a bulk gate, as 每周回顾 does).
+    @Test func everyExportMenuIsGivenTheGate() throws {
+        let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("App")
+        let files = try FileManager.default.contentsOfDirectory(at: app, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "swift" }
+        let calls = ["MeetingDocumentMenu(", "SubtitleMenu(", ".clipSharing("]
+        var found = 0
+        for file in files {
+            let lines = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n")
+            for (i, line) in lines.enumerated() {
+                let code = line.trimmingCharacters(in: .whitespaces)
+                guard !code.hasPrefix("//"), !code.hasPrefix("struct "), !code.hasPrefix("func "),
+                      let call = calls.first(where: { line.contains($0) }) else { continue }
+                found += 1
+                let args = lines[i..<min(lines.count, i + 3)].joined(separator: "\n")
+                #expect(args.contains("gate:"), "\(file.lastPathComponent):\(i + 1): \(call) must be given gate: (外发软关卡)")
+            }
+        }
+        #expect(found >= 6)
     }
 
     // MARK: marks

@@ -6,14 +6,16 @@ public typealias DOCXExport = MeetingDOCX
 
 extension MeetingDOCX {
     public static func docx(title: String, recording: Recording, sceneName: String?, summary: Summary?,
-                            transcript: Transcript?, calendar: Calendar = .current) -> Data {
+                            transcript: Transcript?, chapters: [RecordingChapter] = [],
+                            calendar: Calendar = .current) -> Data {
         package(document(title: title, recording: recording, sceneName: sceneName, summary: summary,
-                         transcript: transcript, calendar: calendar))
+                         transcript: transcript, chapters: chapters, calendar: calendar))
     }
 
     /// `word/document.xml`: one paragraph per line of the PDF layout.
     public static func document(title: String, recording: Recording, sceneName: String?, summary: Summary?,
-                                transcript: Transcript?, calendar: Calendar = .current) -> String {
+                                transcript: Transcript?, chapters: [RecordingChapter] = [],
+                                calendar: Calendar = .current) -> String {
         var body: [String] = []
         let heading = summary.map { $0.title.isEmpty ? title : $0.title } ?? title
         body.append(paragraph(heading, .title))
@@ -48,6 +50,14 @@ extension MeetingDOCX {
             if !summary.quotes.isEmpty {
                 body.append(paragraph("金句", .heading))
                 body += summary.quotes.map { paragraph("「\($0)」", .body) }
+            }
+        }
+        if !chapters.isEmpty {
+            body.append(paragraph("章节", .heading))
+            for chapter in chapters {
+                let time = run(RecordingText.clock(seconds: chapter.startMs / 1000) + "  ", .muted)
+                let words = chapter.title + (chapter.summary.isEmpty ? "" : "：" + chapter.summary)
+                body.append("<w:p>\(spacing(.body))\(time)\(run(words, .body))</w:p>")
             }
         }
         if let transcript, !transcript.segments.isEmpty {

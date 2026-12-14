@@ -16,6 +16,8 @@ nonisolated struct Analysis: Sendable {
     var tags: [String]
     var people: [String]
     var source: String
+    /// 用了「我的模板」里的哪一个（用户选的，或模型按适用场合挑的）；不存盘，和 iPhone 的 SummaryDraft 一样。
+    var templateId: UUID? = nil
 }
 
 nonisolated enum AnalyzerError: LocalizedError {
@@ -159,10 +161,12 @@ nonisolated enum Analyzer {
     static let chunkSize = 15_000
 
     /// `progress` 给了就流式请求，每一步开始和写的过程中都报一次（纪要实时预览）。
+    /// `template` 是「我的模板」里选定的一个（优先于 `fixedScene`）；`candidates` 是没定场景时模型可以按适用场合
+    /// 挑的模板（SummaryTemplatesMac.swift，和 iPhone 同一套规则）。两样都没有时提示词和以前一字不差。
     static func analyze(transcript: String, duration: TimeInterval, profession: Profession, fixedScene: Scene?,
+                        template: SummaryTemplate? = nil, candidates: [SummaryTemplate] = [],
                         detail: SummaryDetail = .auto, config: LLMConfig,
                         progress: (@Sendable (AnalysisProgress) -> Void)? = nil) async throws -> Analysis {
-        let depth = detail.depth(duration: duration, characters: transcript.count)
         // 长录音先分块整理成详细笔记，再整体整理，避免超出模型的上下文
         var material = transcript
         if transcript.count > longTranscriptThreshold {
@@ -180,12 +184,27 @@ nonisolated enum Analyzer {
             material = notes.joined(separator: "\n\n")
         }
 
-        let system = systemPrompt(profession: profession, fixedScene: fixedScene, depth: depth)
-        let user = "录音时长：\(promptDuration(duration))\n\n文字稿：\n\(material)"
+        let (plan, user) = finalPrompt(transcript: transcript, material: material, duration: duration,
+                                       profession: profession, fixedScene: fixedScene, template: template,
+                                       candidates: candidates, detail: detail)
         progress?(AnalysisProgress(step: .writing))
-        let reply = try await chat(config, system: system, user: user, json: true,
+        let reply = try await chat(config, system: plan.system, user: user, json: true,
                                    onText: reporter(progress, .writing, json: true))
-        return try parse(reply, fixedScene: fixedScene, source: config.model)
+        var analysis = try parse(reply, fixedScene: plan.fixedScene, candidates: plan.candidates, source: config.model)
+        if let id = plan.templateId { analysis.templateId = id }
+        return analysis
+    }
+
+    /// The last request `analyze` sends: system prompt and user message. `material` is `transcript`
+    /// itself, or its chunk notes when it is long; the depth follows the whole transcript.
+    /// LivePromptTests (T-M4-29) checks the formal prompt through here.
+    static func finalPrompt(transcript: String, material: String, duration: TimeInterval, profession: Profession,
+                            fixedScene: Scene?, template: SummaryTemplate?, candidates: [SummaryTemplate],
+                            detail: SummaryDetail) -> (plan: TemplatePlan, user: String) {
+        let depth = detail.depth(duration: duration, characters: transcript.count)
+        let plan = templatePlan(profession: profession, fixedScene: fixedScene, template: template,
+                                candidates: candidates, depth: depth)
+        return (plan, "录音时长：\(promptDuration(duration))\n\n文字稿：\n\(material)")
     }
 
     /// 整理纪要的提示词。分章、写法、待办和 outline 的要求和闻笺 iPhone 版共用（Summarizer 里的同名片段），
@@ -232,7 +251,8 @@ nonisolated enum Analyzer {
         return { raw in progress(.of(step, raw: raw, json: json)) }
     }
 
-    static func parse(_ reply: String, fixedScene: Scene?, source: String) throws -> Analysis {
+    /// `candidates` 是提示词里按 t1、t2… 列出的模板（顺序一致）：回答的 scene 是其中一个编号时，用它代表的场景并记下模板。
+    static func parse(_ reply: String, fixedScene: Scene?, candidates: [SummaryTemplate] = [], source: String) throws -> Analysis {
         guard let start = reply.firstIndex(of: "{"), let end = reply.lastIndex(of: "}"),
               let obj = try? JSONSerialization.jsonObject(with: Data(reply[start...end].utf8)) as? [String: Any] else {
             throw AnalyzerError.badReply(String(localized: "不是 JSON"))
@@ -241,7 +261,11 @@ nonisolated enum Analyzer {
             (any as? [Any] ?? []).compactMap { ($0 as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         }
         let sceneText = (obj["scene"] as? String ?? "").lowercased()
-        let scene = fixedScene ?? Scene(rawValue: sceneText) ?? Scene.allCases.first { $0.promptName == sceneText || $0.name == sceneText } ?? .other
+        let picked = fixedScene == nil
+            ? candidates.indices.first { Summarizer.candidateCode($0) == sceneText }.map { candidates[$0] }
+            : nil
+        let scene = fixedScene ?? picked.map { Scene(template: $0) }
+            ?? Scene(rawValue: sceneText) ?? Scene.allCases.first { $0.promptName == sceneText || $0.name == sceneText } ?? .other
         let summary = (obj["summary"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !summary.isEmpty else { throw AnalyzerError.badReply(String(localized: "没有摘要")) }
         let sections = (obj["sections"] as? [Any] ?? []).compactMap { section($0)?.limited() }
@@ -255,7 +279,7 @@ nonisolated enum Analyzer {
                         title: String((obj["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(30)),
                         summary: summary, outline: Array(outline), sections: sections, todos: strings(obj["todos"]),
                         tags: Array(strings(obj["tags"]).map { $0.replacingOccurrences(of: "#", with: "") }.prefix(8)),
-                        people: Array(strings(obj["people"]).prefix(24)), source: source)
+                        people: Array(strings(obj["people"]).prefix(24)), source: source, templateId: picked?.id)
     }
 
     /// 模型回答里最多读几层，再深的整个不要；读到的超过三级的部分由 `NoteSection.limited` 并进第三级
@@ -396,11 +420,16 @@ nonisolated enum Analyzer {
 
     // MARK: 问知识库
 
-    static func answer(question: String, context: [(title: String, text: String)], config: LLMConfig) async throws -> String {
-        let material = context.enumerated().map { "[\($0.offset + 1)]《\($0.element.title)》\n\($0.element.text)" }.joined(separator: "\n\n")
-        return try await chat(config,
-            system: "你根据用户自己的录音记录回答问题。只用下面给出的材料，材料里没有就直说没有记录到，不要编。回答简洁，用提问所用的语言回答，在相关句子后面用 [编号] 标出依据。",
-            user: "材料：\n\(material)\n\n问题：\(question)", json: false)
+    /// `material` is `AskPassages.material`: numbered passages, each a transcript sentence with its
+    /// time or summary points (闻笺 X32).
+    static func answer(question: String, material: String, config: LLMConfig) async throws -> String {
+        try await chat(config,
+            system: """
+            你根据用户自己录音里的片段回答问题。每个片段前面有编号 [1]、[2]……，标着来自哪条录音、是文字稿原话（带时间）还是纪要。
+            只用这些片段里的内容回答；没有相关记录就直说没有记录到，不要编。
+            在用到某个片段的句子末尾标上它的编号，比如「下周三上线 [2]」；只标真用到的，优先标原话。回答简洁，用提问所用的语言。
+            """,
+            user: "录音片段：\n\(material)\n\n问题：\(question)", json: false)
     }
 }
 

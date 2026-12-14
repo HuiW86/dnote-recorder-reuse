@@ -23,10 +23,13 @@ targets:
   Revive:
     type: application
     platform: iOS
-    sources: [Revive]
+    # Shared: the Live Activity's attributes and its 标重点 intent, also built into ReviveWidgets.
+    sources: [Revive, Shared]
     dependencies:
       - package: ReviveKit
         product: ReviveKit
+      # The Live Activity and the Control Center button (features.md X24, X25), embedded.
+      - target: ReviveWidgets
     info:
       path: Revive/Info.plist
       properties:
@@ -39,11 +42,26 @@ targets:
         UILaunchScreen: {}
         # No third-party brand names in user-facing text (CLAUDE.md rule 5).
         NSBluetoothAlwaysUsageDescription: 连接录音卡，控制录音并把录音同步到手机
+        # Asked the first time the user turns on 面容 ID 锁 (features.md X37).
+        NSFaceIDUsageDescription: 打开「面容 ID 锁」后，用面容 ID 解锁闻笺，保护录音里的私密内容
         # Asked only after the user turns on on-device transcription (features.md X9).
         # Asked the first time the user records with the phone instead of a card (features.md X18).
         NSMicrophoneUsageDescription: 没有录音卡或录音卡不在身边时，用手机的麦克风录音，保存到本机录音库
         NSSpeechRecognitionUsageDescription: 在这部手机上离线识别语音，无需上传录音
-        UIBackgroundModes: [bluetooth-central, audio]
+        # Asked when the user adds summary to-dos to Reminders (features.md X28); the calendar
+        # editor (EventKitUI) needs no access on iOS 17.
+        # Asked the first time the user takes a photo for a note (features.md I1). Picking from
+        # the photo library uses the system picker and needs no permission.
+        NSCameraUsageDescription: 录音时拍下白板、PPT 等，作为笔记存在这部手机上
+        NSRemindersFullAccessUsageDescription: 把纪要里的待办加到「提醒事项」，只在你点「加入」时使用
+        CFBundleURLTypes:
+          - CFBundleURLName: com.huiw86.revive.recording
+            CFBundleURLSchemes: [wenjian]
+        # remote-notification: iCloud sync (features.md X31) is told of another device's changes by a
+        # silent push, only while 设置 → iCloud 同步 is on.
+        UIBackgroundModes: [bluetooth-central, audio, remote-notification]
+        # Local updates only, no push (features.md X25).
+        NSSupportsLiveActivities: true
         LSSupportsOpeningDocumentsInPlace: false
         # Audio shared from other apps ("拷贝到闻笺", features.md E2): a copy arrives in the app's
         # Inbox and is imported like a file picked in Files. Alternate: never the default player.
@@ -57,12 +75,52 @@ targets:
         # Export compliance answered in App Store Connect for 0.1.0 (1): standard algorithms only
         # (ChaCha20 to read the card's own audio), not distributed in France; skips the question on later uploads.
         ITSAppUsesNonExemptEncryption: false
+    # iCloud sync (features.md X31, ADR-017): the private database of the user's own iCloud, in the
+    # container the Mac build (mac-beanpod) shares. Automatic signing registers the container.
+    entitlements:
+      path: Revive/Revive.entitlements
+      properties:
+        com.apple.developer.icloud-container-identifiers: [iCloud.com.huiw86.revive]
+        com.apple.developer.icloud-services: [CloudKit]
+        aps-environment: development
+        # The widgets' snapshot (features.md X35): the app writes it where its extension can read it.
+        com.apple.security.application-groups: [group.com.huiw86.revive]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.huiw86.revive
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # iPhone only: avoids iPad orientation/screenshot requirements; iPad runs it in compatibility mode.
         TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+  # Widget extension (features.md X25, X24, X35): the Live Activity, from iOS 18 the Control
+  # Center 开始录音 button, and the home-screen and lock-screen widgets. Links only LiveStatus and
+  # WidgetFeed (Foundation) from ReviveKit; no network, no card.
+  ReviveWidgets:
+    type: app-extension
+    platform: iOS
+    sources: [ReviveWidgets, Shared]
+    dependencies:
+      - package: ReviveKit
+        product: LiveStatus
+      - package: ReviveKit
+        product: WidgetFeed
+    info:
+      path: ReviveWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: 闻笺
+        CFBundleDevelopmentRegion: zh-Hans
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    # Reads the snapshot the app writes (features.md X35).
+    entitlements:
+      path: ReviveWidgets/ReviveWidgets.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.huiw86.revive]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.huiw86.revive.widgets
         GENERATE_INFOPLIST_FILE: NO
   ReviveUITests:
     type: bundle.ui-testing

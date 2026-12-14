@@ -1,4 +1,5 @@
 import AppModel
+import Assistant
 import Library
 import SwiftUI
 
@@ -94,6 +95,7 @@ struct KnowledgeView: View {
         .motion(Motion.standard, reduced: .instant, value: questions.answer?.id)
         .motion(Motion.standard, reduced: .instant, value: questions.answer?.text.isEmpty)
         .motion(Motion.standard, reduced: .instant, value: questions.answer?.sources.count)
+        .motion(Motion.standard, reduced: .instant, value: questions.pending)
         .motion(Motion.standard, reduced: .instant, value: questions.answer?.isStreaming)
         .navigationBarTitleDisplayMode(.inline)
         // Its toasts show in MainContent's top stack, under 留着 / 不要.
@@ -134,7 +136,7 @@ extension KnowledgeView {
         guard !questions.isAsking else { return }
         let asked = question
         questions.ask(asked)
-        if questions.isAsking {
+        if questions.isAsking || questions.pending != nil {
             sentQuestion = asked
             question = ""
         }
@@ -144,6 +146,8 @@ extension KnowledgeView {
     fileprivate func askEnded() {
         defer { sentQuestion = nil }
         guard let sent = sentQuestion, question.isEmpty else { return }
+        // Waiting on 「发送」: the question is on the card, not given back.
+        guard questions.pending == nil else { return }
         if questions.answer?.text.isEmpty ?? true { question = sent }
     }
 
@@ -162,6 +166,15 @@ extension KnowledgeView {
                             .disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                             .motionTransition(.fade)
                     }
+                }
+                if let pending = questions.pending {
+                    SendCard(pending: pending, send: { dontAsk in
+                        withMotion(Motion.standard, reduced: .instant) { questions.send(dontAskAgain: dontAsk) }
+                    }, cancel: {
+                        withMotion(Motion.standard, reduced: .instant) { questions.cancelPending() }
+                        if question.isEmpty { question = pending.question }
+                    })
+                    .motionTransition(.fade)
                 }
                 if let answer = questions.answer {
                     VStack(alignment: .leading, spacing: 8) {
@@ -187,13 +200,12 @@ extension KnowledgeView {
                                 .foregroundStyle(Theme.inkMuted)
                         }
                     }
-                    if !answer.sources.isEmpty {
-                        ForEach(Array(answer.sources.enumerated()), id: \.offset) { _, item in
-                            NavigationLink(value: Route.recordingSummary(item.recording.id)) {
-                                Label(item.summary.title.isEmpty ? RecordingText.title(item.recording) : item.summary.title,
-                                      systemImage: "doc.text")
-                                    .foregroundStyle(Theme.ink)
-                            }
+                    // X32: each citation is one passage; a sentence opens its recording and plays
+                    // from there, summary points open the summary.
+                    ForEach(Array(answer.sources.enumerated()), id: \.offset) { index, passage in
+                        NavigationLink(value: passage.startMs.map { Route.recordingPlayAt(passage.recordingId, $0) }
+                                       ?? Route.recordingSummary(passage.recordingId)) {
+                            CitationRow(number: index + 1, passage: passage)
                         }
                     }
                     if !answer.isStreaming {
@@ -216,6 +228,52 @@ extension KnowledgeView {
             if questions.isConfigured { Text(questions.privacyNote) }
         }
         .surfaceRows()
+    }
+}
+
+/// Before a question leaves the phone (X32): how much goes, 「发送」 and 「取消」.
+private struct SendCard: View {
+    let pending: LibraryQuestionModel.Pending
+    let send: (Bool) -> Void
+    let cancel: () -> Void
+    @State private var dontAskAgain = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(pending.question).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+            Text(pending.text).font(.subheadline).foregroundStyle(Theme.inkMuted)
+            Toggle("以后直接发送", isOn: $dontAskAgain).font(.subheadline)
+            HStack {
+                Button("取消", action: cancel).buttonStyle(.borderless)
+                Spacer()
+                Button("发送") { send(dontAskAgain) }.buttonStyle(.primary)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+/// One cited passage: 「[1] 周会 · 03:12」 and its first words.
+private struct CitationRow: View {
+    let number: Int
+    let passage: LibraryPassage
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Label {
+                Text("\(passage.label) · \(passage.startMs.map(LibraryPassage.clock) ?? "纪要")")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.ink)
+                    .monospacedDigit()
+            } icon: {
+                Image(systemName: passage.startMs == nil ? "doc.text" : "play.circle")
+            }
+            Text("[\(number)] " + passage.text)
+                .font(.footnote)
+                .foregroundStyle(Theme.inkMuted)
+                .lineLimit(2)
+        }
+        .accessibilityHint(passage.startMs == nil ? "打开纪要" : "从这一句开始播放")
     }
 }
 

@@ -1,17 +1,22 @@
 import Account
 import AIRoute
+import AppLock
 import AppModel
 import CardLink
 import CardService
+import CloudSync
 import CoreBluetooth
 import Foundation
 import Library
+import LibraryCloud
 import Assistant
 import Observation
 import os
 import Player
+import Spotlight
 import SyncEngine
 import Transcription
+import UIKit
 
 /// Composition root: the library, preferences and the one Bluetooth stack. Created in
 /// `didFinishLaunching`, as state restoration requires.
@@ -19,6 +24,8 @@ import Transcription
 @Observable
 final class AppEnvironment {
     let preferences = Preferences()
+    /// 发言人区分's models (features.md X30): fetched only from 设置, then used offline.
+    let speakerModels = SpeakerModelSetup()
     /// The user's AI service, read fresh each time (features.md X11): nil until an address and
     /// a model are saved. The key comes from the Keychain.
     let assistantConfig = AssistantConfigSource.saved()
@@ -32,12 +39,41 @@ final class AppEnvironment {
         AIPaths.app(preferences: preferences, library: library, assistant: assistantConfig, account: account)
     }
 
+    /// Whether the 闻笺 account was signed in when last read (`refreshAccount`); nil in a build
+    /// without a server. 录完自动整理 reads it again before each step; 设置 when it shows.
+    private(set) var accountSignedIn: Bool?
+
+    /// Reads the account's sign-in now. As on the recording page (`AIPaths.app`), consents given
+    /// under another sign-in, or none, are forgotten here (§7.3b).
+    func refreshAccount() async {
+        guard let account else { return }
+        let user = await account.user
+        preferences.keepAIConsents(for: user?.id)
+        accountSignedIn = user != nil
+    }
+
     /// 录完自动整理's transcriber: the default way when it can be used now without asking
     /// (`AIRoute.automatic`). The phone only once speech recognition was allowed, so no prompt
-    /// appears without a tap; the 闻笺 account is left for the page.
-    func automaticTranscriber(library: RecordingLibrary) -> (any SpeechTranscribing)? {
+    /// appears without a tap; the 闻笺 account only once 录完自动整理 was agreed to for it.
+    func automaticTranscriber(library: RecordingLibrary) async -> (any SpeechTranscribing)? {
+        await refreshAccount()
         guard let path = automaticTranscriptionPath() else { return nil }
         return aiPaths(library: library).transcriber(path)
+    }
+
+    /// 录完自动整理's way to make a summary now (`AIRoute.automatic`), by the same rule.
+    func automaticSummaryWay(library: RecordingLibrary) async -> AutoSummaryWay? {
+        await refreshAccount()
+        switch automaticSummaryPath() {
+        case .ownService?:
+            return assistantConfig.current().map { AutoSummaryWay.ownService($0) }
+        case .account?:
+            guard let make = aiPaths(library: library).accountSummary else { return nil }
+            // No scene: the server picks it by the transcript, as 生成纪要 does without one.
+            return .account { recording, transcript in try await make(recording, transcript, nil) }
+        case .onDevice?, nil:
+            return nil
+        }
     }
 
     /// The way 录完自动整理 transcribes a new recording now; nil when it would skip that step.
@@ -46,42 +82,75 @@ final class AppEnvironment {
             for: .transcribe, preferences: preferences,
             onDeviceSupported: OnDeviceTranscriber.isSupported() && OnDeviceTranscriber.isAuthorized,
             ownTranscription: TranscriberChoice.cloudConfig(preferences: preferences, assistant: assistantConfig) != nil,
-            ownService: assistantConfig.current() != nil, accountSignedIn: nil, hasTranscript: false)
+            ownService: assistantConfig.current() != nil, accountSignedIn: accountSignedIn, hasTranscript: false)
         // A phone that had 录完自动整理 on with no way to transcribe kept skipping that step; it
         // keeps doing so until a 默认转写方式 is chosen, so the upgrade sends nothing new.
         if preferences.defaultTranscriptionPath == nil, preferences.autoTranscriptionSkippedBefore { return nil }
         return AIRoute.automatic(.transcribe, in: situation)
     }
 
+    /// The way 录完自动整理 makes a summary now; nil when it leaves that to the recording page.
+    private func automaticSummaryPath() -> AIPath? {
+        let situation = AccountAI.situation(
+            for: .summarize, preferences: preferences, onDeviceSupported: false, ownTranscription: false,
+            ownService: assistantConfig.current() != nil, accountSignedIn: accountSignedIn, hasTranscript: true)
+        return AIRoute.automatic(.summarize, in: situation)
+    }
+
+    /// The default ways use the 闻笺 account, the account is signed in, and 录完自动整理 was not
+    /// agreed to for this sign-in (it was given under an earlier one, which forgets it): the
+    /// account steps are skipped until the user agrees again.
+    private var autoProcessNeedsAccountConsent: Bool {
+        accountSignedIn == true
+            && AIRoute.autoProcessNeedsConsent(transcribeDefault: preferences.defaultTranscriptionPath,
+                                               summarizeDefault: preferences.defaultSummaryPath,
+                                               consents: preferences.aiConsents)
+    }
+
     /// What 录完自动整理 would do with a new recording now, by the same rules it follows, for the
     /// line under the switch (#153: it never skips a step without saying so).
-    func autoProcessPlan() -> (text: String, needsSpeechPermission: Bool) {
-        var needsPermission = false
+    func autoProcessPlan() -> AutoProcessPlan {
+        var plan = AutoProcessPlan()
+        plan.needsAccountConsent = autoProcessNeedsAccountConsent
+        let transcribePath = automaticTranscriptionPath()
         let transcribes: String
-        if let path = automaticTranscriptionPath() {
+        if let path = transcribePath {
             transcribes = "新录音会用「\(path.title)」转文字"
         } else if preferences.defaultTranscriptionPath == .onDevice, OnDeviceTranscriber.isSupported(),
                   !OnDeviceTranscriber.isAuthorized {
             transcribes = "未开启语音识别权限，目前不会自动转文字。点上方「去设置打开语音识别」开启"
-            needsPermission = true
+            plan.needsSpeechPermission = true
+        } else if preferences.defaultTranscriptionPath == .account, accountSignedIn == false {
+            transcribes = "闻笺账号未登录，目前不会自动转文字，可在录音页点「转成文字」"
+        } else if preferences.defaultTranscriptionPath == .account, plan.needsAccountConsent {
+            transcribes = "用闻笺账号自动整理要先确认，确认前不会自动转文字"
         } else {
             transcribes = "默认转写方式暂不可用，目前不会自动转文字，可在录音页点「转成文字」"
         }
-        let canSummarize = AutoProcessor.summarizes(preferences: preferences, assistant: assistantConfig)
         let summarizes: String
-        if canSummarize, automaticTranscriptionPath() != nil {
-            summarizes = "，再用「你的 AI 服务」生成纪要。"
-        } else if canSummarize {
-            // A summary needs text: only recordings that come with it (imported text) get one.
-            summarizes = "。导入的文字仍会用「你的 AI 服务」生成纪要。"
+        if let path = automaticSummaryPath() {
+            // A summary needs text: without a transcription step, only recordings that come with
+            // it (imported text) get one.
+            summarizes = transcribePath != nil ? "，再用「\(path.title)」生成纪要。" : "。导入的文字仍会用「\(path.title)」生成纪要。"
+        } else if preferences.defaultSummaryPath == .account, accountSignedIn == false {
+            summarizes = "。纪要不会自动生成：闻笺账号未登录，也可在录音页点「生成纪要」。"
+        } else if preferences.defaultSummaryPath == .account, plan.needsAccountConsent {
+            summarizes = "。用闻笺账号生成纪要要先确认，确认前不会自动生成。"
+        } else if account != nil {
+            summarizes = "。纪要不会自动生成：需选好默认纪要方式并能使用，也可在录音页点「生成纪要」。"
         } else {
             summarizes = "。纪要不会自动生成：需设好「你的 AI 服务」并选为默认纪要方式，也可在录音页点「生成纪要」。"
         }
-        return (transcribes + summarizes, needsPermission)
+        plan.text = transcribes + summarizes
+        return plan
     }
 
     /// 录完自动整理 (features.md X22); nil without a library.
     private(set) var autoProcessor: AutoProcessor?
+    /// 我的模板 (features.md X26): a JSON file beside the library folder, not inside the database.
+    let summaryTemplates = SummaryTemplates(fileURL: SummaryTemplates.fileURL(
+        in: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(LaunchOptions.demoLibrary ? "demo-library" : "library", isDirectory: true)))
     let library: RecordingLibrary?
     /// Set when the library could not be opened; the app cannot work without it.
     let libraryError: String?
@@ -113,6 +182,24 @@ final class AppEnvironment {
     #if DEBUG
     let debugLog = DebugLog()
     #endif
+
+    /// iCloud sync (features.md X31): nil while 设置 → iCloud 同步 is off.
+    @ObservationIgnored private var iCloud: ICloudLibrary?
+    @ObservationIgnored private var iCloudObservation: LibraryObservation?
+    @ObservationIgnored private var iCloudQueueTask: Task<Void, Never>?
+    /// One line for 设置 → iCloud 同步: the last sync, or why it failed.
+    var iCloudStatus: String?
+
+    /// 面容 ID 锁 (features.md X37): whether the pages are covered now. The card, syncing and
+    /// recording go on underneath (CLAUDE.md rule 3).
+    var lockState = AppLockState(enabled: false)
+    /// 面容 ID is being asked for: the lock page's button waits.
+    private(set) var unlocking = false
+
+    /// Spotlight (features.md X36): nil while 设置 → 在系统搜索中显示 is off.
+    @ObservationIgnored private var spotlight: SpotlightIndexer?
+    @ObservationIgnored private var spotlightObservation: LibraryObservation?
+    @ObservationIgnored private var spotlightTask: Task<Void, Never>?
 
     @ObservationIgnored private let log = Logger(subsystem: "revive", category: "App")
     /// Kept alive for as long as the Bluetooth stack (features.md X8).
@@ -161,10 +248,198 @@ final class AppEnvironment {
             ownService: assistantConfig.current() != nil)
         if let library {
             let processor = AutoProcessor(library: library, preferences: preferences,
-                                          transcriberSource: { [unowned self] in self.automaticTranscriber(library: library) },
-                                          assistant: assistantConfig, diagnostics: diagnostics)
+                                          transcriberSource: { [unowned self] in await self.automaticTranscriber(library: library) },
+                                          assistant: assistantConfig,
+                                          summaryWay: { [unowned self] in await self.automaticSummaryWay(library: library) },
+                                          diagnostics: diagnostics, templates: summaryTemplates)
             processor.start()
             autoProcessor = processor
+        }
+        // The 设置 line under 录完自动整理 reads the sign-in from here (`autoProcessPlan`).
+        Task { await refreshAccount() }
+        startICloudSync()
+        startSpotlight()
+        lockState = AppLockState(enabled: preferences.appLockEnabled)
+    }
+
+    // MARK: 面容 ID 锁 (features.md X37)
+
+    func appLeft() { lockState.left(at: Date()) }
+
+    func appReturned() {
+        lockState.returned(at: Date(), enabled: preferences.appLockEnabled, grace: preferences.appLockGrace)
+        if lockState.isLocked { Task { await unlockApp() } }
+    }
+
+    /// Asks for 面容 ID (or the passcode); the pages open once verified. One request at a time.
+    func unlockApp() async {
+        guard lockState.isLocked, !unlocking else { return }
+        unlocking = true
+        defer { unlocking = false }
+        if await DeviceOwnerCheck.verify(reason: "解锁闻笺，查看录音") { lockState.unlock() }
+    }
+
+    /// 设置 → 面容 ID 锁. Both ways ask for the owner first, so someone holding an unlocked phone
+    /// cannot turn it off. Spotlight follows: names only while the lock is on.
+    func setAppLock(_ on: Bool) async {
+        guard on != preferences.appLockEnabled else { return }
+        let reason = on ? "打开面容 ID 锁" : "关闭面容 ID 锁"
+        guard await DeviceOwnerCheck.verify(reason: reason) else { return }
+        preferences.appLockEnabled = on
+        if !on { lockState.turnedOff() }
+        if preferences.spotlightEnabled { refreshSpotlight() }
+    }
+
+    // MARK: Spotlight (features.md X36)
+
+    /// Keeps the system index in step with the library while 在系统搜索中显示 is on: a moment
+    /// after each change, only what changed is written again.
+    func startSpotlight() {
+        guard preferences.spotlightEnabled, spotlight == nil, let library, !LaunchOptions.demoLibrary else { return }
+        let state = library.store.root.appendingPathComponent("spotlight.json")
+        spotlight = SpotlightIndexer(stateURL: state)
+        spotlightObservation = library.observeRecordingList(onError: { _ in }, onChange: { [weak self] _ in
+            self?.refreshSpotlight()
+        })
+    }
+
+    func refreshSpotlight() {
+        guard let spotlight, let library else { return }
+        let previous = spotlightTask
+        previous?.cancel()
+        spotlightTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            // One update at a time: the one before finishes first.
+            await previous?.value
+            let titlesOnly = self?.preferences.appLockEnabled ?? true
+            let result = await Task.detached { () -> Error? in
+                do {
+                    let snapshot = try library.snapshotForSync()
+                    let feed = SpotlightFeed.recordings(snapshot.recordings, transcripts: snapshot.transcripts,
+                                                        summaries: snapshot.summaries, titlesOnly: titlesOnly)
+                    try await spotlight.update(feed)
+                    return nil
+                } catch {
+                    return error
+                }
+            }.value
+            if let result { self?.diagnostics.add("spotlight", "update failed: \(result)") }
+        }
+    }
+
+    /// 设置 → 在系统搜索中显示. Off empties the index.
+    func setSpotlight(_ on: Bool) {
+        preferences.spotlightEnabled = on
+        if on {
+            startSpotlight()
+            refreshSpotlight()
+            return
+        }
+        spotlightObservation?.cancel()
+        spotlightObservation = nil
+        let running = spotlightTask
+        running?.cancel()
+        spotlightTask = nil
+        let indexer = spotlight ?? library.map { SpotlightIndexer(stateURL: $0.store.root.appendingPathComponent("spotlight.json")) }
+        spotlight = nil
+        guard let indexer else { return }
+        Task { [weak self] in
+            // An update already writing finishes first, so nothing is added back after clearing.
+            await running?.value
+            do {
+                try await indexer.removeAll()
+            } catch {
+                self?.diagnostics.add("spotlight", "clear failed: \(error)")
+            }
+        }
+    }
+
+    // MARK: iCloud sync (features.md X31, ADR-017)
+
+    /// Starts iCloud sync when 设置 has it on. Never in the way of the card: a failure here only
+    /// leaves sync off and says why.
+    func startICloudSync() {
+        guard preferences.iCloudSyncEnabled, iCloud == nil, let library else { return }
+        do {
+            let state = try CloudState(path: library.store.root.appendingPathComponent("cloud.sqlite").path)
+            let audioKey = Preferences.iCloudAudioKey
+            let cloud = ICloudLibrary(sync: LibraryCloudSync(library: library, state: state), settings: {
+                CloudSyncSettings(enabled: true, uploadsAudio: UserDefaults.standard.object(forKey: audioKey) as? Bool ?? true)
+            })
+            iCloud = cloud
+            // Off the main actor: the first pass reads the whole library.
+            Task.detached { [weak self] in
+                do {
+                    try cloud.start()
+                } catch {
+                    await self?.iCloudFailed("start", error)
+                }
+            }
+            // Pushes from iCloud wake the app to fetch what another device sent (CKSyncEngine).
+            UIApplication.shared.registerForRemoteNotifications()
+            // Library changes go up a moment later, gathered.
+            iCloudObservation = library.observeRecordingList(onError: { _ in }, onChange: { [weak self] _ in
+                self?.queueICloudChanges()
+            })
+            iCloudStatus = nil
+        } catch {
+            diagnostics.add("icloud", "start failed: \(error)")
+            iCloudStatus = "iCloud 同步没能启动：\(error.localizedDescription)"
+        }
+    }
+
+    private func queueICloudChanges() {
+        iCloudQueueTask?.cancel()
+        iCloudQueueTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled, let cloud = self?.iCloud else { return }
+            await Task.detached {
+                do {
+                    try cloud.queueLocalChanges()
+                } catch {
+                    await self?.iCloudFailed("queue", error)
+                }
+            }.value
+        }
+    }
+
+    private func iCloudFailed(_ step: String, _ error: Error) {
+        diagnostics.add("icloud", "\(step) failed: \(error)")
+        iCloudStatus = "iCloud 同步出错：\(error.localizedDescription)"
+    }
+
+    func setICloudSync(_ on: Bool) {
+        preferences.iCloudSyncEnabled = on
+        if on { startICloudSync() }
+    }
+
+    func syncICloudNow() async {
+        guard let iCloud else { return }
+        do {
+            try await iCloud.syncNow()
+            iCloudStatus = "已同步 \(Date().formatted(date: .omitted, time: .shortened))"
+        } catch {
+            diagnostics.add("icloud", "sync failed: \(error)")
+            iCloudStatus = "同步没有完成：\(error.localizedDescription)"
+        }
+    }
+
+    /// Turns sync off. The library keeps every recording; with `deleteFromICloud` the copies in
+    /// iCloud go too.
+    func stopICloudSync(deleteFromICloud: Bool) async {
+        preferences.iCloudSyncEnabled = false
+        iCloudObservation?.cancel()
+        iCloudObservation = nil
+        iCloudQueueTask?.cancel()
+        guard let cloud = iCloud else { return }
+        iCloud = nil
+        do {
+            try await cloud.stop(deleteFromICloud: deleteFromICloud)
+            iCloudStatus = nil
+        } catch {
+            diagnostics.add("icloud", "stop failed: \(error)")
+            iCloudStatus = deleteFromICloud ? "已关闭，但 iCloud 里的副本没能删掉：\(error.localizedDescription)" : nil
         }
     }
 
@@ -257,4 +532,14 @@ enum AccountService {
               url.scheme == "https", url.host != nil else { return nil }
         return AccountSession(client: AccountClient(baseURL: url), store: KeychainSessionStore())
     }
+}
+
+/// What 录完自动整理 would do with a new recording now, for the 设置 line under its switch (#153).
+struct AutoProcessPlan {
+    var text = ""
+    /// The phone is the 默认转写方式 and speech recognition was not allowed: 「去设置」 shows.
+    var needsSpeechPermission = false
+    /// The account would be used and 录完自动整理 was not agreed to for this sign-in: a button to
+    /// agree shows (§7.3b).
+    var needsAccountConsent = false
 }

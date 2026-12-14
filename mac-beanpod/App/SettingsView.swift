@@ -1,3 +1,4 @@
+import AppLock
 import Glossary
 import SwiftUI
 import UniformTypeIdentifiers
@@ -5,7 +6,7 @@ import UniformTypeIdentifiers
 /// 设置窗口。分成五个页签，每页一屏放完：以前是一条很长的表单，找一个选项要滚半天，
 /// 而且把「llama-server」这种只有开发者认识的词直接摆在用户面前。
 struct SettingsView: View {
-    enum Pane: String { case general, dictation, models, vocabulary, connect }
+    enum Pane: String { case general, dictation, models, vocabulary, templates, connect }
 
     @Environment(BeanStore.self) private var store
     @AppStorage("settingsPane") private var pane = Pane.general
@@ -16,6 +17,7 @@ struct SettingsView: View {
             Tab("语音输入", systemImage: "mic", value: Pane.dictation) { DictationPane() }
             Tab("模型", systemImage: "cpu", value: Pane.models) { ModelsPane() }
             Tab("词库", systemImage: "character.book.closed", value: Pane.vocabulary) { VocabularyPane() }
+            Tab("模板", systemImage: "list.bullet.rectangle", value: Pane.templates) { SummaryTemplatesPane() }
             Tab("连接", systemImage: "link", value: Pane.connect) { ConnectPane() }
         }
         .preferredColorScheme(store.settings.appearance.scheme)
@@ -44,7 +46,7 @@ extension SettingsView {
 
 /// 一页设置的外框：固定宽度，高度跟着内容走，窗口会自己变高变矮。
 /// 每个页签的外框：窗口高度跟着内容走，但不超过屏幕；内容更高时在里面滚动（模型页就比一屏高）。
-private struct PaneFrame<Content: View>: View {
+struct PaneFrame<Content: View>: View {
     @ViewBuilder var content: Content
     @State private var contentHeight: CGFloat = 0
 
@@ -186,6 +188,8 @@ private struct GeneralPane: View {
                 }
             }
 
+            AppLockGroup()
+
             SettingsGroup(String(localized: "视频素材")) {
                 VideoKeepSettings().padding(.vertical, 6)
             }
@@ -194,6 +198,10 @@ private struct GeneralPane: View {
                 SettingRow(icon: "captions.bubble", title: String(localized: "边录边出字"), detail: String(localized: "录音时在舞台上实时显示文字。")) {
                     Toggle("边录边出字", isOn: $settings.liveTranscribe).labelsHidden().toggleStyle(.switch)
                 }
+                SettingRow(icon: "list.bullet.rectangle", title: String(localized: "边录边总结"), detail: String(localized: "边录边出字时，每隔约 3 分钟用云端分析模型更新「到目前为止」的要点，只在录音舞台上显示；录完的纪要照常从整段文字稿整理。没有云端模型或断网时不出要点，录音不受影响。")) {
+                    Toggle("边录边总结", isOn: $settings.livePoints).labelsHidden().toggleStyle(.switch)
+                }
+                SpeakerSettingsRows(enabled: $settings.autoSpeakers)
                 SettingRow(icon: "doc.on.clipboard", title: String(localized: "识别剪贴板里的视频链接"), detail: String(localized: "复制了抖音、B 站、YouTube 这些链接，切回闻笺时提示一键导入。只看链接，不存剪贴板内容。")) {
                     Toggle("识别剪贴板里的视频链接", isOn: $settings.watchClipboard).labelsHidden().toggleStyle(.switch)
                 }
@@ -1093,6 +1101,16 @@ private struct ConnectPane: View {
 
     var body: some View {
         PaneFrame {
+            ICloudSyncGroup()
+
+            SettingsGroup(String(localized: "系统搜索"), footer: String(localized: "索引只在这台 Mac 上；关掉后立刻清空。")) {
+                SettingRow(icon: "magnifyingglass", title: String(localized: "在系统搜索中显示"),
+                           detail: String(localized: "用聚焦搜索能搜到录音的名称、纪要和文字稿，点结果打开那条录音，搜到的是文字稿时从那一句开始播放。")) {
+                    Toggle("在系统搜索中显示", isOn: Binding(get: { store.spotlight.enabled }, set: { store.spotlight.setEnabled($0) }))
+                        .labelsHidden().toggleStyle(.switch)
+                }
+            }
+
             SettingsGroup(String(localized: "AI 助手"), footer: String(localized: "连上之后，在它们那边就能直接查你的录音、纪要和待办，也能把文字和音频存进闻笺。")) {
                 SettingRow(icon: "link", title: "Claude、Codex、OpenClaw、Grok Bot",
                            detail: connector.connectedCount > 0 ? String(localized: "已经连上 \(connector.connectedCount) 个。") : String(localized: "还没有连上任何一个。")) {
@@ -1142,6 +1160,29 @@ private struct LoginsGroup: View {
             ForEach(list, id: \.self) { platform in
                 SettingRow(icon: "person.crop.circle.badge.checkmark", title: platform) {
                     Button("退出登录") { store.forgetLogin(platform); refresh += 1 }
+                }
+            }
+        }
+    }
+}
+
+/// 通用 → 隐私: 触控 ID 锁 (features.md X37).
+private struct AppLockGroup: View {
+    @Environment(BeanStore.self) private var store
+
+    var body: some View {
+        @Bindable var lock = store.lock
+        SettingsGroup(String(localized: "隐私"), footer: String(localized: "打开后，打开闻笺和离开一段时间再回来时要验证。录音、录音卡和同步照常进行。锁打开时，聚焦搜索里只显示录音名称。")) {
+            SettingRow(icon: "lock", title: String(localized: "锁住闻笺"), detail: DeviceOwnerCheck.unlockTitle) {
+                Toggle("锁住闻笺", isOn: Binding(get: { lock.enabled }, set: { lock.setEnabled($0) }))
+                    .labelsHidden().toggleStyle(.switch)
+            }
+            if lock.enabled {
+                SettingRow(icon: "timer", title: String(localized: "离开多久后要验证")) {
+                    Picker("离开多久后要验证", selection: $lock.grace) {
+                        ForEach(AppLockGrace.allCases) { Text($0.title).tag($0) }
+                    }
+                    .labelsHidden().fixedSize()
                 }
             }
         }

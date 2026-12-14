@@ -350,7 +350,7 @@ nonisolated struct LinkJob: Identifiable, Equatable {
 
 /// 纪要的一栏。长会议的一栏可以再分子主题、子主题下再分细分要点，最多三级（栏目 → 子主题 → 细分要点）。
 /// 和闻笺 iPhone 版的 SummarySection（app/ReviveKit/Sources/Library/Records.swift）同一套规则。
-nonisolated struct NoteSection: Codable, Equatable, Identifiable {
+nonisolated struct NoteSection: Codable, Equatable, Identifiable, Sendable {
     /// 最多几级（算上栏目本身）。模型回答里更深的层级并进第三级（`limited`），存下来的数据里更深的不读。
     static let maxDepth = 3
 
@@ -453,6 +453,9 @@ nonisolated struct Recording: Identifiable, Equatable, Codable {
     var summary: String?
     var sections: [NoteSection] = []
     var outline: [OutlineItem] = []
+    /// 章节速览（Chapters.swift）和它们是照哪一版文字稿分的。
+    var chapters: [Chapter] = []
+    var chaptersFor: String?
 
     var hasSpokenContent: Bool { !(transcript ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
@@ -602,7 +605,7 @@ nonisolated struct Recording: Identifiable, Equatable, Codable {
 
     private enum CodingKeys: String, CodingKey {
         case id, systemSpeechDraft, size, date, duration, title, titleEdited, tagsEdited, downloaded, onDevice, transcript, segments, transcribedBy, speakers, rewrites
-        case scene, sceneLocked, summary, sections, outline, todos, tags, people, analyzedBy, starred, origin, source, cardRecording, project, translation, textOnly, marks, videos, typedInto, studyMode, study
+        case scene, sceneLocked, summary, sections, outline, todos, tags, people, analyzedBy, starred, origin, source, cardRecording, project, translation, textOnly, marks, videos, typedInto, studyMode, study, chapters, chaptersFor
         case reviewFlags, transcriptGeneration, summaryId
     }
 
@@ -645,6 +648,8 @@ nonisolated struct Recording: Identifiable, Equatable, Codable {
         typedInto = try? c.decodeIfPresent(String.self, forKey: .typedInto)
         studyMode = (try? c.decodeIfPresent(Bool.self, forKey: .studyMode)) ?? false
         study = try? c.decodeIfPresent(Study.self, forKey: .study)
+        chapters = (try? c.decodeIfPresent([Chapter].self, forKey: .chapters)) ?? []
+        chaptersFor = try? c.decodeIfPresent(String.self, forKey: .chaptersFor)
         reviewFlags = (try? c.decodeIfPresent([ReviewFlag].self, forKey: .reviewFlags)) ?? []
         transcriptGeneration = (try? c.decodeIfPresent(Int.self, forKey: .transcriptGeneration)) ?? 0
         // Older records have a summary but no id: give it one, so its names can be checked.

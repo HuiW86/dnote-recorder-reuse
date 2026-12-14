@@ -6,6 +6,10 @@ import SwiftUI
 /// its own status card and controls.
 struct RecordingStage: View {
     @Bindable var model: HomeModel
+    /// 「记一笔」 (features.md I1).
+    @State private var showsNote = false
+    /// When 记一笔 was tapped: the note goes there, not where 保存 was.
+    @State private var noteAt = Date()
     let close: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -40,6 +44,11 @@ struct RecordingStage: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 32)
                     .padding(.top, 16)
+                StageNoteButton(count: model.noteCount, disabled: false) {
+                    noteAt = Date()
+                    showsNote = true
+                }
+                    .padding(.top, 20)
                 Spacer(minLength: 16)
                 HStack(spacing: 36) {
                     markControl(disabled: paused)
@@ -57,6 +66,9 @@ struct RecordingStage: View {
         .motion(Motion.standard, value: paused)
         .motion(Motion.tap, value: model.pendingCommand)
         .toast($model.toast)
+        .sheet(isPresented: $showsNote) {
+            NoteComposer { text, photo in model.addNote(text: text, photo: photo, at: noteAt) }
+        }
         .preferredColorScheme(.dark)
     }
 

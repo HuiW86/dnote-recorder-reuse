@@ -7,6 +7,12 @@ import UniformTypeIdentifiers
 /// Navigation targets from home (product-spec.md §2.3). Pages pass ids only.
 enum Route: Hashable {
     case recording(UUID)
+    /// Opened on 文字稿 at a time: a Spotlight passage (features.md X36).
+    case recordingAt(UUID, Int)
+    /// Opened on 文字稿 and playing from that line: a cited sentence of 全库问答 (features.md X32).
+    case recordingPlayAt(UUID, Int)
+    /// A recording opened by 「整理最新一条」 (features.md X24), which transcribes and summarizes it.
+    case recordingOrganize(UUID)
     case device(UUID)
     case settings, about, privacy, permissions
     /// The detail page opened on its 纪要 pane (a todo on 总览, a summary on 知识库).
@@ -17,10 +23,18 @@ enum Route: Hashable {
     case assistant
     /// 设置 → 术语与人名 (X23; was 纠错词库, #75).
     case corrections
+    /// 设置 → 我的模板 (features.md X26).
+    case summaryTemplates
+    /// 设置 → iCloud 同步 (features.md X31).
+    case iCloudSync
+    /// 设置 → 说话人管理 (features.md X38).
+    case voiceprints
     /// 设置 → 账号 (features.md K1), only when the build names a server.
     case account
     /// 知识库 → 标签, and one tag's recordings (features.md D1c).
     case tags
+    /// 每周回顾 from 总览 (features.md X34).
+    case weeklyReview
     case tag(String)
     /// P02 → P03 from home: "重新搜索" after `unknownCard`; "重新配对" goes to P03 directly.
     case connectGuide, pairing

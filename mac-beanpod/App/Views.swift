@@ -1556,7 +1556,7 @@ struct RecordingDetail: View {
                                 case .mindMap: MeetingMapPane(recording: recording, gate: outgoing)
                                 case .transcript:
                                     TranscriptView(recording: recording, openReview: { reviewItem = ReviewItemRef(id: $0) },
-                                                   openReviewList: { reviewRequest = ReviewRequest() })
+                                                   openReviewList: { reviewRequest = ReviewRequest() }, gate: outgoing)
                                 case .rewrite: RewriteView(recording: recording, gate: outgoing)
                                 }
                             }
@@ -1645,6 +1645,7 @@ struct RecordingDetail: View {
                                 Label { Text(s.name) } icon: { s.icon }
                             }
                         }
+                        if recording.downloaded { SummaryTemplateMenuItems(recording: recording) }
                     } label: {
                         Label {
                             Text(recording.scene?.name ?? String(localized: "未分类"))
@@ -1704,6 +1705,7 @@ struct RecordingDetail: View {
                     case .transcript:
                         MeetingDocumentMenu(label: String(localized: "导出文字稿"), title: recording.displayTitle + " - " + String(localized: "文字稿"),
                                             text: { store.recording(id)?.transcriptExportBody ?? "" }, gate: { outgoing(.export, $0) })
+                        SubtitleMenu(recording: recording, gate: { outgoing(.export, $0) })
                     case .rewrite:
                         Menu("导出改写") {
                             ForEach(recording.rewrites) { item in
@@ -2236,6 +2238,7 @@ struct NotesView: View {
     /// Marks open review items (X23); a mark is a link the detail page opens.
     @Environment(\.reviewHighlighter) private var highlight
     let recording: Recording
+    @State private var showsHandoff = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -2254,18 +2257,24 @@ struct NotesView: View {
     }
 
     private var normal: some View {
+        normalContent.sheet(isPresented: $showsHandoff) { TodoHandoffMacSheet(recording: recording) }
+    }
+
+    private var normalContent: some View {
         VStack(alignment: .leading, spacing: 20) {
             if let summary = recording.summary {
                 Card(title: String(localized: "摘要"), icon: "text.alignleft") {
                     Text(highlight(summary, .field("summary"), rendered: MarkdownView.inline(summary))).font(.system(size: 14)).foregroundStyle(Theme.warm700).textSelection(.enabled).lineSpacing(5)
                 }
             }
+            ChaptersCard(recording: recording)
             // 多级纪要：栏目 → 子主题 → 细分要点，子主题可以收起（AnalysisLive.swift）
             ForEach(Array(recording.sections.enumerated()), id: \.offset) { i, section in
                 NoteSectionCard(section: section, path: "sections[\(i)]")
             }
             if !recording.todos.isEmpty {
                 Card(title: String(localized: "待办"), icon: "checkmark.square.fill") {
+                    handoffButton
                     ForEach(Array(recording.todos.enumerated()), id: \.element.id) { n, todo in
                         Toggle(isOn: Binding(get: { todo.done }, set: { _ in store.toggleTodo(recording.id, todo.id) })) {
                             Text(highlight(todo.text, .field("todos[\(n)]"), rendered: MarkdownView.inline(SummaryMarkup.todoMarkdown(todo.text))))
@@ -2279,6 +2288,8 @@ struct NotesView: View {
                     }
                 }
             }
+            // Dates can be in the summary or sections of notes without to-dos.
+            if recording.todos.isEmpty, !MacHandoffItem.items(for: recording).isEmpty { handoffButton }
             if !recording.tags.isEmpty || !recording.people.isEmpty {
                 // 人物和标签多的时候一行放不下：换行排，不能挤在一行里把字压成竖排（issue #2）
                 FlowLayout(spacing: 6) {
@@ -2312,6 +2323,12 @@ struct NotesView: View {
         }
     }
 
+    /// 闻笺 X28 on the Mac (#237): to-dos to Reminders, dated lines to Calendar.
+    private var handoffButton: some View {
+        Button("加到提醒事项和日历…", systemImage: "calendar.badge.plus") { showsHandoff = true }
+            .buttonStyle(.plain).foregroundStyle(Theme.accent).font(.callout)
+    }
+
     private func chip(_ text: String, _ icon: String, review: Bool = false) -> some View {
         Text(icon == "number" ? "# " + text.trimmingCharacters(in: CharacterSet(charactersIn: "# ")) : text)
             .font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.warm700)
@@ -2339,6 +2356,8 @@ struct TranscriptView: View {
     var openReview: (UUID) -> Void = { _ in }
     /// Opens the review list, with the automatic changes and their 「撤销」.
     var openReviewList: () -> Void = {}
+    /// 外发软关卡 (X23) for 「分享这一段」's picture and copied text.
+    var gate: (OutgoingKind, @escaping () -> Void) -> Void = { $1() }
     /// 「检查术语」 is running for this recording.
     @State private var checkingTerms = false
     @State private var showClean = true
@@ -2360,6 +2379,7 @@ struct TranscriptView: View {
     /// Whether the transcript is in another language than the translation target. Scanning the whole
     /// transcript is costly, so it is worked out when the text or target changes, not on every playhead tick.
     @State private var foreign = false
+    @State private var clipStart: ClipStart?
 
     enum Shown: String, CaseIterable {
         case original = "原文", both = "双语", translated = "译文"
@@ -2414,6 +2434,12 @@ struct TranscriptView: View {
                 if let t = translated(0) { translationLine(t, solo: view == .translated) }
             }
             termTools
+            let stats = recording.speakerStats
+            if !stats.isEmpty {
+                Text(String(localized: "发言统计：") + stats.map { "\($0.name) \($0.durationText)（\($0.percent)%）" }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(Theme.warm500)
+                    .help("按每句开始到下一句开始估算")
+            }
             if canListen { listenBar }
             let index = TranscriptIndex(starts: recording.segments.map(\.start), marks: recording.marks)
             let current = mine ? index.current(at: store.playhead) : nil
@@ -2437,6 +2463,7 @@ struct TranscriptView: View {
         .task(id: ForeignKey(transcript: recording.transcript, target: store.settings.translateTo, translated: recording.translation?.language)) {
             foreign = store.needsTranslation(recording)
         }
+        .clipSharing(recording, clean: showClean, start: $clipStart, gate: gate)
         .alert("给这位说话人起个名字", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("名字", text: $newName)
             Button("好") { if let r = renaming { store.renameSpeaker(recording.id, r, to: newName) }; renaming = nil }
@@ -2737,6 +2764,7 @@ struct TranscriptView: View {
                 .contentShape(.rect)
                 .onTapGesture { if canListen, !editing { listen(index) } }
                 .accessibilityAction(named: "从这句播") { if canListen { listen(index) } }
+                .accessibilityAction(named: "分享这一段…") { if canListen { clipStart = ClipStart(index: index) } }
                 if looping {
                     Label("第 \(store.loopCount) 遍", systemImage: "repeat").labelStyle(.titleAndIcon)
                         .font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(Theme.accent)
@@ -2776,6 +2804,8 @@ struct TranscriptView: View {
             if canListen {
                 Button("这句再听一遍") { store.playSpan(recording.id, span(index), loop: false) }
                 Button("循环这一句") { loopOn = true; store.playSpan(recording.id, span(index), loop: true) }
+                Divider()
+                Button("分享这一段…") { clipStart = ClipStart(index: index) }
             }
         }
     }

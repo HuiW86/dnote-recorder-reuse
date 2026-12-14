@@ -27,6 +27,18 @@ struct LibraryAskerTests {
         #expect(huge.used == 1 && huge.text.count == LibraryAsker.maxMaterial)  // one is always sent, cut
     }
 
+    /// X32: passages say where they come from, a sentence with its time, summary points as such.
+    @Test func passageMaterialSaysWhereEachPassageIsFrom() {
+        let id = UUID()
+        let text = LibraryAsker.passageMaterial([
+            LibraryPassage(recordingId: id, label: "周会", date: "11月1日 09:00", startMs: 192_000, text: "周三上线。"),
+            LibraryPassage(recordingId: id, label: "周会", date: "11月1日 09:00", startMs: nil, text: "定了上线时间"),
+        ])
+        #expect(text.used == 2)
+        #expect(text.text == "[1] 周会（11月1日 09:00 · 03:12 原话）\n周三上线。\n\n[2] 周会（11月1日 09:00 · 纪要）\n定了上线时间")
+        #expect(LibraryPassage.clock(3_723_000) == "1:02:03")
+    }
+
     @Test func answersWithItsCitationsAndSendsOnlySummaries() async throws {
         let log = RequestLog()
         let base = StubURLProtocol.register { request, body in
