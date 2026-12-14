@@ -16,6 +16,8 @@ import Library
 public final class LibraryCloudSync: Sendable {
     public let library: RecordingLibrary
     public let state: CloudState
+    let audioFetches = AudioFetches()
+    let audioAttach = AudioAttachLock()
 
     public init(library: RecordingLibrary, state: CloudState) {
         self.library = library
@@ -437,16 +439,18 @@ public final class LibraryCloudSync: Sendable {
     /// against its sha256. Returns how many got it; `file` is left where it was.
     @discardableResult
     public func attachDownloadedAudio(sha256: String, format: String, file: URL) throws -> Int {
+        try audioAttach.withLock { try attachLocked(sha256: sha256, format: format, file: file) }
+    }
+
+    /// `attachDownloadedAudio` with `audioAttach` held. A copy not moved into the store is removed.
+    func attachLocked(sha256: String, format: String, file: URL) throws -> Int {
         var attached = 0
         for r in try library.recordings() where r.isAudioPending && r.audioSha256 == sha256 {
             let copy = FileManager.default.temporaryDirectory
                 .appendingPathComponent("cloud-\(UUID().uuidString)").appendingPathExtension(format)
+            defer { try? FileManager.default.removeItem(at: copy) }
             try FileManager.default.copyItem(at: file, to: copy)
-            if try library.attachAudio(recordingId: r.id, file: copy) {
-                attached += 1
-            } else {
-                try? FileManager.default.removeItem(at: copy)
-            }
+            if try library.attachAudio(recordingId: r.id, file: copy) { attached += 1 }
         }
         return attached
     }

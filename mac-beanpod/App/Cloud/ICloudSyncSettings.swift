@@ -6,6 +6,7 @@ struct ICloudSyncGroup: View {
     @Environment(BeanStore.self) private var store
     @State private var confirmingOn = false
     @State private var confirmingOff = false
+    @State private var showingDownloads = false
 
     var body: some View {
         @Bindable var cloud = store.cloud
@@ -29,8 +30,20 @@ struct ICloudSyncGroup: View {
                     }
                     .disabled(cloud.syncing)
                 }
+                let downloads = cloud.audioDownloads
+                if !downloads.items.isEmpty || !downloads.finished.isEmpty || downloads.isBusy {
+                    SettingRow(icon: "icloud.and.arrow.down", title: String(localized: "另一台设备的录音"),
+                               detail: downloads.items.isEmpty
+                                   ? String(localized: "音频都下载好了，在录音库里。")
+                                   : String(localized: "\(downloads.items.count) 条只同步了文字，下载音频后才能在这台 Mac 上播放。")) {
+                        Button(downloads.isBusy ? String(localized: "正在下载…") : String(localized: "查看")) {
+                            showingDownloads = true
+                        }
+                    }
+                }
             }
         }
+        .sheet(isPresented: $showingDownloads) { MirrorAudioDownloadsSheet() }
         .confirmationDialog("打开 iCloud 同步？", isPresented: $confirmingOn, titleVisibility: .visible) {
             Button("打开") { cloud.setEnabled(true) }
             Button("取消", role: .cancel) {}
