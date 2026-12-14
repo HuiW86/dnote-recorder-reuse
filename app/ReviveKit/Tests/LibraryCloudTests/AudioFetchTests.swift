@@ -281,3 +281,104 @@ struct AudioFetchTests {
         _ = (a, b)
     }
 }
+
+/// A fake iCloud whose first download waits until `release()`; later ones answer at once.
+private final class GatedICloud: CloudAudioSource, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _calls = 0
+    private var gate: CheckedContinuation<Void, Never>?
+    private var released = false
+    private var _files: [URL] = []
+    let bytes: String
+
+    init(bytes: String) { self.bytes = bytes }
+
+    var calls: Int { lock.withLock { _calls } }
+    var files: [URL] { lock.withLock { _files } }
+
+    func release() {
+        let waiting = lock.withLock { () -> CheckedContinuation<Void, Never>? in
+            released = true
+            defer { gate = nil }
+            return gate
+        }
+        waiting?.resume()
+    }
+
+    func downloadAudio(sha256: String) async throws -> CloudAudioDownload {
+        let first = lock.withLock { () -> Bool in _calls += 1; return _calls == 1 }
+        if first {
+            await withCheckedContinuation { c in
+                let now = lock.withLock { () -> Bool in
+                    if released { return true }
+                    gate = c
+                    return false
+                }
+                if now { c.resume() }
+            }
+        }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("gk-\(UUID().uuidString)")
+        try Data(bytes.utf8).write(to: file)
+        lock.withLock { _files.append(file) }
+        return CloudAudioDownload(file: file, format: "m4a", isTemporary: true)
+    }
+}
+
+/// Moves on when sync stops or the account changes, like ICloudLibrary's generation.
+private final class Generation: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _value = 0
+    var value: Int { lock.withLock { _value } }
+    func bump() { lock.withLock { _value += 1 } }
+}
+
+struct AudioFetchSessionTests {
+    /// Waits up to about 2.5 s until `cloud` has been asked `n` times; true when it was.
+    private func waitForCalls(_ cloud: GatedICloud, _ n: Int) async throws -> Bool {
+        for _ in 0..<500 where cloud.calls < n { try await Task.sleep(for: .milliseconds(5)) }
+        return cloud.calls >= n
+    }
+
+    /// A hangs in its download; sync goes off and on again (or the account changes); B asks for
+    /// the same bytes in the new session; A comes back late.
+    private func lateOldDownload(sameSession: Bool) async throws -> (a: AudioFetchResult, b: AudioFetchResult,
+                                                                    calls: Int, mac: Device, id: UUID, cloud: GatedICloud) {
+        let (_, mac, id) = try waitingPair()
+        let sync = mac.sync
+        let cloud = GatedICloud(bytes: "meeting audio")
+        let generation = Generation()
+        let a = Task { await sync.fetchAudio(recordingId: id, from: cloud, session: 0,
+                                             allowed: { generation.value == 0 }) }
+        let aStarted = try await waitForCalls(cloud, 1)
+        if !sameSession { generation.bump() }
+        let session = generation.value
+        let b = Task { await sync.fetchAudio(recordingId: id, from: cloud, session: session,
+                                             allowed: { generation.value == session }) }
+        // B gets its own download, or (same session) joins A's. Either way A is let go below,
+        // so a wrong join cannot hang the test.
+        _ = try await waitForCalls(cloud, 2)
+        cloud.release()
+        let (ra, rb) = (await a.value, await b.value)
+        #expect(aStarted)
+        return (ra, rb, cloud.calls, mac, id, cloud)
+    }
+
+    @Test func askAfterSyncWasTurnedOffAndOnIsNotTheOldDownload() async throws {
+        let r = try await lateOldDownload(sameSession: false)
+        #expect(r.b == .stored)
+        #expect(r.calls == 2)
+        // A came back late: it wrote nothing and left B's file alone.
+        #expect(r.a == .syncOff)
+        #expect(r.mac.storedFiles() == ["\(r.id.uuidString).m4a"])
+        let row = try #require(try r.mac.library.recording(id: r.id))
+        #expect(try Data(contentsOf: r.mac.library.store.url(forAudioPath: row.audioPath)) == Data("meeting audio".utf8))
+        #expect(r.cloud.files.allSatisfy { !exists($0) })
+    }
+
+    @Test func sameSessionStillSharesOneDownload() async throws {
+        let r = try await lateOldDownload(sameSession: true)
+        #expect(r.a == .stored && r.b == .stored)
+        #expect(r.calls == 1)
+        #expect(r.mac.storedFiles() == ["\(r.id.uuidString).m4a"])
+    }
+}

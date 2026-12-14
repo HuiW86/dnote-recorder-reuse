@@ -88,11 +88,13 @@ extension LibraryCloudSync {
     /// - `allowed` is asked before downloading and again right before anything is written; when
     ///   it says no (sync turned off, another iCloud account) nothing is written and the result is
     ///   `syncOff`.
-    /// - Two calls for the same bytes at once share one download.
+    /// - Two calls for the same bytes at once share one download, only within one `session`.
+    ///   The caller moves `session` on when sync stops or the iCloud account changes, so an ask
+    ///   in the new session never waits for, or takes the result of, a download from the old one.
     /// - The bytes are checked against the sha256 before anything is stored; a recording that
     ///   already has its file is never written over.
     /// - Temporary copies are removed whatever the outcome.
-    public func fetchAudio(recordingId: UUID, from source: any CloudAudioSource,
+    public func fetchAudio(recordingId: UUID, from source: any CloudAudioSource, session: Int = 0,
                            allowed: @escaping @Sendable () -> Bool) async -> AudioFetchResult {
         let sha: String
         do {
@@ -104,7 +106,7 @@ extension LibraryCloudSync {
             return .failed(String(describing: error))
         }
         guard allowed() else { return .syncOff }
-        let shared = audioFetches.task(for: sha) {
+        let shared = audioFetches.task(for: sha, session: session) {
             await self.downloadAndAttach(sha256: sha, from: source, allowed: allowed)
         }
         let outcome = await shared.value
@@ -165,27 +167,37 @@ extension LibraryCloudSync {
     }
 }
 
-/// Downloads in progress, by sha256: a second ask for the same bytes waits for the first.
+/// Downloads in progress, by session and sha256: a second ask for the same bytes in the same
+/// session waits for the first.
 final class AudioFetches: @unchecked Sendable {
-    private let lock = NSLock()
-    private var running: [String: Task<AudioFetchResult, Never>] = [:]
+    private struct Key: Hashable {
+        var session: Int
+        var sha256: String
+    }
 
-    func task(for sha256: String, _ start: @escaping @Sendable () async -> AudioFetchResult) -> Task<AudioFetchResult, Never> {
+    private let lock = NSLock()
+    private var running: [Key: (id: UUID, task: Task<AudioFetchResult, Never>)] = [:]
+
+    func task(for sha256: String, session: Int,
+              _ start: @escaping @Sendable () async -> AudioFetchResult) -> Task<AudioFetchResult, Never> {
+        let key = Key(session: session, sha256: sha256)
         lock.lock()
         defer { lock.unlock() }
-        if let task = running[sha256] { return task }
+        if let entry = running[key] { return entry.task }
+        let id = UUID()
         let task = Task<AudioFetchResult, Never> {
             let result = await start()
-            self.finish(sha256)
+            self.finish(key, id: id)
             return result
         }
-        running[sha256] = task
+        running[key] = (id, task)
         return task
     }
 
-    private func finish(_ sha256: String) {
+    /// Removes only this download's own entry, never a later one under the same key.
+    private func finish(_ key: Key, id: UUID) {
         lock.lock()
-        running[sha256] = nil
+        if running[key]?.id == id { running[key] = nil }
         lock.unlock()
     }
 }

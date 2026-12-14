@@ -103,7 +103,7 @@ public final class ICloudLibrary: CKSyncEngineDelegate, Sendable {
         }
         let database = self.database
         let source = ClosureAudioSource { sha256 in try await Self.downloadAudio(sha256: sha256, from: database) }
-        return await sync.fetchAudio(recordingId: recordingId, from: source, allowed: allowed)
+        return await sync.fetchAudio(recordingId: recordingId, from: source, session: started, allowed: allowed)
     }
 
     /// The `audio-<sha256>` record's file. The asset's file is CloudKit's, so it is not deleted here.
