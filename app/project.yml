@@ -132,6 +132,21 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.huiw86.revive.uitests
+  # Unit tests of the iPhone app's own logic that needs no UI: the app files it covers are built
+  # in directly (no host app), so nothing here launches the app, a card or iCloud.
+  ReviveTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - ReviveTests
+      - Revive/Recording/ICloudAudioRequest.swift
+    dependencies:
+      - package: ReviveKit
+        product: ReviveKit
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.huiw86.revive.tests
   # The Mac app (ADR-011, features.md X13): a native macOS target sharing ReviveKit and AppModel.
   # Distributed outside the App Store with Developer ID (not sandboxed); M5 step one has no card
   # functions yet, so it asks for no Bluetooth or microphone permission (speech recognition
@@ -179,7 +194,7 @@ schemes:
       targets:
         Revive: all
     test:
-      targets: [ReviveUITests]
+      targets: [ReviveTests, ReviveUITests]
   ReviveMac:
     build:
       targets:

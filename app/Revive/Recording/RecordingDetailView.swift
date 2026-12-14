@@ -40,11 +40,14 @@ struct RecordingDetailView: View {
     /// Called after the recording was moved to 最近删除, so the list can offer "撤销" (#85).
     var onDeleted: (UUID) -> Void = { _ in }
     @State private var model: RecordingDetailModel?
+    /// 「从 iCloud 下载」 for a recording whose audio is still on another device (X31).
+    @State private var iCloudAudio: ICloudAudioRequest?
 
     var body: some View {
         Group {
-            if let model {
-                RecordingDetailContent(model: model, env: env, initialPane: initialPane ?? LaunchOptions.startPane,
+            if let model, let iCloudAudio {
+                RecordingDetailContent(model: model, env: env, iCloudAudio: iCloudAudio,
+                                       initialPane: initialPane ?? LaunchOptions.startPane,
                                        startAtMs: startAtMs, playsAtStart: playsAtStart, onDeleted: onDeleted)
             } else {
                 ProgressView().paperPage()
@@ -59,6 +62,8 @@ struct RecordingDetailView: View {
                                              diagnostics: env.diagnostics)
                 model?.templates = env.summaryTemplates
                 if organizes { model?.organize() }
+                iCloudAudio = ICloudAudioRequest(recordingId: recordingId, session: { [env] in env.iCloudAudioSession },
+                                                 fetch: { [env] id in await env.fetchICloudAudio(recordingId: id) })
             }
         }
         .onChange(of: model?.transcript?.generation) { model?.transcriptChanged() }
@@ -69,6 +74,7 @@ struct RecordingDetailView: View {
 private struct RecordingDetailContent: View {
     @Bindable var model: RecordingDetailModel
     let env: AppEnvironment
+    let iCloudAudio: ICloudAudioRequest
     var initialPane: DetailPane?
     var startAtMs: Int?
     var playsAtStart = false
@@ -731,17 +737,17 @@ private struct RecordingDetailContent: View {
                     .padding(.horizontal, 16)
                     .padding(.bottom, 8)
             } else if model.isAudioPending {
-                // From another device through iCloud (features.md X31): the text is here, the audio follows.
-                Label("音频还在另一台设备上，联网后会从 iCloud 下载，下载完就能播放。", systemImage: "icloud.and.arrow.down")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.inkMuted)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12)
-                    .card()
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 8)
+                ICloudAudioCard(request: iCloudAudio) {
+                    // The library row has the audio now: the player takes this card's place.
+                    guard model.recordingId == iCloudAudio.recordingId else { return }
+                    withMotion(Motion.standard) { model.reloadSummary() }
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
             }
         }
+        // Sync turned off or on again: a download asked before does not change this page.
+        .onChange(of: env.iCloudAudioSession) { iCloudAudio.reset() }
     }
 
     /// Title, then when, how long, the scene, and the star.
@@ -2347,5 +2353,60 @@ private struct DocumentSharePresentation: ViewModifier {
                                              set: { if !$0 { export.errorMessage = nil } })) {
                 Button("好") {}
             } message: { Text(export.errorMessage ?? "") }
+    }
+}
+
+/// From another device through iCloud (features.md X31, ADR-017 decision 6): the text is here,
+/// the audio comes when the user asks for it, in place of the player until then.
+private struct ICloudAudioCard: View {
+    let request: ICloudAudioRequest
+    let onStored: @MainActor () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(note, systemImage: "icloud.and.arrow.down")
+                .font(.footnote)
+                .foregroundStyle(Theme.inkMuted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if case .failed(let message, _) = request.phase {
+                Label(message, systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.amber)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .motionTransition(.fade)
+            }
+            if request.isAvailable, let title = buttonTitle {
+                Button {
+                    request.start(onStored: onStored)
+                } label: {
+                    HStack(spacing: 8) {
+                        if request.phase == .downloading { ProgressView().controlSize(.small).tint(Theme.onAccent) }
+                        Text(title)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.accentProminent)
+                .disabled(request.phase == .downloading)
+                .accessibilityIdentifier("icloudAudio.download")
+            }
+        }
+        .padding(12)
+        .card()
+        .motion(Motion.standard, value: request.phase)
+    }
+
+    private var note: String {
+        request.isAvailable
+            ? "音频还在另一台设备上，下载后就能在这部手机上播放。"
+            : "音频还在另一台设备上。在「设置 → iCloud 同步」打开同步后，可以从 iCloud 下载。"
+    }
+
+    /// Nil when asking again cannot help (only the message stays).
+    private var buttonTitle: String? {
+        switch request.phase {
+        case .idle: "从 iCloud 下载"
+        case .downloading: "正在从 iCloud 下载…"
+        case .failed(_, let canRetry): canRetry ? "重试" : nil
+        }
     }
 }
