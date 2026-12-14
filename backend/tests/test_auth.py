@@ -3,6 +3,10 @@
 import asyncio
 
 from conftest import bearer
+from sqlalchemy import text
+
+from revive_api.accounts import end_sign_in, rotate
+from revive_api.security import sha256_hex
 
 
 async def test_sms_login_creates_the_account_once(h):
@@ -302,6 +306,101 @@ async def test_logout_with_a_token_replaced_in_flight_ends_the_whole_sign_in(h):
     # Other sign-ins of the account are untouched.
     other = await h.sms_login()
     assert (await h.http.post("/v1/auth/refresh", json={"refresh_token": other["refresh_token"]})).status_code == 200
+
+
+async def _until_waiting(h) -> None:
+    """Returns once another connection of the test database is blocked on a lock."""
+    for _ in range(200):
+        async with h.run.engine.connect() as connection:
+            waiting = (
+                await connection.execute(
+                    text(
+                        "SELECT count(*) FROM pg_stat_activity"
+                        " WHERE wait_event_type = 'Lock' AND datname = current_database()"
+                    )
+                )
+            ).scalar_one()
+        if waiting:
+            return
+        await asyncio.sleep(0.02)
+    raise AssertionError("nothing waited on a lock")
+
+
+async def _live_tokens(h, raw: str) -> int:
+    """Unrevoked tokens of the sign-in `raw` belongs to."""
+    async with h.run.engine.connect() as connection:
+        return (
+            await connection.execute(
+                text(
+                    "SELECT count(*) FROM refresh_tokens WHERE revoked_at IS NULL AND family_id ="
+                    " (SELECT family_id FROM refresh_tokens WHERE token_hash = :hash)"
+                ),
+                {"hash": sha256_hex(raw)},
+            )
+        ).scalar_one()
+
+
+async def test_logout_during_a_refresh_of_a_later_token_ends_the_whole_sign_in(h):
+    """#150: the phone signs out with R1 (its answer rotating R1 to R2 was lost) while R2, held
+    by another copy of the app, is being rotated to R3. Once logout has answered, no token of
+    that sign-in may refresh, R3 included; another sign-in of the account is untouched."""
+    first = await h.sms_login()
+    other = await h.sms_login()
+    rotated = await h.http.post("/v1/auth/refresh", json={"refresh_token": first["refresh_token"]})
+    r2 = rotated.json()["refresh_token"]
+
+    async with h.run.sessions() as refreshing:
+        r3 = (await rotate(refreshing, h.run, r2)).refresh_token  # R2 locked, R3 not yet committed
+        logout = asyncio.create_task(h.http.post("/v1/auth/logout", json={"refresh_token": first["refresh_token"]}))
+        await _until_waiting(h)
+        await refreshing.commit()
+    assert (await logout).status_code == 204
+
+    # Straight after logout, before any token is presented again (presenting a spent one would
+    # revoke the family by itself and hide a token that survived): nothing of it is live.
+    assert await _live_tokens(h, first["refresh_token"]) == 0
+    after = await h.http.post("/v1/auth/refresh", json={"refresh_token": r3})
+    assert after.status_code == 401 and after.json()["error"]["code"] == "refresh_invalid"
+    assert (await h.http.post("/v1/auth/refresh", json={"refresh_token": other["refresh_token"]})).status_code == 200
+
+
+async def test_a_refresh_during_logout_gets_no_new_token(h):
+    """The other order: logout of the sign-in is under way when R2 is presented. The refresh
+    waits for it and is refused, so it cannot hand out a token that outlives the logout."""
+    first = await h.sms_login()
+    rotated = await h.http.post("/v1/auth/refresh", json={"refresh_token": first["refresh_token"]})
+    r2 = rotated.json()["refresh_token"]
+
+    async with h.run.sessions() as ending:
+        await end_sign_in(ending, h.run, first["refresh_token"])
+        refresh = asyncio.create_task(h.http.post("/v1/auth/refresh", json={"refresh_token": r2}))
+        await _until_waiting(h)
+        await ending.commit()
+    after = await refresh
+    assert after.status_code == 401 and after.json()["error"]["code"] == "refresh_invalid"
+    assert await _live_tokens(h, first["refresh_token"]) == 0
+
+
+async def test_refreshes_and_logouts_of_one_sign_in_at_once_end_it_without_deadlock(h):
+    """Refreshes of later tokens race a logout with the first, again and again: every request
+    answers (a deadlock would surface as a 500), and once all are done nothing of the sign-in
+    is live while another sign-in of the same account still refreshes."""
+    for round in range(15):
+        phone = f"138123456{round:02d}"  # one account a round, under the daily code limit
+        other = await h.sms_login(phone)
+        first = await h.sms_login(phone)
+        r2 = (await h.http.post("/v1/auth/refresh", json={"refresh_token": first["refresh_token"]})).json()
+        r3 = (await h.http.post("/v1/auth/refresh", json={"refresh_token": r2["refresh_token"]})).json()
+        replies = await asyncio.gather(
+            h.http.post("/v1/auth/refresh", json={"refresh_token": r3["refresh_token"]}),
+            h.http.post("/v1/auth/logout", json={"refresh_token": first["refresh_token"]}),
+            h.http.post("/v1/auth/refresh", json={"refresh_token": r3["refresh_token"]}),
+            h.http.post("/v1/auth/logout", json={"refresh_token": r2["refresh_token"]}),
+        )
+        assert [r.status_code for r in replies if r.status_code not in (200, 204, 401)] == []
+        assert await _live_tokens(h, first["refresh_token"]) == 0
+        refreshed = await h.http.post("/v1/auth/refresh", json={"refresh_token": other["refresh_token"]})
+        assert refreshed.status_code == 200
 
 
 async def test_access_tokens_expire_after_15_minutes(h):

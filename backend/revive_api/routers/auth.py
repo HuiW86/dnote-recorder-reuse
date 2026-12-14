@@ -12,20 +12,20 @@ from ..accounts import (
     CodeSent,
     TokenOut,
     consume_code,
+    end_sign_in,
     issue_code,
     lock_target,
     new_user,
     normalize_email,
     normalize_phone,
     revoke_all,
-    revoke_family,
     rotate,
     sign_in,
 )
 from ..errors import AppError
-from ..models import RefreshToken, User
+from ..models import User
 from ..runtime import DB, Run
-from ..security import hash_password, sha256_hex, verify_password
+from ..security import hash_password, verify_password
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -171,13 +171,6 @@ async def refresh(body: RefreshIn, db: DB, run: Run) -> TokenOut:
 
 @router.post("/logout", status_code=204)
 async def logout(body: RefreshIn, db: DB, run: Run) -> Response:
-    """Ends the sign-in the token belongs to: every token of its family, also when this one was
-    already replaced (#150: the phone signs out with R1 while the answer that rotated it to R2
-    was lost). Locking the token's row waits for a refresh of it that is under way, so the
-    token that refresh hands out is revoked too."""
-    token = await db.scalar(
-        select(RefreshToken).where(RefreshToken.token_hash == sha256_hex(body.refresh_token)).with_for_update()
-    )
-    if token is not None:
-        await revoke_family(db, token.family_id, run.clock.now())
+    """Ends the whole sign-in the token belongs to (`end_sign_in`)."""
+    await end_sign_in(db, run, body.refresh_token)
     return Response(status_code=204)
