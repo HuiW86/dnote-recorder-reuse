@@ -74,3 +74,7 @@ iOS、Mac、CLI/MCP 和后端的构建与验证方式见[首跑指南](docs/arch
 以下是逆向阶段的边界；产品定位改为多用户分发后需要重写，见 [`docs/adr/006-evidence-data-policy.md`](docs/adr/006-evidence-data-policy.md)。
 
 仅用于复用**本人持有**的设备、取回本人的录音。逆向对象为自有设备的通信协议，用于互操作。请勿用于他人设备或分发受版权保护的固件。
+
+## 作者
+
+Eric Wang（[GitHub](https://github.com/HuiW86)），[SkillNav](https://skillnav.dev) 作者。SkillNav 帮助中文开发者发现、评估和使用 AI Agent 工具，作者的其他作品见 [skillnav.dev/works](https://skillnav.dev/works)。
