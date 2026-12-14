@@ -372,7 +372,7 @@ struct CloudAudioDownloadTests {
     }
 }
 
-final class Flag: @unchecked Sendable {
+nonisolated final class Flag: @unchecked Sendable {
     private let lock = NSLock()
     private var _value: Bool
     init(_ value: Bool) { _value = value }
@@ -383,7 +383,7 @@ final class Flag: @unchecked Sendable {
 }
 
 /// iCloud's audio record, faked: hands out a temporary copy of `file`, or throws `error`.
-final class FakeICloud: CloudAudioSource, @unchecked Sendable {
+nonisolated final class FakeICloud: CloudAudioSource, @unchecked Sendable {
     private let lock = NSLock()
     private var _calls = 0
     private var _running = 0
