@@ -12,6 +12,7 @@ from ..accounts import (
     CodeSent,
     TokenOut,
     consume_code,
+    end_sign_in,
     issue_code,
     lock_target,
     new_user,
@@ -22,9 +23,9 @@ from ..accounts import (
     sign_in,
 )
 from ..errors import AppError
-from ..models import RefreshToken, User
+from ..models import User
 from ..runtime import DB, Run
-from ..security import hash_password, sha256_hex, verify_password
+from ..security import hash_password, verify_password
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -170,7 +171,6 @@ async def refresh(body: RefreshIn, db: DB, run: Run) -> TokenOut:
 
 @router.post("/logout", status_code=204)
 async def logout(body: RefreshIn, db: DB, run: Run) -> Response:
-    token = await db.scalar(select(RefreshToken).where(RefreshToken.token_hash == sha256_hex(body.refresh_token)))
-    if token is not None and token.revoked_at is None:
-        token.revoked_at = run.clock.now()
+    """Ends the whole sign-in the token belongs to (`end_sign_in`)."""
+    await end_sign_in(db, run, body.refresh_token)
     return Response(status_code=204)

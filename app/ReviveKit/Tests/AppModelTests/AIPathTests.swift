@@ -36,9 +36,9 @@ struct AIPathTests {
         #expect(preferences.defaultTranscriptionPath == .account)
     }
 
-    /// §7.3b: a consent holds for the sign-in it was given in; another account, or a sign-in
-    /// that ran out without 退出登录, asks again.
-    @Test func consentsBelongToOneAccount() {
+    /// §7.3b: a consent holds for the sign-in it was given in; another sign-in, or none (one
+    /// that ran out without 退出登录), asks again.
+    @Test func consentsBelongToOneSignIn() {
         let preferences = preferences()
         let a = UUID(), b = UUID()
         preferences.keepAIConsents(for: a)
@@ -49,6 +49,30 @@ struct AIPathTests {
         #expect(preferences.aiConsents.isEmpty)
         preferences.grant(.sendText)
         preferences.keepAIConsents(for: nil)
+        #expect(preferences.aiConsents.isEmpty)
+    }
+
+    /// #150: the sign-in ran out and the user logged in again to the same account. The account
+    /// id is the same, but this is another sign-in: the upload is asked again.
+    @Test func loggingInAgainToTheSameAccountAsksAgain() async throws {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        func tokens(_ n: Int) throws -> AccountTokens {
+            try decoder.decode(AccountTokens.self, from: Data(#"{"access_token":"a\#(n)","refresh_token":"r\#(n)","token_type":"bearer","expires_in":900,"user":{"id":"6f1c2d3e-0000-4000-8000-000000000001","phone":"+8613812345678","email":null,"email_verified":false,"has_password":false}}"#.utf8))
+        }
+        let session = AccountSession(client: AccountClient(baseURL: URL(string: "https://api.example.com")!),
+                                     store: InMemorySessionStore())
+        let preferences = preferences()
+        try await session.adopt(try tokens(1))
+        preferences.keepAIConsents(for: await session.signIn)
+        preferences.grant(.uploadAudio)
+        preferences.keepAIConsents(for: await session.signIn)
+        #expect(preferences.aiConsents == [.uploadAudio])
+
+        try await session.adopt(try tokens(2))
+        let sameAccount = await session.user?.id == UUID(uuidString: "6f1c2d3e-0000-4000-8000-000000000001")
+        #expect(sameAccount)
+        preferences.keepAIConsents(for: await session.signIn)
         #expect(preferences.aiConsents.isEmpty)
     }
 

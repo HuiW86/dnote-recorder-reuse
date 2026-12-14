@@ -201,7 +201,9 @@ async def rotate(db: AsyncSession, run: Runtime, raw: str) -> TokenOut:
     means two parties hold it (stolen, or a client that retried without an Idempotency-Key):
     the whole family is revoked and both must sign in again."""
     now = run.clock.now()
-    token = await db.scalar(select(RefreshToken).where(RefreshToken.token_hash == sha256_hex(raw)).with_for_update())
+    digest = sha256_hex(raw)
+    await _lock_sign_in(db, digest)
+    token = await db.scalar(select(RefreshToken).where(RefreshToken.token_hash == digest).with_for_update())
     if token is None or token.expires_at <= now:
         raise AppError(401, "refresh_invalid", "登录已失效，请重新登录")
     if token.revoked_at is not None:
@@ -216,6 +218,37 @@ async def rotate(db: AsyncSession, run: Runtime, raw: str) -> TokenOut:
     token.revoked_at = now
     token.replaced_by = new_id
     return out
+
+
+async def end_sign_in(db: AsyncSession, run: Runtime, raw: str) -> None:
+    """Logout: ends the sign-in the token belongs to, every token of its family, also when this
+    one was already replaced (#150: the phone signs out with R1 while the answer that rotated it
+    to R2 was lost). The sign-in's lock waits for a refresh of any of its tokens that is under
+    way, so the token that refresh hands out is revoked too, and a refresh that comes after
+    finds its token revoked."""
+    digest = sha256_hex(raw)
+    family = await _lock_sign_in(db, digest)
+    if family is not None:
+        await revoke_family(db, family, run.clock.now())
+
+
+# Namespace of the two-key advisory locks on sign-ins; the one-key locks (`lock_target`,
+# recordings) live in another key space, so they never collide with these.
+_SIGN_IN_LOCK = 150
+
+
+async def _lock_sign_in(db: AsyncSession, digest: str) -> uuid.UUID | None:
+    """Holds the sign-in (token family) of the token with this hash to the end of the
+    transaction, before any of its rows is locked: a refresh and a logout of one sign-in, with
+    tokens of any generation, then run one after the other, and in the same order of locks, so
+    they cannot deadlock. A logout that only locked its own token's row missed the token a
+    concurrent refresh of a later one was inserting (#150). Other sign-ins are not held. None
+    when no token has the hash."""
+    family = await db.scalar(select(RefreshToken.family_id).where(RefreshToken.token_hash == digest))
+    if family is not None:
+        key = int.from_bytes(family.bytes[:4], "big", signed=True)
+        await db.execute(select(func.pg_advisory_xact_lock(_SIGN_IN_LOCK, key)))
+    return family
 
 
 async def revoke_family(db: AsyncSession, family: uuid.UUID, now) -> None:
