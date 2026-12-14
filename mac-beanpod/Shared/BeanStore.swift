@@ -80,6 +80,9 @@ final class BeanStore {
     var livePointsAt: Date?
     var livePointsCharacters = 0
     var livePointsBusy = false
+    /// Which recording the stage shows; bumped by `resetLiveStage`, so a live-points reply asked
+    /// for an earlier recording is dropped (#240).
+    @ObservationIgnored var liveStageSession = 0
     /// 还没出字的那一小段已经攒了多少秒声音。
     var livePending: TimeInterval = 0
     var liveNote: String?

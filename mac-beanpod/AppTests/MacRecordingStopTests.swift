@@ -142,4 +142,52 @@ struct MacRecordingStopTests {
         #expect(!store.liveActive)
         #expect(store.livePending == 0)
     }
+
+    /// A live-points request asked during one recording and answered after the next one began
+    /// writes nothing on the new stage and does not hold the new one's first request back.
+    @Test func anOldRecordingsLivePointsReplyStaysOffTheNextStage() {
+        let store = BeanStore(forTesting: true)
+        store.resetLiveStage()
+        let old = store.liveStageSession
+        store.liveSegments = [Segment(start: 0, text: "上一条的实时字幕", speaker: LiveMix.other)]
+        store.livePointsBusy = true                       // the old request is still out
+        store.resetLiveStage()                            // the next recording starts
+        #expect(store.liveSegments.isEmpty && !store.livePointsBusy)
+        store.finishLivePoints(.success("- 上一条的要点"), session: old, characters: 300,
+                               at: Date(timeIntervalSince1970: 1_800_000_000))
+        #expect(store.livePoints.isEmpty)
+        #expect(store.livePointsAt == nil && store.livePointsCharacters == 0)
+        #expect(!store.livePointsBusy)
+        store.finishLivePoints(.failure(URLError(.notConnectedToInternet)), session: old, characters: 300, at: .now)
+        #expect(store.livePointsAt == nil)
+    }
+
+    @Test func theCurrentRecordingsLivePointsReplyIsShown() {
+        let store = BeanStore(forTesting: true)
+        store.resetLiveStage()
+        store.livePointsBusy = true
+        let at = Date(timeIntervalSince1970: 1_800_000_000)
+        store.finishLivePoints(.success("- 预算十万\n- 周三上线"), session: store.liveStageSession, characters: 240, at: at)
+        #expect(store.livePoints == ["预算十万", "周三上线"])
+        #expect(store.livePointsAt == at && store.livePointsCharacters == 240 && !store.livePointsBusy)
+        // Offline: the points stay, the clock moves so it waits for the next interval.
+        let later = at.addingTimeInterval(180)
+        store.livePointsBusy = true
+        store.finishLivePoints(.failure(URLError(.notConnectedToInternet)), session: store.liveStageSession, characters: 400, at: later)
+        #expect(store.livePoints == ["预算十万", "周三上线"])
+        #expect(store.livePointsAt == later && store.livePointsCharacters == 240 && !store.livePointsBusy)
+    }
+
+    /// A card recording started while the last Mac recording's live text still finishes: the Mac
+    /// one's ending leaves the card's live text on.
+    @Test func aMacEndingLeavesACardRecordingStartedMeanwhileAlone() async {
+        let store = BeanStore(forTesting: true)
+        store.macLiveGeneration = 5
+        let ending = MacLiveEnding(task: Task {}, generation: 5)
+        store.resetLiveStage()                            // what the card's `beginLiveTranscript` does
+        store.liveActive = true
+        store.livePending = 0.4
+        await store.endMacLiveText(ending)
+        #expect(store.liveActive && store.livePending == 0.4)
+    }
 }

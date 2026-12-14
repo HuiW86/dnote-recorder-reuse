@@ -720,17 +720,43 @@ extension BeanStore {
         livePointsBusy = true
         let material = LivePoints.material(liveSegments, previous: livePoints)
         let characters = LivePoints.characters(liveSegments)
+        let session = liveStageSession
         Task {
-            defer { livePointsBusy = false }
+            let reply: Result<String, Error>
             do {
-                let reply = try await Analyzer.chat(cloud, system: LivePoints.systemPrompt, user: material, json: false)
-                livePoints = LivePoints.parse(reply)
-                livePointsAt = now
-                livePointsCharacters = characters
+                reply = .success(try await Analyzer.chat(cloud, system: LivePoints.systemPrompt, user: material, json: false))
             } catch {
-                livePointsAt = now   // try again at the next interval, not every tick
-                addLog("边录边总结没更新：\(error.localizedDescription)")
+                reply = .failure(error)
             }
+            finishLivePoints(reply, session: session, characters: characters, at: now)
+        }
+    }
+
+    /// A new recording's stage: no text, waveform or points from the one before, and a live-points
+    /// request still running for that one no longer counts or blocks this one (#240). A Mac
+    /// recording's live text still finishing its last sentence is old too, also when the new
+    /// recording is the card's: it must neither add that sentence here nor switch live text off.
+    func resetLiveStage() {
+        liveStageSession += 1
+        macLiveGeneration += 1
+        liveSegments = []; liveLevels = []; liveLevelTotal = 0
+        livePoints = []; livePointsAt = nil; livePointsCharacters = 0
+        livePointsBusy = false
+    }
+
+    /// Writes one live-points reply, but only onto the stage it was asked for (#240): a reply that
+    /// arrives after that recording stopped and the next one began belongs to the old recording.
+    func finishLivePoints(_ reply: Result<String, Error>, session: Int, characters: Int, at now: Date) {
+        guard session == liveStageSession else { return }
+        livePointsBusy = false
+        switch reply {
+        case .success(let text):
+            livePoints = LivePoints.parse(text)
+            livePointsAt = now
+            livePointsCharacters = characters
+        case .failure(let error):
+            livePointsAt = now   // try again at the next interval, not every tick
+            addLog("边录边总结没更新：\(error.localizedDescription)")
         }
     }
 
@@ -853,10 +879,7 @@ extension BeanStore {
             send(Command.pullFile(currentDeviceFile, offset: 0, realtime: true))
         }
         live = capture
-        if reset {
-            liveSegments = []; liveLevels = []; liveLevelTotal = 0
-            livePoints = []; livePointsAt = nil; livePointsCharacters = 0
-        }
+        if reset { resetLiveStage() }
         livePending = 0
         liveNote = nil
         liveActive = true
