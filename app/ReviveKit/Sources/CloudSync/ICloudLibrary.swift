@@ -20,6 +20,9 @@ public final class ICloudLibrary: CKSyncEngineDelegate, Sendable {
     private let database: CKDatabase
     private let settings: @Sendable () -> CloudSyncSettings
     private let engine = OSAllocatedUnfairLock<CKSyncEngine?>(uncheckedState: nil)
+    /// Moves on when sync stops or the iCloud account changes: a download that started before
+    /// does not write into the library (`fetchAudio`).
+    private let generation = OSAllocatedUnfairLock(initialState: 0)
     private let log = Logger(subsystem: "com.huiw86.revive", category: "icloud")
 
     public init(sync: LibraryCloudSync, container: CKContainer = CKContainer(identifier: ICloudLibrary.containerIdentifier),
@@ -78,11 +81,54 @@ public final class ICloudLibrary: CKSyncEngineDelegate, Sendable {
             state = nil
             return current
         }
+        generation.withLock { $0 += 1 }
         if deleteFromICloud {
             _ = try await database.deleteRecordZone(withID: Self.zoneID)
         }
         _ = engine
         try sync.state.reset()
+    }
+
+    // MARK: Audio on demand
+
+    /// Downloads one recording's audio now (「下载音频」, ADR-017 decision 6), on the iPhone or the
+    /// Mac. What can come of it is `AudioFetchResult`; nothing is written while sync is off, and
+    /// not after sync was turned off or the account changed during the download.
+    public func fetchAudio(recordingId: UUID) async -> AudioFetchResult {
+        let started = generation.withLock { $0 }
+        let allowed: @Sendable () -> Bool = { [weak self] in
+            guard let self else { return false }
+            return self.settings().enabled && self.engine.withLockUnchecked({ $0 }) != nil
+                && self.generation.withLock({ $0 }) == started
+        }
+        let database = self.database
+        let source = ClosureAudioSource { sha256 in try await Self.downloadAudio(sha256: sha256, from: database) }
+        return await sync.fetchAudio(recordingId: recordingId, from: source, allowed: allowed)
+    }
+
+    /// The `audio-<sha256>` record's file. The asset's file is CloudKit's, so it is not deleted here.
+    static func downloadAudio(sha256: String, from database: CKDatabase) async throws -> CloudAudioDownload {
+        let id = recordID(try RecordName.audio(sha256: sha256))
+        let record: CKRecord
+        do {
+            record = try await database.record(for: id)
+        } catch let error as CKError {
+            switch error.code {
+            case .unknownItem, .zoneNotFound:
+                throw CloudAudioSourceError.missing
+            case .notAuthenticated, .userDeletedZone:
+                throw CloudAudioSourceError.account
+            case .networkFailure, .networkUnavailable, .serviceUnavailable, .requestRateLimited, .zoneBusy,
+                 .operationCancelled:
+                throw CloudAudioSourceError.network
+            default:
+                throw error
+            }
+        }
+        guard let asset = record["file"] as? CKAsset, let url = asset.fileURL else { throw CloudAudioSourceError.missing }
+        let audio = try decodedExchangeRecord(record)?.read(ExchangeAudio.self)
+        guard let audio else { throw CloudAudioSourceError.missing }
+        return CloudAudioDownload(file: url, format: audio.format, isTemporary: false)
     }
 
     // MARK: CKSyncEngineDelegate
@@ -170,6 +216,10 @@ public final class ICloudLibrary: CKSyncEngineDelegate, Sendable {
     }
 
     private func exchangeRecord(_ record: CKRecord) throws -> ExchangeRecord? {
+        try Self.decodedExchangeRecord(record)
+    }
+
+    static func decodedExchangeRecord(_ record: CKRecord) throws -> ExchangeRecord? {
         if let data = record.encryptedValues["payload"] as? Data { return try ExchangeRecord(decoding: data) }
         if let asset = record["payloadAsset"] as? CKAsset, let url = asset.fileURL {
             return try ExchangeRecord(decoding: Data(contentsOf: url))
@@ -245,6 +295,7 @@ public final class ICloudLibrary: CKSyncEngineDelegate, Sendable {
             try queueLocalChanges()
         case .switchAccounts, .signOut:
             // Another account's iCloud is not this library's: forget it, keep every recording.
+            generation.withLock { $0 += 1 }
             try sync.state.reset()
         @unknown default:
             break
