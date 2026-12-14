@@ -39,6 +39,25 @@ struct RecordingDetailView: View {
     var playsAtStart = false
     /// Called after the recording was moved to 最近删除, so the list can offer "撤销" (#85).
     var onDeleted: (UUID) -> Void = { _ in }
+
+    var body: some View {
+        // One page per recording: when SwiftUI reuses this view for another recording, the old
+        // page closes (its model leaves, its download is dropped) and a new one opens.
+        RecordingDetailPage(env: env, recordingId: recordingId, initialPane: initialPane, organizes: organizes,
+                            startAtMs: startAtMs, playsAtStart: playsAtStart, onDeleted: onDeleted)
+            .id(recordingId)
+    }
+}
+
+/// `RecordingDetailView` for one recording; its state never outlives that recording.
+private struct RecordingDetailPage: View {
+    let env: AppEnvironment
+    let recordingId: UUID
+    var initialPane: DetailPane?
+    var organizes: Bool
+    var startAtMs: Int?
+    var playsAtStart: Bool
+    var onDeleted: (UUID) -> Void
     @State private var model: RecordingDetailModel?
     /// 「从 iCloud 下载」 for a recording whose audio is still on another device (X31).
     @State private var iCloudAudio: ICloudAudioRequest?
@@ -64,10 +83,17 @@ struct RecordingDetailView: View {
                 if organizes { model?.organize() }
                 iCloudAudio = ICloudAudioRequest(recordingId: recordingId, session: { [env] in env.iCloudAudioSession },
                                                  fetch: { [env] id in await env.fetchICloudAudio(recordingId: id) })
+            } else if let model, model.isAudioPending {
+                // Back on the page: a download dropped when it was covered may have stored the audio.
+                model.reloadSummary()
             }
         }
         .onChange(of: model?.transcript?.generation) { model?.transcriptChanged() }
-        .onDisappear { model?.leave() }
+        .onDisappear {
+            model?.leave()
+            // The download goes on into the library; its answer no longer touches this page.
+            iCloudAudio?.reset()
+        }
     }
 }
 

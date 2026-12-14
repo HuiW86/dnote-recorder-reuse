@@ -87,11 +87,37 @@ private final class FakeICloud: CloudAudioSource, @unchecked Sendable {
     }
 }
 
+/// Whether sync is on and which session it is in, readable from the download's own check, as
+/// `ICloudLibrary`'s generation is.
+private final class LiveSync: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _on = true
+    private var _generation = 1
+
+    var on: Bool {
+        get { lock.withLock { _on } }
+        set { lock.withLock { _on = newValue } }
+    }
+    var generation: Int {
+        get { lock.withLock { _generation } }
+        set { lock.withLock { _generation = newValue } }
+    }
+
+    func allows(_ started: Int) -> Bool { lock.withLock { _on && _generation == started } }
+}
+
 /// What the app holds: whether sync is on, and which session it is in (`AppEnvironment`).
 @MainActor
 private final class FakeEnvironment {
-    var syncOn = true
-    var generation = 1
+    let live = LiveSync()
+    var syncOn: Bool {
+        get { live.on }
+        set { live.on = newValue }
+    }
+    var generation: Int {
+        get { live.generation }
+        set { live.generation = newValue }
+    }
     /// What the iCloud layer's own check says (off once the account changed underneath).
     var cloudAllows = true
     /// Downloads that have come back, whether or not the page took their answer.
@@ -102,9 +128,9 @@ private final class FakeEnvironment {
     func request(_ id: UUID, here: Device, cloud: FakeICloud) -> ICloudAudioRequest {
         ICloudAudioRequest(recordingId: id, session: { self.session }, fetch: { id in
             guard self.syncOn else { return nil }
-            let allows = self.cloudAllows
-            let result = await here.sync.fetchAudio(recordingId: id, from: cloud, session: self.generation,
-                                                    allowed: { allows })
+            let allows = self.cloudAllows, live = self.live, started = self.generation
+            let result = await here.sync.fetchAudio(recordingId: id, from: cloud, session: started,
+                                                    allowed: { allows && live.allows(started) })
             self.answered += 1
             return result
         })
@@ -261,10 +287,90 @@ struct ICloudAudioRequestTests {
         env.syncOn = false
         cloud.release()
         try await until { env.answered == 1 }
+        try await until { request.phase != .downloading }
 
-        #expect(request.phase == .downloading && stored == 0)
-        request.reset()
-        #expect(request.phase == .idle && !request.isAvailable)
+        // Not left busy, nothing shown, nothing written.
+        #expect(request.phase == .idle && stored == 0 && !request.isAvailable)
+        #expect(try here.library.recording(id: id)?.isAudioPending == true)
+    }
+
+    @Test func syncStoppedAndStartedDuringDownloadLeavesNothingBusy() async throws {
+        let (_, here, id) = try waiting()
+        let cloud = FakeICloud(bytes: "meeting audio")
+        let env = FakeEnvironment()
+        let request = env.request(id, here: here, cloud: cloud)
+        var stored = 0
+
+        cloud.hold()
+        request.start { stored += 1 }
+        try await until { cloud.calls == 1 }
+        // Off and on again while the download is held, without the page's reset.
+        env.syncOn = false
+        env.generation += 1
+        env.syncOn = true
+        cloud.release()
+        try await until { request.phase != .downloading }
+
+        #expect(request.phase == .idle && stored == 0 && request.isAvailable)
+        #expect(try here.library.recording(id: id)?.isAudioPending == true)
+
+        // The button works in the new session.
+        request.start { stored += 1 }
+        try await until { request.phase != .downloading }
+        #expect(request.phase == .idle && stored == 1 && cloud.calls == 2)
+        #expect(try here.library.recording(id: id)?.hasAudio == true)
+    }
+
+    @Test func closedPageIsNotRefreshedAndTheNextPageDownloads() async throws {
+        let (_, here, id) = try waiting()
+        let cloud = FakeICloud(bytes: "meeting audio")
+        let env = FakeEnvironment()
+        var oldStored = 0, newStored = 0
+
+        cloud.hold()
+        var old: ICloudAudioRequest? = env.request(id, here: here, cloud: cloud)
+        old?.start { oldStored += 1 }
+        try await until { cloud.calls == 1 }
+        // The page closes (onDisappear) while the download is held: it is not kept alive by it.
+        old?.reset()
+        weak var closed = old
+        old = nil
+        #expect(closed == nil)
+
+        // Opened again before the first download came back.
+        let page = env.request(id, here: here, cloud: cloud)
+        page.start { newStored += 1 }
+        #expect(page.phase == .downloading)
+        cloud.release()
+        try await until { page.phase != .downloading }
+
+        #expect(oldStored == 0 && newStored == 1 && page.phase == .idle)
+        #expect(cloud.calls == 1)
+        #expect(try here.library.recording(id: id)?.hasAudio == true)
+    }
+
+    @Test func anotherRecordingsPageIsNotTouched() async throws {
+        let first = try waiting("first audio"), second = try waiting("second audio")
+        let cloud = FakeICloud(bytes: "first audio")
+        let env = FakeEnvironment()
+        var firstStored = 0, secondStored = 0
+
+        cloud.hold()
+        let firstPage = env.request(first.id, here: first.here, cloud: cloud)
+        firstPage.start { firstStored += 1 }
+        try await until { cloud.calls == 1 }
+        firstPage.reset()  // The view now shows the second recording (.id(recordingId)).
+        let secondPage = env.request(second.id, here: second.here, cloud: cloud)
+        #expect(secondPage.phase == .idle)
+        cloud.release()
+        try await until { env.answered == 1 }
+        #expect(firstStored == 0 && secondPage.phase == .idle && secondStored == 0)
+
+        cloud.bytes = "second audio"
+        secondPage.start { secondStored += 1 }
+        try await until { secondPage.phase != .downloading }
+        #expect(secondStored == 1 && firstStored == 0)
+        #expect(try second.here.library.recording(id: second.id)?.hasAudio == true)
     }
 
     @Test func resetDropsTheAnswer() async throws {

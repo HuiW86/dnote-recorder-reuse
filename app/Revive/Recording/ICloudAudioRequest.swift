@@ -47,17 +47,24 @@ final class ICloudAudioRequest {
         ticket += 1
         let mine = ticket
         phase = .downloading
-        Task { [weak self] in
-            guard let self else { return }
-            let result = await self.fetch(self.recordingId)
-            // Left the page, sync turned off or on again, or the recording changed: not this page's answer.
-            guard mine == self.ticket, self.session() == started else { return }
+        // Neither the request nor the page is held while the download runs: a page that was left
+        // goes away, and its answer finds nobody to tell.
+        let fetch = self.fetch, recordingId = self.recordingId
+        Task { [weak self, onStored] in
+            let result = await fetch(recordingId)
+            // Left the page or the page reset (another recording, sync changed): not this page's answer.
+            guard let self, mine == self.ticket else { return }
+            // Sync stopped or started again meanwhile: nothing to show, and the button is free again.
+            guard self.session() == started else {
+                self.phase = .idle
+                return
+            }
             self.finish(result, onStored: onStored)
         }
     }
 
-    /// Drops the ask in flight (sync turned off, the page shows another recording): its answer,
-    /// when it comes, changes nothing here.
+    /// Drops the ask in flight (the page closes, shows another recording, or sync changed): its
+    /// answer, when it comes, changes nothing here.
     func reset() {
         ticket += 1
         phase = .idle
