@@ -20,23 +20,32 @@ final class MeetingReadingUITests: XCTestCase {
         XCTAssertTrue(app.buttons["分享"].firstMatch.waitForExistence(timeout: 25))
         let mode = app.buttons["summary.mode"].firstMatch
         let verify = app.buttons["summary.verify"].firstMatch
+        // The floating player can cover a button that XCTest still calls hittable.
+        // Use short drags inside the list, away from the player and the navigation bar.
+        func reveal(_ button: XCUIElement, below: Bool) {
+            let height = app.frame.height
+            for _ in 0..<15 {
+                var upward = below
+                if button.exists {
+                    let y = button.frame.midY / height
+                    if (0.18...0.60).contains(y), button.isHittable { return }
+                    upward = y > 0.39
+                }
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: upward ? 0.58 : 0.27))
+                let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: upward ? 0.27 : 0.58))
+                start.press(forDuration: 0.08, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+            }
+            XCTFail(app.debugDescription)
+        }
         for name in ["详细", "商务速览", "技术速览"] {
             if name != "详细" {
-                for _ in 0..<8 {
-                    if mode.exists && mode.isHittable { break }
-                    app.swipeDown(velocity: .slow)
-                }
-                XCTAssertTrue(mode.isHittable, app.debugDescription)
+                reveal(mode, below: false)
                 mode.tap()
                 let choice = app.buttons[name].firstMatch
                 XCTAssertTrue(choice.waitForExistence(timeout: 8), app.debugDescription)
                 choice.tap()
             }
-            for _ in 0..<10 {
-                if verify.exists && verify.isHittable { break }
-                app.swipeUp(velocity: .slow)
-            }
-            XCTAssertTrue(verify.isHittable, app.debugDescription)
+            reveal(verify, below: true)
             let offset = verify.frame.midY
             verify.tap()
             let back = app.buttons["返回纪要"].firstMatch
