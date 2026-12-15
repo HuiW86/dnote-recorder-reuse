@@ -52,24 +52,32 @@ public enum MeetingImageExport {
     }
 
     public static func mindMap(title: String, outline: [OutlineItem]) throws -> Data {
+        try mindMap(title: title, tree: MeetingTree(outline: outline))
+    }
+
+    public static func mindMap(title: String, tree: MeetingTree) throws -> Data {
         var nodes = [Node(title, x: 24, y: 24, width: 212, depth: 0)]
         var edges: [(Int, Int)] = []
         var y: CGFloat = 24
-        for topic in outline {
+        func place(_ topic: MeetingTree.Node, after parent: Int) {
             let index = nodes.count
-            nodes.append(Node(topic.title, x: 280, y: y, width: 228, depth: 1))
-            edges.append((0, index))
+            let x = nodes[parent].box.maxX + 44
+            nodes.append(Node(topic.label, x: x, y: y, width: 228, depth: topic.depth))
+            edges.append((parent, index))
             let start = y
-            for point in topic.points {
-                let leaf = Node(point, x: 552, y: y, width: 348, depth: 2)
+            for point in topic.items {
+                let leaf = Node(SummaryMarkup.label(point), x: x + 272, y: y, width: 348, depth: topic.depth + 1)
                 edges.append((index, nodes.count))
                 nodes.append(leaf)
                 y = leaf.box.maxY + 10
             }
+            for child in topic.children { place(child, after: index) }
             let height = max(nodes[index].box.height, y - start - 10)
             nodes[index].box.origin.y += (height - nodes[index].box.height) / 2
-            y = start + height + 24
+            y = start + height + 14
         }
+        for root in tree.roots { place(root, after: 0) }
+        y += 10
         let height = max(y, nodes[0].box.height + 48)
         nodes[0].box.origin.y = (height - nodes[0].box.height) / 2
         let width = (nodes.map { $0.box.maxX }.max() ?? 236) + 24
@@ -92,7 +100,7 @@ public enum MeetingImageExport {
             }
             for node in nodes {
                 let rect = box(node)
-                let fill = [0.79, 0.89, 0.96][node.depth]
+                let fill = [0.79, 0.87, 0.91, 0.94, 0.96][node.depth]
                 context.setFillColor(CGColor(red: fill, green: min(1, fill + 0.035), blue: 0.98, alpha: 1))
                 context.addPath(CGPath(roundedRect: rect, cornerWidth: 9, cornerHeight: 9, transform: nil))
                 context.fillPath()

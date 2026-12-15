@@ -72,7 +72,7 @@ public enum MeetingDOCX {
     }
 
     /// One run; line breaks inside the text become `<w:br/>`.
-    package static func run(_ text: String, _ style: Style, bold strong: Bool = false) -> String {
+    package static func run(_ text: String, _ style: Style, bold strong: Bool = false, link: Bool = false) -> String {
         let (halfPoints, emphasized, color): (Int, Bool, String) = switch style {
         case .title: (40, true, "1A1A1A")
         case .heading: (28, true, "1A1A1A")
@@ -81,7 +81,7 @@ public enum MeetingDOCX {
         case .muted: (20, false, "737373")
         }
         let boldTag = emphasized || strong ? "<w:b/>" : ""
-        let properties = #"<w:rPr>\#(boldTag)<w:color w:val="\#(color)"/><w:sz w:val="\#(halfPoints)"/><w:szCs w:val="\#(halfPoints)"/></w:rPr>"#
+        let properties = #"<w:rPr>\#(boldTag)<w:color w:val="\#(link ? "12646A" : color)"/><w:sz w:val="\#(halfPoints)"/><w:szCs w:val="\#(halfPoints)"/></w:rPr>"#
         let lines: [String] = text.split(separator: "\n", omittingEmptySubsequences: false)
             .map { #"<w:t xml:space="preserve">\#(escape(String($0)))</w:t>"# }
         let joined = lines.joined(separator: "<w:br/>")

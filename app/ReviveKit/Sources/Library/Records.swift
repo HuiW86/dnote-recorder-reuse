@@ -785,3 +785,10 @@ public struct ServerRecordingLink: Codable, Equatable, Sendable, FetchableRecord
     public static let databaseColumnDecodingStrategy = DatabaseColumnDecodingStrategy.convertFromSnakeCase
     public static let databaseColumnEncodingStrategy = DatabaseColumnEncodingStrategy.convertToSnakeCase
 }
+
+extension SummarySection: MeetingSection {}
+
+extension Summary {
+    /// A separate outline is only a fallback for recordings without usable sections.
+    public var meetingTree: MeetingTree { MeetingTree(sections: sections, fallback: mindMapTopics) }
+}

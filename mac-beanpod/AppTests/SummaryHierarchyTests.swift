@@ -29,6 +29,9 @@ struct SummaryHierarchyTests {
         var recording = Recording(id: 196, size: 0, date: nil, duration: 100)
         recording.summary = "S"
         recording.sections = try Analyzer.parse(nested, fixedScene: nil, source: "fixture").sections
+        #expect(recording.meetingTree.rows.map(\.id) == ["1", "1.1", "1.1.1"])
+        #expect(recording.meetingNotes.sections == recording.meetingTree)
+        #expect(recording.meetingTree.rows.last?.items == ["先放三天", "范围：内测"])
         let body = recording.notesExportBody
         #expect(body.contains("讨论要点\n　排期\n　• 周三上线\n　　灰度\n　　• 先放三天\n　　• 范围：内测"))
         // 没有 outline 时思维导图从章节派生：一章一个分支，下面是子主题
