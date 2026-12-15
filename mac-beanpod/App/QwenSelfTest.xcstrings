@@ -1,0 +1,336 @@
+{
+  "sourceLanguage": "zh-Hans",
+  "strings": {
+    "%@ 秒": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ s"
+          }
+        }
+      }
+    },
+    "关掉占内存多的 App 后再试一次。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quit apps that use a lot of memory and try again."
+          }
+        }
+      }
+    },
+    "关掉占内存多的 App 后再试一次；还不行，在上面点「重新检查」，看推理程序和模型是不是都已就绪。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quit apps that use a lot of memory and try again. If it still fails, click “Check Again” above and make sure the program and the model are both ready."
+          }
+        }
+      }
+    },
+    "再试一次": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try Again"
+          }
+        }
+      }
+    },
+    "再试一次；连着几次都不对，再到上面看模型是不是已下载完整。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try again. If it is wrong several times in a row, check above that the model finished downloading."
+          }
+        }
+      }
+    },
+    "原句": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sentence"
+          }
+        }
+      }
+    },
+    "取消": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        }
+      }
+    },
+    "在「系统设置 › 辅助功能 › 朗读内容」里添加一个中文声音，再试一次。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a Chinese voice in System Settings › Accessibility › Spoken Content, then try again."
+          }
+        }
+      }
+    },
+    "在上面「本机运行环境 › 高级」里填 llama-server 程序本身的路径（例如 /opt/homebrew/bin/llama-server），或者清空让闻笺自己找，再试一次。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Under “Local runtime › Advanced” above, enter the path of the llama-server program itself (for example /opt/homebrew/bin/llama-server), or clear it so the app finds it, then try again."
+          }
+        }
+      }
+    },
+    "在上面「本机运行环境」里安装 llama.cpp，或填写它的位置，再试一次。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install llama.cpp under “Local runtime” above, or enter its location, then try again."
+          }
+        }
+      }
+    },
+    "在上面的转写卡里下载模型，下完再试一次。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download the model in the transcription card above, then try again."
+          }
+        }
+      }
+    },
+    "填的 llama-server 位置是一个文件夹，不是程序。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The llama-server location you entered is a folder, not the program."
+          }
+        }
+      }
+    },
+    "已取消。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelled."
+          }
+        }
+      }
+    },
+    "模型没能加载或没有回应。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The model did not load or did not respond."
+          }
+        }
+      }
+    },
+    "正在加载模型并识别，第一次可能要半分钟…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading the model and transcribing; the first time can take half a minute…"
+          }
+        }
+      }
+    },
+    "正在取消…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelling…"
+          }
+        }
+      }
+    },
+    "正在检查程序和模型文件…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking the program and model files…"
+          }
+        }
+      }
+    },
+    "正在用系统语音合成这句话…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speaking the sentence with the system voice…"
+          }
+        }
+      }
+    },
+    "没找到 Qwen3‑ASR 模型文件。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Qwen3‑ASR model files were not found."
+          }
+        }
+      }
+    },
+    "没找到本机推理程序 llama.cpp。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "llama.cpp, the local inference program, was not found."
+          }
+        }
+      }
+    },
+    "没有识别出文字。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No text was recognized."
+          }
+        }
+      }
+    },
+    "现在正在转写、录音或下载安装，没有开始。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not started: a transcription, recording, download or install is in progress."
+          }
+        }
+      }
+    },
+    "用时": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Time"
+          }
+        }
+      }
+    },
+    "等太久还没有结果，已停止。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopped: no result after waiting too long."
+          }
+        }
+      }
+    },
+    "等录音、转写或下载安装做完再试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try again when recording, transcription, downloads and installs are done."
+          }
+        }
+      }
+    },
+    "让这台 Mac 念一句中文，交给本机 Qwen3‑ASR 识别，看模型能不能用。不录音、不上传，也不改你的设置。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your Mac speaks one Chinese sentence and the local Qwen3‑ASR model transcribes it, so you can see the model works. Nothing is recorded or uploaded, and your settings stay as they are."
+          }
+        }
+      }
+    },
+    "识别结果": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Heard"
+          }
+        }
+      }
+    },
+    "识别结果和原句不一致。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The result does not match the sentence."
+          }
+        }
+      }
+    },
+    "试转一句": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try a Sentence"
+          }
+        }
+      }
+    },
+    "这台 Mac 没能合成这句话。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Mac could not speak the sentence."
+          }
+        }
+      }
+    },
+    "通过：本机模型能正常识别。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passed: the local model transcribes correctly."
+          }
+        }
+      }
+    },
+    "需要时点「再试一次」。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click “Try Again” when you’re ready."
+          }
+        }
+      }
+    },
+    "（没有文字）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(no text)"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

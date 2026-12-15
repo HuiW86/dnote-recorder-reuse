@@ -481,6 +481,8 @@ private struct ModelsPane: View {
                 }
             }
 
+            QwenSelfTestCard()
+
             ModelCard(icon: "doc.text", title: String(localized: "整理：写纪要、回答提问"), ok: store.analysisAvailable, status: store.analysisAvailable ? String(localized: "已就绪") : String(localized: "还没选模型")) {
                 VStack(alignment: .leading, spacing: 8) {
                     Picker("用哪边的模型", selection: $settings.analysisMode) {
