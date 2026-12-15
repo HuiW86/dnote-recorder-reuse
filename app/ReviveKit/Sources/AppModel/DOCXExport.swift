@@ -18,6 +18,8 @@ extension MeetingDOCX {
                                 calendar: Calendar = .current) -> String {
         var body: [String] = []
         let heading = summary.map { $0.title.isEmpty ? title : $0.title } ?? title
+        let sections = MeetingTree(sections: summary?.sections ?? [])
+        body += overview(title: heading, sections: sections)
         body.append(paragraph(heading, .title))
         var meta = [RecordingText.dateTime(recording.startedAt, calendar: calendar),
                     RecordingText.duration(ms: recording.durationMs)]
@@ -29,13 +31,7 @@ extension MeetingDOCX {
             if !summary.tags.isEmpty { who.append("标签：" + summary.tags.joined(separator: "、")) }
             if !who.isEmpty { body.append(paragraph(who.joined(separator: "　"), .muted)) }
             body.append(paragraph(markup: summary.summary, .body))
-            for section in summary.sections where !section.isEmpty {
-                section.walk { part, level in
-                    let indent = String(repeating: "　", count: level - 1)
-                    body.append(paragraph(indent + SummaryMarkup.plain(part.heading), level == 1 ? .heading : .subheading))
-                    body += part.items.map { paragraph(markup: indent + "• " + $0, .body) }
-                }
-            }
+            body += Self.chapters(sections)
             if !summary.todos.isEmpty {
                 body.append(paragraph("待办", .heading))
                 body += summary.todos.map { paragraph(markup: ($0.done ? "☑ " : "☐ ") + SummaryMarkup.todoMarkdown($0.text), .body) }

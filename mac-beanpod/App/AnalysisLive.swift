@@ -108,14 +108,15 @@ struct PolishingLine: View {
 /// 纪要的一栏：栏目下面的子主题、细分要点逐级缩进，点标题可以收起或展开，默认全部展开。
 struct NoteSectionCard: View {
     let section: NoteSection
+    let number: String
     /// 收起来的子主题，按位置记（"0"、"0.1"）；页面开着时一直记着
     @State private var folded: Set<String> = []
 
     var body: some View {
-        Card(title: SummaryMarkup.plain(section.heading), icon: "checklist") {
+        Card(title: MeetingTree.label(section.heading, number: number), icon: "checklist") {
             NoteItems(items: section.items)
             ForEach(Array(section.subsections.enumerated()), id: \.offset) { index, child in
-                NoteSubsection(section: child, level: 2, path: "\(index)", folded: $folded)
+                NoteSubsection(section: child, number: "\(number).\(index + 1)", level: 2, path: "\(index)", folded: $folded)
             }
         }
     }
@@ -124,6 +125,7 @@ struct NoteSectionCard: View {
 /// 子主题（第 2 级）或细分要点（第 3 级）
 private struct NoteSubsection: View {
     let section: NoteSection
+    let number: String
     let level: Int
     let path: String
     @Binding var folded: Set<String>
@@ -140,7 +142,7 @@ private struct NoteSubsection: View {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.warm500)
                         .rotationEffect(.degrees(open ? 90 : 0))
-                    Text(SummaryMarkup.plain(section.heading))
+                    Text(MeetingTree.label(section.heading, number: number))
                         .font(.system(size: level == 2 ? 14 : 13, weight: level == 2 ? .semibold : .medium))
                         .foregroundStyle(Theme.warm900)
                     if !open {
@@ -157,7 +159,7 @@ private struct NoteSubsection: View {
                 VStack(alignment: .leading, spacing: 8) {
                     NoteItems(items: section.items)
                     ForEach(Array(section.subsections.enumerated()), id: \.offset) { index, child in
-                        NoteSubsection(section: child, level: level + 1, path: "\(path).\(index)", folded: $folded)
+                        NoteSubsection(section: child, number: "\(number).\(index + 1)", level: level + 1, path: "\(path).\(index)", folded: $folded)
                     }
                 }
                 .padding(.leading, 16)

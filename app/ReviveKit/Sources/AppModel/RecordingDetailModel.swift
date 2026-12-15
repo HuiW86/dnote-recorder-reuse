@@ -2026,13 +2026,20 @@ public final class RecordingDetailModel {
     }
 
     /// The summary has an outline to export as a mind map (features.md J1).
-    public var canExportMindMap: Bool { !(summary?.outline.isEmpty ?? true) }
+    public var canExportMindMap: Bool { !(summary?.meetingTree.roots.isEmpty ?? true) }
+
+    public func exportInteractiveMap() -> URL? {
+        guard let summary, !summary.meetingTree.roots.isEmpty else { return nil }
+        let heading = summary.title.isEmpty ? title : summary.title
+        return writeExport(Data(MindMapExport.html(title: heading, tree: summary.meetingTree).utf8),
+                           fileExtension: "html")
+    }
 
     /// The outline as `<title>.opml` for XMind, 幕布 and other outliners (features.md J1 思维导图).
     public func exportMindMap() -> URL? {
-        guard let summary, !summary.outline.isEmpty else { return nil }
+        guard let summary, !summary.meetingTree.roots.isEmpty else { return nil }
         let heading = summary.title.isEmpty ? title : summary.title
-        return writeExport(Data(MindMapExport.opml(title: heading, outline: summary.outline).utf8),
+        return writeExport(Data(MindMapExport.opml(title: heading, tree: summary.meetingTree).utf8),
                            fileExtension: "opml")
     }
 

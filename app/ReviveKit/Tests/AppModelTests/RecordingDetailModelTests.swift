@@ -842,6 +842,22 @@ struct PolishAndLoopTests {
         #expect(try String(contentsOf: url, encoding: .utf8).contains(#"<outline text="周三"/>"#))
     }
 
+    @Test func exportsChapterMapWithoutAnIndependentOutline() async throws {
+        let f = try await DetailFixture()
+        let sections = [SummarySection(heading: "讨论", items: [], subsections: [
+            SummarySection(heading: "候选", items: ["尚待确认"]),
+        ])]
+        try f.library.saveSummary(Summary(recordingId: f.recording.id, scene: "meeting", title: "周会", summary: "s",
+                                          sections: sections, todos: [], tags: [], people: [], model: "m", createdAt: Date()))
+        let model = RecordingDetailModel(recordingId: f.recording.id, library: f.library, player: f.player)
+        #expect(model.canExportMindMap)
+        let opml = try #require(model.exportMindMap())
+        let html = try #require(model.exportInteractiveMap())
+        #expect(try String(contentsOf: opml, encoding: .utf8).contains("1.1  候选"))
+        #expect(html.pathExtension == "html")
+        #expect(try String(contentsOf: html, encoding: .utf8).contains("尚待确认"))
+    }
+
     @Test func loopRangeAndSteps() {
         let starts = [0, 1_000, 2_500]
         #expect(RecordingDetailModel.loopRange(starts, index: 0, durationMs: 4_000) == 0..<1_000)

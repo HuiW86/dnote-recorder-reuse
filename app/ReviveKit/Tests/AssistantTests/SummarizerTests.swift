@@ -226,6 +226,9 @@ struct SummaryTextTests {
             #expect(prompt.contains("分章：场景是 meeting、talk、interview、conference、lesson、sales 时，sections 不用场景栏目名"))
             #expect(prompt.contains("不要按「结论 / 讨论 / 风险」拆散"))
             #expect(prompt.contains("场景是其他代号时，sections 使用所选场景的栏目名"))
+            #expect(prompt.contains("首章概括会议要点与后续安排"))
+            #expect(prompt.contains("区分已决定、仅建议和待确认"))
+            #expect(prompt.contains("未明确的负责人、期限和预算不得补写"))
             #expect(prompt.contains("outline 给空数组 []"))
             #expect(!prompt.contains("sections 必须使用所选场景的栏目名"))
         }

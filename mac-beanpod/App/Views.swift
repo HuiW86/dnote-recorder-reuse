@@ -1634,9 +1634,11 @@ struct RecordingDetail: View {
                 IconMenu("square.and.arrow.up", help: String(localized: "导出")) {
                     switch tab {
                     case .notes:
-                        MeetingDocumentMenu(label: String(localized: "导出纪要"), title: recording.displayTitle + " - " + String(localized: "纪要"), text: recording.notesExportBody)
+                        MeetingDocumentMenu(label: String(localized: "导出纪要"), title: recording.displayTitle + " - " + String(localized: "纪要"), text: recording.notesExportBody, notes: recording.meetingNotes)
                     case .mindMap:
-                        Button("导出思维导图 PNG…") { store.exportMeetingMap(recording) }.disabled(recording.meetingOutline.isEmpty)
+                        Button("导出交互导图 HTML…") { store.exportLinkedMap(recording) }.disabled(recording.meetingTree.roots.isEmpty)
+                        Button("导出可编辑大纲 OPML…") { store.exportEditableMap(recording) }.disabled(recording.meetingTree.roots.isEmpty)
+                        Button("导出思维导图 PNG…") { store.exportMeetingMap(recording) }.disabled(recording.meetingTree.roots.isEmpty)
                     case .transcript:
                         MeetingDocumentMenu(label: String(localized: "导出文字稿"), title: recording.displayTitle + " - " + String(localized: "文字稿"), text: recording.transcriptExportBody)
                         SubtitleMenu(recording: recording)
@@ -2174,6 +2176,11 @@ struct NotesView: View {
 
     private var normalContent: some View {
         VStack(alignment: .leading, spacing: 20) {
+            if !recording.sections.isEmpty {
+                DisclosureGroup("思维导图") {
+                    MeetingTreeView(tree: recording.meetingTree)
+                }
+            }
             if let summary = recording.summary {
                 Card(title: String(localized: "摘要"), icon: "text.alignleft") {
                     Text(MarkdownView.inline(summary)).font(.system(size: 14)).foregroundStyle(Theme.warm700).textSelection(.enabled).lineSpacing(5)
@@ -2181,8 +2188,8 @@ struct NotesView: View {
             }
             ChaptersCard(recording: recording)
             // 多级纪要：栏目 → 子主题 → 细分要点，子主题可以收起（AnalysisLive.swift）
-            ForEach(Array(recording.sections.enumerated()), id: \.offset) { _, section in
-                NoteSectionCard(section: section)
+            ForEach(Array(recording.sections.enumerated()), id: \.offset) { index, section in
+                NoteSectionCard(section: section, number: String(index + 1))
             }
             if !recording.todos.isEmpty {
                 Card(title: String(localized: "待办"), icon: "checkmark.square.fill") {

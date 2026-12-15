@@ -1,6 +1,21 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "导出交互导图 HTML…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Export Interactive Map (HTML)…" } } }
+    },
+    "全部展开": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Expand All" } } }
+    },
+    "全部收起": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Collapse All" } } }
+    },
+    "查看本节纪要": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "View section details" } } }
+    },
+    "导出可编辑大纲 OPML…": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Export Editable Outline (OPML)…" } } }
+    },
     "放进录音库": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Add to Library" } } }
     },

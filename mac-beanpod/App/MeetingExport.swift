@@ -18,27 +18,21 @@ nonisolated enum MeetingDocumentFormat: String, CaseIterable, Sendable {
 
 extension Recording {
     /// 纪要导出成 PDF、Word、图片用的纯文本：** 标记去掉，PDF、Word 里不会出现星号。
-    var notesExportBody: String {
+    var notesExportBody: String { meetingNotes.plainText }
+
+    var meetingNotes: MeetingNotes {
         var blocks = [SummaryMarkup.plain(summary ?? "")]
         if !currentChapters.isEmpty {
             blocks.append(([String(localized: "章节")] + Chapters.exportLines(currentChapters)).joined(separator: "\n"))
         }
-        for section in sections {
-            // 子主题、细分要点逐级缩进
-            var lines: [String] = []
-            section.walk { part, level in
-                let indent = String(repeating: "　", count: level - 1)
-                lines.append(indent + SummaryMarkup.plain(part.heading))
-                lines += part.items.map { indent + "• " + SummaryMarkup.plain($0) }
-            }
-            blocks.append(lines.joined(separator: "\n"))
-        }
+        let introduction = blocks
+        blocks = []
         if !todos.isEmpty {
             blocks.append(([String(localized: "待办")] + todos.map { ($0.done ? "☑ " : "☐ ") + SummaryMarkup.plain($0.text) }).joined(separator: "\n"))
         }
         if !people.isEmpty { blocks.append(people.joined(separator: "、")) }
         if !tags.isEmpty { blocks.append(tags.map { "#" + $0 }.joined(separator: " ")) }
-        return blocks.filter { !$0.isEmpty }.joined(separator: "\n\n")
+        return MeetingNotes(introduction: introduction, sections: MeetingTree(sections: sections), appendix: blocks)
     }
 
     var transcriptExportBody: String {
@@ -55,11 +49,12 @@ struct MeetingDocumentMenu: View {
     let label: String
     let title: String
     let text: String
+    var notes: MeetingNotes? = nil
 
     var body: some View {
         Menu(label) {
             ForEach(MeetingDocumentFormat.allCases, id: \.self) { format in
-                Button(format.label) { store.exportMeetingDocument(title: title, text: text, format: format) }
+                Button(format.label) { store.exportMeetingDocument(title: title, text: text, format: format, notes: notes) }
             }
         }
         .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -67,11 +62,11 @@ struct MeetingDocumentMenu: View {
 }
 
 extension BeanStore {
-    func exportMeetingDocument(title: String, text: String, format: MeetingDocumentFormat) {
+    func exportMeetingDocument(title: String, text: String, format: MeetingDocumentFormat, notes: MeetingNotes? = nil) {
         saveMeetingFiles(title: title, ext: format.rawValue) {
             switch format {
             case .pdf: [MeetingPDF.pdf(title: title, body: text)]
-            case .docx: [MeetingDOCX.docx(title: title, body: text)]
+            case .docx: [notes.map { MeetingDOCX.docx(title: title, notes: $0) } ?? MeetingDOCX.docx(title: title, body: text)]
             case .png: try MeetingImageExport.pages(title: title, body: text)
             }
         }
@@ -79,9 +74,25 @@ extension BeanStore {
 
     func exportMeetingMap(_ recording: Recording) {
         let title = recording.displayTitle
-        let outline = recording.meetingOutline
+        let tree = recording.meetingTree
         saveMeetingFiles(title: title + " - " + String(localized: "思维导图"), ext: "png") {
-            [try MeetingImageExport.mindMap(title: title, outline: outline)]
+            [try MeetingImageExport.mindMap(title: title, tree: tree)]
+        }
+    }
+
+    func exportLinkedMap(_ recording: Recording) {
+        let title = recording.displayTitle
+        let tree = recording.meetingTree
+        saveMeetingFiles(title: title + " - " + String(localized: "思维导图"), ext: "html") {
+            [Data(MindMapExport.html(title: title, tree: tree).utf8)]
+        }
+    }
+
+    func exportEditableMap(_ recording: Recording) {
+        let title = recording.displayTitle
+        let tree = recording.meetingTree
+        saveMeetingFiles(title: title + " - " + String(localized: "思维导图"), ext: "opml") {
+            [Data(MindMapExport.opml(title: title, tree: tree).utf8)]
         }
     }
 
@@ -155,59 +166,22 @@ extension BeanStore {
 struct MeetingMapPane: View {
     @Environment(BeanStore.self) private var store
     let recording: Recording
-    @State private var image: NSImage?
-    @State private var error: String?
-    @State private var fullSize = false
-
-    private var mapDescription: String {
-        ([recording.displayTitle] + recording.meetingOutline.flatMap { [$0.title] + $0.points }).joined(separator: "。")
-    }
-
-    private struct Input: Equatable {
-        var title: String
-        var outline: [OutlineItem]
-    }
-
     var body: some View {
-        let input = Input(title: recording.displayTitle, outline: recording.meetingOutline)
+        let tree = recording.meetingTree
         VStack(alignment: .leading, spacing: 12) {
-            if input.outline.isEmpty && !recording.hasSpokenContent {
+            if tree.roots.isEmpty && !recording.hasSpokenContent {
                 Text("这条录音里没有识别到说话内容。")
-            } else if input.outline.isEmpty {
+            } else if tree.roots.isEmpty {
                 Text("整理这条录音后，可在这里查看思维导图。")
                 Button("生成纪要") { store.process(recording.id) }.disabled(store.stages[recording.id] != nil)
-            } else if let image {
+            } else {
                 HStack {
-                    Button(fullSize ? "适合宽度" : "查看原图") { fullSize.toggle() }
+                    Button("导出交互导图 HTML…") { store.exportLinkedMap(recording) }
+                    Button("导出可编辑大纲 OPML…") { store.exportEditableMap(recording) }
                     Button("导出思维导图 PNG…") { store.exportMeetingMap(recording) }
                 }
-                if fullSize {
-                    ScrollView(.horizontal) { Image(nsImage: image).accessibilityLabel(mapDescription) }
-                } else {
-                    Image(nsImage: image).resizable().scaledToFit().accessibilityLabel(mapDescription)
-                }
-            } else if let error {
-                Text(error)
-            } else {
-                ProgressView()
+                MeetingTreeView(tree: tree, title: recording.displayTitle)
             }
         }
-        .task(id: input) {
-            image = nil
-            error = nil
-            guard !input.outline.isEmpty else { return }
-            do {
-                let title = input.title, outline = input.outline
-                let data = try await Task.detached(priority: .userInitiated) {
-                    try MeetingImageExport.mindMap(title: title, outline: outline)
-                }.value
-                try Task.checkCancellation()
-                guard let rendered = NSImage(data: data) else { throw CocoaError(.fileReadCorruptFile) }
-                image = rendered
-            } catch {
-                if !Task.isCancelled { self.error = error.localizedDescription }
-            }
-        }
-        .accessibilityElement(children: .contain)
     }
 }

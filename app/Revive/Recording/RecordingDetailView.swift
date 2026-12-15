@@ -2,6 +2,7 @@ import AppModel
 import Assistant
 import Glossary
 import Library
+import MeetingDocuments
 import OSLog
 import Player
 import SwiftUI
@@ -395,8 +396,9 @@ private struct RecordingDetailContent: View {
                         // Read when it runs: a review in the list before it may have changed words.
                         outgoing(.export) {
                             let current = model.summary ?? summary
+                            let notes = Self.meetingNotes(current)
                             documentExport.text(title: current.title.isEmpty ? model.title : current.title,
-                                                body: Self.summaryBody(current), format: format)
+                                                body: notes.plainText, format: format, notes: notes)
                         }
                     }
                 }
@@ -411,12 +413,12 @@ private struct RecordingDetailContent: View {
                         }
                     }
                 }
-            } else if currentPane == .mindMap, let summary = model.summary, !summary.mindMapTopics.isEmpty {
+            } else if currentPane == .mindMap, let summary = model.summary, !summary.meetingTree.roots.isEmpty {
                 Button("导出思维导图图片（PNG）", systemImage: "photo") {
                     outgoing(.export) {
                         let current = model.summary ?? summary
                         documentExport.map(title: current.title.isEmpty ? model.title : current.title,
-                                           topics: current.mindMapTopics)
+                                           tree: current.meetingTree)
                     }
                 }
             }
@@ -457,6 +459,9 @@ private struct RecordingDetailContent: View {
                 }
             }
             if model.canExportMindMap {
+                Button("交互导图（HTML，浏览器打开）", systemImage: "safari") {
+                    outgoing(.export) { shareURL = model.exportInteractiveMap() }
+                }
                 Button("思维导图（OPML，可导入 XMind、幕布）", systemImage: "point.3.connected.trianglepath.dotted") {
                     outgoing(.export) { shareURL = model.exportMindMap() }
                 }
@@ -471,19 +476,12 @@ private struct RecordingDetailContent: View {
         .disabled(model.isExporting || documentExport.preparing)
     }
 
-    private static func summaryBody(_ summary: Summary) -> String {
+    private static func meetingNotes(_ summary: Summary) -> MeetingNotes {
         var blocks = [summary.summary]
         if !summary.people.isEmpty { blocks.append("人物：" + summary.people.joined(separator: "、")) }
         if !summary.tags.isEmpty { blocks.append("标签：" + summary.tags.joined(separator: "、")) }
-        for section in summary.sections where !section.isEmpty {
-            var lines: [String] = []
-            section.walk { part, level in
-                let indent = String(repeating: "  ", count: level - 1)
-                lines.append(indent + RichText.plain(part.heading))
-                lines += part.items.map { indent + "• " + RichText.plain($0) }
-            }
-            blocks.append(lines.joined(separator: "\n"))
-        }
+        let introduction = blocks
+        blocks = []
         if !summary.todos.isEmpty {
             blocks.append((["待办"] + summary.todos.map { ($0.done ? "☑ " : "☐ ") + RichText.plain($0.text) }).joined(separator: "\n"))
         }
@@ -496,7 +494,7 @@ private struct RecordingDetailContent: View {
             blocks.append(lines.joined(separator: "\n"))
         }
         if !summary.quotes.isEmpty { blocks.append((["金句"] + summary.quotes).joined(separator: "\n")) }
-        return blocks.filter { !$0.isEmpty }.joined(separator: "\n\n")
+        return MeetingNotes(introduction: introduction, sections: MeetingTree(sections: summary.sections), appendix: blocks)
     }
 
     private var moreMenu: some View {
@@ -1069,10 +1067,17 @@ extension RecordingDetailContent {
         Section {
             if let summary = model.summary {
                 // One card per part (design-spec.md §3 纪要卡片): 摘要, the sections, 待办, 大纲, 金句.
+                if !summary.sections.isEmpty {
+                    DisclosureGroup("思维导图") {
+                        MeetingTreeView(tree: summary.meetingTree)
+                    }
+                    .card()
+                    .calloutRow()
+                }
                 summaryAbstractCard(summary)
                 chaptersCard
                 ForEach(Array(summary.sections.enumerated()), id: \.offset) { index, section in
-                    SummarySectionCard(section: section, path: "sections[\(index)]")
+                    SummarySectionCard(section: section, number: String(index + 1), path: "sections[\(index)]")
                         .card()
                         .calloutRow()
                 }
@@ -1313,11 +1318,9 @@ extension RecordingDetailContent {
 
     private var mindMapSection: some View {
         Section {
-            if let summary = model.summary, !summary.mindMapTopics.isEmpty {
-                ScrollView(.horizontal) {
-                    MindMapTree(title: summary.title.isEmpty ? model.title : summary.title, outline: summary.mindMapTopics)
-                }
-                .listRowInsets(EdgeInsets())
+            if let summary = model.summary, !summary.meetingTree.roots.isEmpty {
+                MeetingTreeView(tree: summary.meetingTree, title: summary.title.isEmpty ? model.title : summary.title)
+                    .calloutRow()
             } else if model.isSummarizing {
                 busyLabel("正在整理会议大纲")
             } else if model.canSummarize {
@@ -2088,6 +2091,7 @@ private struct AssistantOutputSheet: View {
 /// its parent and folds away with a tap; all are open at first.
 private struct SummarySectionCard: View {
     let section: SummarySection
+    let number: String
     /// Its field path for review items, `sections[1]` (prd.md §5.16).
     let path: String
     /// Folded sub-topics by position, "0" or "0.1"; per card, for as long as the page is open.
@@ -2095,12 +2099,12 @@ private struct SummarySectionCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            CardHeading(title: RichText.plain(section.heading), symbol: "list.bullet")
+            CardHeading(title: MeetingTree.label(section.heading, number: number), symbol: "list.bullet")
             ForEach(Array(section.items.enumerated()), id: \.offset) { j, item in
                 Bullet(text: item, path: "\(path).items[\(j)]")
             }
             ForEach(Array(section.subsections.enumerated()), id: \.offset) { index, child in
-                SummarySubsection(section: child, level: 2, path: "\(index)",
+                SummarySubsection(section: child, number: "\(number).\(index + 1)", level: 2, path: "\(index)",
                                   fieldPath: "\(path).subsections[\(index)]", folded: $folded)
             }
         }
@@ -2110,6 +2114,7 @@ private struct SummarySectionCard: View {
 /// A 子主题 (level 2) or 细分要点 (level 3): a heading that folds, its points, its own sub-topics.
 private struct SummarySubsection: View {
     let section: SummarySection
+    let number: String
     let level: Int
     let path: String
     /// Its field path for review items, `sections[1].subsections[0]`.
@@ -2131,8 +2136,11 @@ private struct SummarySubsection: View {
                         .foregroundStyle(Theme.inkMuted)
                         .rotationEffect(.degrees(open ? 90 : 0))
                         .accessibilityHidden(true)
-                    Text(highlight(section.heading, .field("\(fieldPath).heading"),
-                                   rendered: AttributedString(RichText.plain(section.heading)), links: false))
+                    let heading = SummaryMarkup.plain(section.heading).trimmingCharacters(in: .whitespacesAndNewlines)
+                    let label = MeetingTree.label(section.heading, number: number)
+                    Text(AttributedString(String(label.dropLast(heading.count))) +
+                         highlight(section.heading, .field("\(fieldPath).heading"),
+                                   rendered: AttributedString(heading), links: false))
                         .font(level == 2 ? .subheadline.weight(.semibold) : .subheadline)
                         .foregroundStyle(Theme.ink)
                         .multilineTextAlignment(.leading)
@@ -2153,7 +2161,7 @@ private struct SummarySubsection: View {
                         Bullet(text: item, path: "\(fieldPath).items[\(j)]")
                     }
                     ForEach(Array(section.subsections.enumerated()), id: \.offset) { index, child in
-                        SummarySubsection(section: child, level: level + 1, path: "\(path).\(index)",
+                        SummarySubsection(section: child, number: "\(number).\(index + 1)", level: level + 1, path: "\(path).\(index)",
                                           fieldPath: "\(fieldPath).subsections[\(index)]", folded: $folded)
                     }
                 }
@@ -2227,65 +2235,6 @@ private struct Bullet: View {
     }
 }
 
-/// 思维导图 (features.md G1): the outline as a tree, the recording in the middle of the left
-/// edge, one branch per topic and its points as leaves. Scrolls both ways for long outlines.
-private struct MindMapTree: View {
-    let title: String
-    let outline: [OutlineItem]
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 0) {
-            node(title, emphasis: true)
-            connector
-            VStack(alignment: .leading, spacing: 14) {
-                ForEach(Array(outline.enumerated()), id: \.offset) { _, item in
-                    HStack(alignment: .center, spacing: 0) {
-                        connector
-                        node(item.title, emphasis: false)
-                        if !item.points.isEmpty {
-                            connector
-                            VStack(alignment: .leading, spacing: 6) {
-                                ForEach(Array(item.points.enumerated()), id: \.offset) { _, point in
-                                    HStack(spacing: 0) {
-                                        connector
-                                        Text(point)
-                                            .font(.footnote)
-                                            .foregroundStyle(Theme.ink)
-                                            .lineLimit(nil)
-                                            .fixedSize(horizontal: false, vertical: true)
-                                            .frame(width: 220, alignment: .leading)
-                                    }
-                                }
-                            }
-                            .overlay(alignment: .leading) { Rectangle().fill(Theme.line).frame(width: 1) }
-                        }
-                    }
-                }
-            }
-            .overlay(alignment: .leading) { Rectangle().fill(Theme.line).frame(width: 1) }
-        }
-        .padding(20)
-        .accessibilityElement(children: .contain)
-    }
-
-    private var connector: some View {
-        Rectangle().fill(Theme.line).frame(width: 16, height: 1).accessibilityHidden(true)
-    }
-
-    private func node(_ text: String, emphasis: Bool) -> some View {
-        Text(text)
-            .font(emphasis ? .headline : .subheadline.weight(.medium))
-            .foregroundStyle(emphasis ? Theme.onAccent : Theme.ink)
-            .lineLimit(nil)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: 200, alignment: .leading)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(emphasis ? Theme.accent : Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).strokeBorder(emphasis ? Color.clear : Theme.line))
-    }
-}
-
 private enum DocumentFormat: String, Sendable {
     case pdf, docx, png
 }
@@ -2307,19 +2256,19 @@ private final class DocumentShare {
     var files: [URL] = []
     var presenting = false
 
-    func text(title: String, body: String, format: DocumentFormat) {
+    func text(title: String, body: String, format: DocumentFormat, notes: MeetingNotes? = nil) {
         prepare(title: title, format: format) {
             switch format {
             case .pdf: [PDFExport.pdf(title: title, body: body)]
-            case .docx: [DOCXExport.docx(title: title, body: body)]
+            case .docx: [notes.map { DOCXExport.docx(title: title, notes: $0) } ?? DOCXExport.docx(title: title, body: body)]
             case .png: try MeetingImageExport.pages(title: title, body: body)
             }
         }
     }
 
-    func map(title: String, topics: [OutlineItem]) {
+    func map(title: String, tree: MeetingTree) {
         prepare(title: title, format: .png) {
-            [try MeetingImageExport.mindMap(title: title, outline: topics)]
+            [try MeetingImageExport.mindMap(title: title, tree: tree)]
         }
     }
 

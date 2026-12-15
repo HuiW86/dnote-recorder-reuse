@@ -689,3 +689,9 @@ nonisolated struct WiFiSync: Equatable {
         }
     }
 }
+
+extension NoteSection: MeetingSection {}
+
+extension Recording {
+    nonisolated var meetingTree: MeetingTree { MeetingTree(sections: sections, fallback: meetingOutline) }
+}
