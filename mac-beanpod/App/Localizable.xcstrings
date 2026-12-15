@@ -1,6 +1,39 @@
 {
   "sourceLanguage": "zh-Hans",
   "strings": {
+    "纪要速览": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Notes at a Glance" } } }
+    },
+    "商务": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Business" } } }
+    },
+    "技术": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Technical" } } }
+    },
+    "商务重点": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Business highlights" } } }
+    },
+    "技术与对比": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Technical details and comparisons" } } }
+    },
+    "建议与讨论": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Suggestions and discussion" } } }
+    },
+    "原文标注的承诺": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Commitments labeled in the notes" } } }
+    },
+    "其他要点": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Other points" } } }
+    },
+    "时间轴": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Timeline" } } }
+    },
+    "速览角度": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Perspective" } } }
+    },
+    "按纪要关键词归类，重要信息请核对原文。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Grouped by keywords. Check important details against the original." } } }
+    },
     "导出交互导图 HTML…": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Export Interactive Map (HTML)…" } } }
     },
