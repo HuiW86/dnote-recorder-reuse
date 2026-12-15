@@ -109,14 +109,15 @@ struct PolishingLine: View {
 struct NoteSectionCard: View {
     let section: NoteSection
     let number: String
+    let sources: NoteSources
     /// 收起来的子主题，按位置记（"0"、"0.1"）；页面开着时一直记着
     @State private var folded: Set<String> = []
 
     var body: some View {
         Card(title: MeetingTree.label(section.heading, number: number), icon: "checklist") {
-            NoteItems(items: section.items)
+            NoteItems(items: section.items, sources: sources)
             ForEach(Array(section.subsections.enumerated()), id: \.offset) { index, child in
-                NoteSubsection(section: child, number: "\(number).\(index + 1)", level: 2, path: "\(index)", folded: $folded)
+                NoteSubsection(section: child, number: "\(number).\(index + 1)", sources: sources, level: 2, path: "\(index)", folded: $folded)
             }
         }
     }
@@ -126,6 +127,7 @@ struct NoteSectionCard: View {
 private struct NoteSubsection: View {
     let section: NoteSection
     let number: String
+    let sources: NoteSources
     let level: Int
     let path: String
     @Binding var folded: Set<String>
@@ -157,9 +159,9 @@ private struct NoteSubsection: View {
             .accessibilityValue(open ? String(localized: "已展开") : String(localized: "已收起"))
             if open {
                 VStack(alignment: .leading, spacing: 8) {
-                    NoteItems(items: section.items)
+                    NoteItems(items: section.items, sources: sources)
                     ForEach(Array(section.subsections.enumerated()), id: \.offset) { index, child in
-                        NoteSubsection(section: child, number: "\(number).\(index + 1)", level: level + 1, path: "\(path).\(index)", folded: $folded)
+                        NoteSubsection(section: child, number: "\(number).\(index + 1)", sources: sources, level: level + 1, path: "\(path).\(index)", folded: $folded)
                     }
                 }
                 .padding(.leading, 16)
@@ -178,13 +180,59 @@ private struct NoteSubsection: View {
 /// 一串要点：每条前面一个小圆点
 private struct NoteItems: View {
     let items: [String]
+    let sources: NoteSources
 
     var body: some View {
         ForEach(Array(items.enumerated()), id: \.offset) { _, item in
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Circle().fill(Theme.accent).frame(width: 6, height: 6).offset(y: -2)
                 Text(MarkdownView.inline(item)).font(.system(size: 14)).foregroundStyle(Theme.warm700).textSelection(.enabled).lineSpacing(4)
+                if let hit = sources.hit(for: item) {
+                    NoteSourceButton(hit: hit, lines: sources.lines)
+                        .id(hit.passage)
+                }
             }
         }
+    }
+}
+
+/// Present in place so the underlying scroll offset and folded branches survive dismissal.
+private struct NoteSourceButton: View {
+    let hit: NoteSources.Hit
+    let lines: [String]
+    @State private var showing = false
+
+    var body: some View {
+        Button("核对原文") { showing = true }
+            .buttonStyle(.link)
+            .sheet(isPresented: $showing) {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        Text("原文 · 第 \(hit.line + 1) 行").font(.headline)
+                        if let chapter = hit.chapter { Text(chapter).lineLimit(1) }
+                        if let start = hit.passage.start { Text(clock(start)).monospacedDigit() }
+                        Spacer()
+                        Button("返回纪要") { showing = false }.keyboardShortcut(.cancelAction)
+                    }
+                    ScrollViewReader { reader in
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 8) {
+                                ForEach(lines.indices, id: \.self) { i in
+                                    Text(verbatim: lines[i])
+                                        .textSelection(.enabled)
+                                        .padding(8)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .background(i == hit.line ? Color.yellow.opacity(0.32) : Color.clear,
+                                                    in: RoundedRectangle(cornerRadius: 6))
+                                        .id(i)
+                                }
+                            }
+                        }
+                        .onAppear { reader.scrollTo(hit.line, anchor: .center) }
+                    }
+                }
+                .padding(20)
+                .frame(width: 560, height: 420)
+            }
     }
 }
