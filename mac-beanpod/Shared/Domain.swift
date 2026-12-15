@@ -349,7 +349,7 @@ nonisolated struct LinkJob: Identifiable, Equatable {
 
 /// 纪要的一栏。长会议的一栏可以再分子主题、子主题下再分细分要点，最多三级（栏目 → 子主题 → 细分要点）。
 /// 和闻笺 iPhone 版的 SummarySection（app/ReviveKit/Sources/Library/Records.swift）同一套规则。
-nonisolated struct NoteSection: Codable, Equatable, Identifiable, Sendable {
+nonisolated struct NoteSection: MeetingSection, Codable, Equatable, Identifiable, Sendable {
     /// 最多几级（算上栏目本身）。模型回答里更深的层级并进第三级（`limited`），存下来的数据里更深的不读。
     static let maxDepth = 3
 
@@ -689,8 +689,6 @@ nonisolated struct WiFiSync: Equatable {
         }
     }
 }
-
-extension NoteSection: MeetingSection {}
 
 extension Recording {
     nonisolated var meetingTree: MeetingTree { MeetingTree(sections: sections, fallback: meetingOutline) }
