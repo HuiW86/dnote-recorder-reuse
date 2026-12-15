@@ -107,8 +107,8 @@ extension BeanStore {
             macRec = .recording
             elapsedBase = 0
             recordingSince = .now
-            liveMarks = []; liveSegments = []; liveLevels = []; liveLevelTotal = 0
-            livePoints = []; livePointsAt = nil; livePointsCharacters = 0
+            liveMarks = []
+            resetLiveStage()
             liveNote = nil
             addLog("开始用\(Self.thisDevice)录音：\(source.name)")
             #if os(macOS)

@@ -2177,6 +2177,7 @@ struct NotesView: View {
     private var normalContent: some View {
         VStack(alignment: .leading, spacing: 20) {
             if !recording.sections.isEmpty {
+                NotesBriefView(tree: recording.meetingTree)
                 DisclosureGroup("思维导图") {
                     MeetingTreeView(tree: recording.meetingTree)
                 }
@@ -2188,8 +2189,9 @@ struct NotesView: View {
             }
             ChaptersCard(recording: recording)
             // 多级纪要：栏目 → 子主题 → 细分要点，子主题可以收起（AnalysisLive.swift）
+            let sources = NoteSources(recording)
             ForEach(Array(recording.sections.enumerated()), id: \.offset) { index, section in
-                NoteSectionCard(section: section, number: String(index + 1))
+                NoteSectionCard(section: section, number: String(index + 1), sources: sources)
             }
             if !recording.todos.isEmpty {
                 Card(title: String(localized: "待办"), icon: "checkmark.square.fill") {
