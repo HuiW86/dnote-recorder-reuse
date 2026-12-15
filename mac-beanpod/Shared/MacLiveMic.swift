@@ -299,7 +299,7 @@ extension BeanStore {
         if worker == nil, macLiveFeed == nil, live == nil { await QwenASR.shared.stop() }
     }
 
-    private func macLiveStep(_ chunk: inout LiveMix.Chunk, offset: inout Int, final: Bool, generation: Int) async {
+    func macLiveStep(_ chunk: inout LiveMix.Chunk, offset: inout Int, final: Bool, generation: Int) async {
         guard macLiveGeneration == generation else { return }
         let pending = chunk.mixed
         let frames = pending.count / 320
