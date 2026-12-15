@@ -284,6 +284,9 @@ private struct RecordingDetailContent: View {
     /// Share sheets, 生词, AI answers, confirmations, and 核对 (X23).
     private func withSheets(_ view: some View) -> some View {
         view
+            .sheet(item: $citation) { hit in
+                SourceContext(model: model, hit: hit)
+            }
             .sheet(isPresented: Binding(get: { shareURL != nil }, set: { if !$0 { shareURL = nil } }),
                    onDismiss: { RecordingExporter.cleanUp() }) {
                 if let shareURL { ShareSheet(url: shareURL).presentationDetents([.medium, .large]) }
@@ -670,9 +673,6 @@ private struct RecordingDetailContent: View {
                             SummarySources(summary: $0, transcript: model.transcript)
                         })
                         .environment(\.openCitation, { citation = $0 })
-                        .sheet(item: $citation) { hit in
-                            SourceContext(model: model, hit: hit)
-                        }
                     infoSection
                 case .transcript:
                     if !model.notes.isEmpty { notesSection }
@@ -2309,9 +2309,11 @@ private struct SourceContext: View {
                                     Text("第 \(i + 1) 句").font(.caption)
                                     if let speaker = segment.speaker { Text(model.speakerName(speaker)).font(.caption) }
                                     Text(verbatim: segment.text).textSelection(.enabled)
-                                    if i == hit.line, let timed = hit.sources.playableLine(i, recording: model.recording) {
+                                    if i == hit.line, !model.audioMissing,
+                                       let timed = hit.sources.playableLine(i, recording: model.recording) {
                                         Button("播放原声 " + model.timeText(timed), systemImage: "play.fill") {
-                                            guard hit.sources.isCurrent(summary: model.summary, transcript: model.transcript),
+                                            guard !model.audioMissing,
+                                                  hit.sources.isCurrent(summary: model.summary, transcript: model.transcript),
                                                   let current = hit.sources.playableLine(i, recording: model.recording) else { return }
                                             model.play(from: current)
                                         }

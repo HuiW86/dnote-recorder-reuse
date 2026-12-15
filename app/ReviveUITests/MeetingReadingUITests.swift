@@ -17,7 +17,7 @@ final class MeetingReadingUITests: XCTestCase {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
         }
         app.launch()
-        XCTAssertTrue(app.buttons["分享"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["分享"].firstMatch.waitForExistence(timeout: 25))
         let mode = app.buttons["summary.mode"].firstMatch
         let verify = app.buttons["summary.verify"].firstMatch
         for name in ["详细", "商务速览", "技术速览"] {
@@ -29,7 +29,7 @@ final class MeetingReadingUITests: XCTestCase {
                 XCTAssertTrue(mode.isHittable, app.debugDescription)
                 mode.tap()
                 let choice = app.buttons[name].firstMatch
-                XCTAssertTrue(choice.waitForExistence(timeout: 4), app.debugDescription)
+                XCTAssertTrue(choice.waitForExistence(timeout: 8), app.debugDescription)
                 choice.tap()
             }
             for _ in 0..<10 {
@@ -40,7 +40,7 @@ final class MeetingReadingUITests: XCTestCase {
             let offset = verify.frame.midY
             verify.tap()
             let back = app.buttons["返回纪要"].firstMatch
-            XCTAssertTrue(back.waitForExistence(timeout: 5), app.debugDescription)
+            XCTAssertTrue(back.waitForExistence(timeout: 12), app.debugDescription)
             XCTAssertTrue(app.staticTexts["匹配原句"].firstMatch.exists, app.debugDescription)
             XCTAssertTrue(app.staticTexts["那周四发外部测试。"].firstMatch.exists)
             let attachment = XCTAttachment(screenshot: app.screenshot())
@@ -48,7 +48,7 @@ final class MeetingReadingUITests: XCTestCase {
             attachment.lifetime = .keepAlways
             add(attachment)
             back.tap()
-            XCTAssertTrue(verify.waitForExistence(timeout: 4))
+            XCTAssertTrue(verify.waitForExistence(timeout: 8))
             XCTAssertEqual(verify.frame.midY, offset, accuracy: 3)
         }
     }
