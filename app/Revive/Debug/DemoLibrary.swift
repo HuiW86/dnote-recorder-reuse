@@ -36,7 +36,11 @@ enum DemoLibrary {
                 if let summary = item.summary {
                     try library.saveSummary(Summary(
                         recordingId: recording.id, scene: "meeting", title: summary.title, summary: summary.text,
-                        sections: [SummarySection(heading: "要点", items: summary.points)],
+                        sections: [SummarySection(heading: "要点", items: summary.points, subsections: index == 0 ? [
+                            SummarySection(heading: "排期", items: [], subsections: [
+                                SummarySection(heading: "测试交付", items: ["那周四发**外部测试**。"]),
+                            ]),
+                        ] : [])],
                         todos: summary.todos.map { SummaryTodo(text: $0) }, tags: summary.tags,
                         people: summary.people,
                         outline: summary.points.map { OutlineItem(title: $0, points: []) }, quotes: Array(item.lines.prefix(1)),

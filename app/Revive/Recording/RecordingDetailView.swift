@@ -111,6 +111,8 @@ private struct RecordingDetailContent: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pane: DetailPane?
+    @State private var readingMode: ReadingMode = .detail
+    @State private var citation: Citation?
     /// The transcript line being played, polled while 文字稿 is shown.
     @State private var playingLine: Int?
     /// The user scrolled the transcript themselves: the page stops following the line being
@@ -282,6 +284,9 @@ private struct RecordingDetailContent: View {
     /// Share sheets, 生词, AI answers, confirmations, and 核对 (X23).
     private func withSheets(_ view: some View) -> some View {
         view
+            .sheet(item: $citation) { hit in
+                SourceContext(model: model, hit: hit)
+            }
             .sheet(isPresented: Binding(get: { shareURL != nil }, set: { if !$0 { shareURL = nil } }),
                    onDismiss: { RecordingExporter.cleanUp() }) {
                 if let shareURL { ShareSheet(url: shareURL).presentationDetents([.medium, .large]) }
@@ -664,6 +669,10 @@ private struct RecordingDetailContent: View {
                 case .summary:
                     if !model.notes.isEmpty { notesSection }
                     summarySection
+                        .environment(\.summarySources, model.summary.flatMap {
+                            SummarySources(summary: $0, transcript: model.transcript)
+                        })
+                        .environment(\.openCitation, { citation = $0 })
                     infoSection
                 case .transcript:
                     if !model.notes.isEmpty { notesSection }
@@ -1075,15 +1084,29 @@ extension RecordingDetailContent {
                     .calloutRow()
                 }
                 summaryAbstractCard(summary)
-                chaptersCard
-                ForEach(Array(summary.sections.enumerated()), id: \.offset) { index, section in
-                    SummarySectionCard(section: section, number: String(index + 1), path: "sections[\(index)]")
-                        .card()
-                        .calloutRow()
+                let tree = summary.meetingTree
+                let canBrowse = !tree.roots.isEmpty && (!summary.sections.isEmpty || !summary.outline.isEmpty)
+                if canBrowse {
+                    Picker("阅读方式", selection: $readingMode) {
+                        ForEach(ReadingMode.allCases, id: \.self) { mode in Text(mode.rawValue).tag(mode) }
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("summary.mode")
+                    .calloutRow()
                 }
-                summaryTodosCard(summary)
-                summaryOutlineCard(summary)
-                summaryQuotesCard(summary)
+                if canBrowse, let mode = readingMode.brief {
+                    BriefCards(brief: MeetingBrief(tree: tree, mode: mode))
+                } else {
+                    chaptersCard
+                    ForEach(Array(summary.sections.enumerated()), id: \.offset) { index, section in
+                        SummarySectionCard(section: section, number: String(index + 1), path: "sections[\(index)]")
+                            .card()
+                            .calloutRow()
+                    }
+                    summaryTodosCard(summary)
+                    summaryOutlineCard(summary)
+                    summaryQuotesCard(summary)
+                }
             }
             summaryNextStep
         } footer: {
@@ -1243,8 +1266,7 @@ extension RecordingDetailContent {
                     Text(AttributedString("\(index + 1). ") + highlight(item.title, .field("outline[\(index)].title")))
                         .foregroundStyle(Theme.ink)
                     ForEach(Array(item.points.enumerated()), id: \.offset) { j, point in
-                        Text(AttributedString("· ") + highlight(point, .field("outline[\(index)].points[\(j)]")))
-                            .foregroundStyle(Theme.inkMuted)
+                        Bullet(text: point, path: "outline[\(index)].points[\(j)]")
                             .padding(.leading, 16)
                     }
                 }
@@ -2217,6 +2239,105 @@ private struct SummaryLiveCard: View {
     }
 }
 
+private enum ReadingMode: String, CaseIterable {
+    case detail = "详细", business = "商务速览", technical = "技术速览"
+
+    var brief: MeetingBrief.Mode? {
+        switch self {
+        case .detail: nil
+        case .business: .business
+        case .technical: .technical
+        }
+    }
+}
+
+private struct BriefCards: View {
+    let brief: MeetingBrief
+
+    var body: some View {
+        Text("按纪要关键词归类，重要信息请核对原文。").font(.caption).calloutRow()
+        ForEach(brief.groups) { group in
+            points(group.title, group.points)
+        }
+        if !brief.timeline.isEmpty {
+            points("时间轴", brief.timeline)
+        }
+        if brief.groups.isEmpty { Text("没有可速览的要点，请切换到详细。").calloutRow() }
+    }
+
+    private func points(_ title: String, _ rows: [MeetingBrief.Point]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+            ForEach(rows) { point in
+                Text(verbatim: point.path).font(.caption).foregroundStyle(.secondary)
+                Bullet(text: point.text)
+            }
+        }.card().calloutRow()
+    }
+}
+
+private struct Citation: Identifiable {
+    let id = UUID()
+    let sources: SummarySources
+    let line: Int
+}
+
+private extension EnvironmentValues {
+    @Entry var summarySources: SummarySources?
+    @Entry var openCitation: (@MainActor (Citation) -> Void)?
+}
+
+/// Present over the reading list so the scroll offset and disclosure state survive.
+private struct SourceContext: View {
+    let model: RecordingDetailModel
+    let hit: Citation
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    if hit.sources.isCurrent(summary: model.summary, transcript: model.transcript) {
+                        let segments = hit.sources.transcript.segments
+                        VStack(alignment: .leading, spacing: 12) {
+                            ForEach(max(0, hit.line - 1)..<min(segments.count, hit.line + 3), id: \.self) { i in
+                                let segment = segments[i]
+                                VStack(alignment: .leading, spacing: 6) {
+                                    if i == hit.line {
+                                        Label("匹配原句", systemImage: "quote.opening").font(.headline)
+                                    }
+                                    Text("第 \(i + 1) 句").font(.caption)
+                                    if let speaker = segment.speaker { Text(model.speakerName(speaker)).font(.caption) }
+                                    Text(verbatim: segment.text).textSelection(.enabled)
+                                    if i == hit.line, !model.audioMissing,
+                                       let timed = hit.sources.playableLine(i, recording: model.recording) {
+                                        Button("播放原声 " + model.timeText(timed), systemImage: "play.fill") {
+                                            guard !model.audioMissing,
+                                                  hit.sources.isCurrent(summary: model.summary, transcript: model.transcript),
+                                                  let current = hit.sources.playableLine(i, recording: model.recording) else { return }
+                                            model.play(from: current)
+                                        }
+                                    }
+                                }
+                                .padding().frame(maxWidth: .infinity, alignment: .leading)
+                                .background(i == hit.line ? Theme.accent.opacity(0.16) : Color.clear,
+                                            in: RoundedRectangle(cornerRadius: 12))
+                                .id(i)
+                            }
+                        }.padding()
+                    } else {
+                        Text("纪要或文字稿已更新，请返回重新核对。")
+                    }
+                }
+                .onAppear { proxy.scrollTo(hit.line, anchor: .top) }
+            }
+            .navigationTitle("核对原文")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("返回纪要") { dismiss() } } }
+        }
+    }
+}
+
 /// A point in a summary card: an accent dot, then the text.
 private struct Bullet: View {
     let text: String
@@ -2224,13 +2345,28 @@ private struct Bullet: View {
     var path: String?
     @Environment(\.reviewHighlighter) private var highlight
 
+    @Environment(\.summarySources) private var sources
+    @Environment(\.openCitation) private var open
+
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Circle().fill(Theme.accent).frame(width: 6, height: 6)
-                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
-                .accessibilityHidden(true)
-            Text(path.map { highlight(text, .field($0), rendered: RichText.attributed(text)) } ?? RichText.attributed(text))
-                .foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Circle().fill(Theme.accent).frame(width: 6, height: 6)
+                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+                    .accessibilityHidden(true)
+                Text(path.map { highlight(text, .field($0), rendered: RichText.attributed(text)) } ?? RichText.attributed(text))
+                    .foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
+            }
+            if let sources, let line = sources.index.line(for: text), let open {
+                Button {
+                    open(Citation(sources: sources, line: line))
+                } label: {
+                    Label("核对原文", systemImage: "text.magnifyingglass").frame(minHeight: 44)
+                }
+                .font(.callout).buttonStyle(.borderless)
+                .accessibilityValue("第 \(line + 1) 句")
+                .accessibilityIdentifier("summary.verify")
+            }
         }
     }
 }
