@@ -2177,6 +2177,7 @@ struct NotesView: View {
     private var normalContent: some View {
         VStack(alignment: .leading, spacing: 20) {
             if !recording.sections.isEmpty {
+                NotesBriefView(tree: recording.meetingTree)
                 DisclosureGroup("思维导图") {
                     MeetingTreeView(tree: recording.meetingTree)
                 }
