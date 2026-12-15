@@ -17,8 +17,8 @@ settings:
     DEVELOPMENT_TEAM: NY89JGE95Q
     CODE_SIGN_STYLE: Automatic
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "110"
+    MARKETING_VERSION: "0.2.0"
+    CURRENT_PROJECT_VERSION: "111"
 targets:
   Revive:
     type: application
