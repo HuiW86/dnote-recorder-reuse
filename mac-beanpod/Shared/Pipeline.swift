@@ -737,6 +737,8 @@ extension BeanStore {
     /// recording's live text still finishing its last sentence is old too, also when the new
     /// recording is the card's: it must neither add that sentence here nor switch live text off.
     func resetLiveStage() {
+        liveActive = false
+        livePending = 0
         liveStageSession += 1
         macLiveGeneration += 1
         liveSegments = []; liveLevels = []; liveLevelTotal = 0

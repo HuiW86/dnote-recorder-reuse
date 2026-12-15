@@ -236,6 +236,8 @@ struct MacRecordingStopTests {
         let store = BeanStore(forTesting: true)
         store.settings.liveTranscribe = false            // live text cannot start: only the stage matters
         func fill() {
+            store.liveActive = true
+            store.livePending = 1.5
             store.liveSegments = [Segment(start: 0, text: "上一条 Mac 录音的字幕", speaker: LiveMix.other)]
             store.livePoints = ["上一条的要点"]
             store.livePointsAt = Date(timeIntervalSince1970: 1_800_000_000)
@@ -246,11 +248,13 @@ struct MacRecordingStopTests {
         fill()
         let session = store.liveStageSession, generation = store.macLiveGeneration
         store.beginLiveTranscript(reset: false)
+        #expect(store.liveActive && store.livePending == 1.5)
         #expect(store.liveSegments.count == 1 && store.livePoints == ["上一条的要点"])
         #expect(store.livePointsCharacters == 120 && store.livePointsBusy)
         #expect(store.liveStageSession == session && store.macLiveGeneration == generation)
 
         store.beginLiveTranscript(reset: true)
+        #expect(!store.liveActive && store.livePending == 0)
         #expect(store.liveSegments.isEmpty && store.livePoints.isEmpty && store.livePointsAt == nil)
         #expect(store.livePointsCharacters == 0 && !store.livePointsBusy)
         #expect(store.liveStageSession == session + 1 && store.macLiveGeneration == generation + 1)
